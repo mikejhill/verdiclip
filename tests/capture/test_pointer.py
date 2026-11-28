@@ -427,6 +427,32 @@ class TestArrowKeysAt175Percent:
         overlay = _overlay(FakePointer(None), qtbot)
         assert overlay.hovered_window() is None
 
+    def test_qt_echo_landing_on_the_rounded_pixel_is_kept(self) -> None:
+        """Qt warps (76, 10) to logical (43, 5), landing on native (75, 9)."""
+        shared = SharedSelection([X1])
+        shared.warped(Point(76, 10))
+        assert shared.resolve(Point(75, 9)) == Point(76, 10)
+        assert shared.resolve(Point(77, 9)) == Point(77, 9)  # The next column
+
+    def test_native_return_to_the_previous_pixel_is_a_real_move(self) -> None:
+        """While Windows says the pointer left the step, events are real."""
+        at = {"x": 701}
+        shared = SharedSelection([X1])
+        shared.warped(Point(701, 700), lambda: Point(at["x"], 700))
+        assert shared.resolve(Point(700, 700)) == Point(701, 700)  # Coarse echo
+        at["x"] = 700
+        assert shared.resolve(Point(700, 700)) == Point(700, 700)
+
+    def test_the_real_last_column_belongs_to_its_monitor_for_capture(self) -> None:
+        """Clicks there pick that monitor, as painting does."""
+        short = ScreenGeometry(
+            "x1", Rect(0, 0, 1645, 1029), Rect(0, 0, 2879, 1800), 1.75
+        )
+        shared = SharedSelection([short, SIDE])
+        assert shared.screen_at(Point(2879, 900)) is short
+        assert shared.screen_at(Point(2880, 900)) is SIDE
+        assert shared.screen_at(Point(2885, 1500)) is None
+
     def test_a_warp_without_monitors_echoes_itself(self) -> None:
         """With no monitors to map through, only the pixel itself matches."""
         shared = SharedSelection()
@@ -518,8 +544,9 @@ class TestSystemPointer:
 
     @pytest.mark.native_desktop
     @pytest.mark.skipif(sys.platform != "win32", reason="Win32 pointer")
-    def test_win32_pointer_moves_in_physical_pixels(self) -> None:
+    def test_win32_pointer_moves_in_physical_pixels(self, qapp: object) -> None:
         """The native pointer lands on the exact pixel it was sent to."""
+        del qapp  # The platform is known only once Qt is up
         if QGuiApplication.platformName() != "windows":
             pytest.skip("Needs Qt's native Windows platform, not offscreen")
         native = pointer_api.Win32Pointer()

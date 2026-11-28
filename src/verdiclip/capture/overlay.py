@@ -6,7 +6,7 @@ capture or where the image goes (see ``ClickGestures``).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final, Protocol, override
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
@@ -46,7 +46,6 @@ from verdiclip.capture.pointer import (
 from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
-_SAME_POINT: Final = 0.01  # Physical px: float error, not a mouse move
 MAGNIFIER_SOURCE_PX: Final = 31  # Odd, so the cursor pixel sits dead center
 MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
@@ -104,6 +103,7 @@ class SharedSelection(QObject):
         self._dragging = False
         self._modifiers = Qt.KeyboardModifier.NoModifier
         self._warp: Point | None = None
+        self._warp_native: Callable[[], Point | None] | None = None
         self._echo = Point(0, 0)
 
     @property
@@ -150,8 +150,25 @@ class SharedSelection(QObject):
         return Rect.from_points(self._anchor, self._pointer).rounded()
 
     def screen_at(self, physical: Point) -> ScreenGeometry | None:
-        """Return the monitor showing ``physical``, if any."""
-        return next((s for s in self._screens if _covers(s.physical, physical)), None)
+        """Return the monitor showing ``physical``, if any.
+
+        Qt's rounded logical size can leave a monitor's real last row or column
+        outside its rectangle, so a pixel no monitor covers belongs to one
+        within a pixel of it.
+        """
+        covering = next(
+            (s for s in self._screens if _covers(s.physical, physical)), None
+        )
+        if covering is not None:
+            return covering
+        return next(
+            (
+                s
+                for s in self._screens
+                if _clamp(physical, s.physical).distance_to(physical) <= 1
+            ),
+            None,
+        )
 
     def to_physical(self, logical: Point) -> Point:
         """Map a Qt global position to physical pixels on the nearest monitor.
@@ -178,15 +195,20 @@ class SharedSelection(QObject):
             for s in self._screens
         )
 
-    def warped(self, target: Point) -> None:
+    def warped(
+        self, target: Point, native: Callable[[], Point | None] | None = None
+    ) -> None:
         """Note that an arrow key put the pointer on the pixel ``target``.
 
-        Qt may report the move as the whole logical pixel holding ``target``,
-        which maps back up to a logical pixel away at fractional scales. Until
-        a position other than ``target`` or that echo arrives, both resolve to
-        ``target`` on every monitor.
+        A mouse event on ``target`` is its echo. Qt may instead report the
+        whole logical pixel it moved to, up to a logical pixel away at
+        fractional scales: with a ``native`` pointer reader, an event counts as
+        the echo while the real pointer is still on ``target``; through Qt,
+        while it is within a physical pixel of where Qt's warp maps back to.
+        Anything else ends the warp. This holds on every monitor.
         """
         self._warp = target
+        self._warp_native = native
         self._echo = target
         if self._screens:
             logical = to_logical(target, self._screens)
@@ -195,13 +217,18 @@ class SharedSelection(QObject):
     def resolve(self, physical: Point) -> Point:
         """Return ``physical``, or the arrow-key pixel it is an echo of."""
         warp = self._warp
-        if warp is not None:
-            if (
-                pixel_of(physical) == warp
-                or physical.distance_to(self._echo) < _SAME_POINT
-            ):
-                return warp
-            self._warp = None
+        if warp is None or pixel_of(physical) == warp:
+            return physical if warp is None else warp
+        if self._warp_native is not None:
+            echo = self._warp_native() == warp
+        else:
+            echo = (
+                abs(physical.x - self._echo.x) < 1
+                and abs(physical.y - self._echo.y) < 1
+            )
+        if echo:
+            return warp
+        self._warp = None
         return physical
 
     def move_to(self, physical: Point) -> None:
@@ -284,12 +311,11 @@ class SelectionOverlay(QWidget):
         self._shared = shared if shared is not None else SharedSelection()
         self._shared.add_screen(geometry)
         self._shared.changed.connect(self._on_shared_changed)
+        shared = self._shared  # Not self: no cycle keeping the frozen image alive
         self._pointer = (
-            pointer
-            if pointer is not None
-            else system_pointer(lambda: self._shared.screens)
+            pointer if pointer is not None else system_pointer(lambda: shared.screens)
         )
-        self._qt_pointer = QtPointer(lambda: self._shared.screens)
+        self._qt_pointer = QtPointer(lambda: shared.screens)
         self._shown: tuple[object, ...] | None = None
         self._finishing = False
         self.setWindowFlags(
@@ -603,13 +629,14 @@ class SelectionOverlay(QWidget):
             self._pointer.move(pixel_of(native) + delta)
             landed = self._native_position()
             target = landed or step(native, delta, self._shared.screens)
+            self._shared.warped(target, self._pointer.position)
         else:
             current = self._shared.pointer or self.sync_cursor()
             target = step(current, delta, self._shared.screens)
             # Native coordinates that match no monitor cannot take this target
             native_unusable = self._pointer.position() is not None
             (self._qt_pointer if native_unusable else self._pointer).move(target)
-        self._shared.warped(target)
+            self._shared.warped(target)
         self._shared.move_to(target)
 
     def _native_position(self) -> Point | None:
@@ -687,19 +714,12 @@ class SelectionOverlay(QWidget):
     def _pointer_here(self) -> Point | None:
         """Return the pointer (physical) if it is on this monitor.
 
-        Qt's rounded logical size can leave a monitor's real last row or column
-        outside its rectangle; a pointer there that no monitor covers is here.
+        That includes a real last row or column Qt's rounding left outside it.
         """
         pointer = self._shared.pointer
-        if pointer is None:
+        if pointer is None or self._shared.screen_at(pointer) != self._geometry:
             return None
-        area = self._geometry.physical
-        if _covers(area, pointer):
-            return pointer
-        stray = self._shared.screen_at(pointer) is None
-        if stray and _clamp(pointer, area).distance_to(pointer) <= 1:
-            return pointer
-        return None
+        return pointer
 
     def _local_cursor(self) -> Point | None:
         """Return the pointer in local logical coordinates if it is on this monitor."""
