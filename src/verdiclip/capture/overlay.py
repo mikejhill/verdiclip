@@ -187,11 +187,10 @@ class SharedSelection(QObject):
         ``target`` on every monitor.
         """
         self._warp = target
+        self._echo = target
         if self._screens:
             logical = to_logical(target, self._screens)
             self._echo = self.to_physical(Point(logical.x(), logical.y()))
-        else:
-            self._echo = target
 
     def resolve(self, physical: Point) -> Point:
         """Return ``physical``, or the arrow-key pixel it is an echo of."""
@@ -605,11 +604,7 @@ class SelectionOverlay(QWidget):
             landed = self._native_position()
             target = landed or step(native, delta, self._shared.screens)
         else:
-            if self._shared.pointer is None:
-                self.sync_cursor()
-            current = self._shared.pointer
-            if current is None:
-                return
+            current = self._shared.pointer or self.sync_cursor()
             target = step(current, delta, self._shared.screens)
             # Native coordinates that match no monitor cannot take this target
             native_unusable = self._pointer.position() is not None
@@ -655,17 +650,16 @@ class SelectionOverlay(QWidget):
         super().showEvent(event)
         self.sync_cursor()
 
-    def sync_cursor(self) -> None:
-        """Pick up the current pointer position and held modifiers."""
+    def sync_cursor(self) -> Point:
+        """Pick up the current pointer position and held modifiers; return it."""
         self._shared.set_modifiers(QGuiApplication.queryKeyboardModifiers())
-        native = self._native_position()
-        if native is not None:
-            self._shared.move_to(native)
-            return
-        pos = QCursor.pos()
-        self._shared.move_to(
-            self._shared.resolve(self._shared.to_physical(Point(pos.x(), pos.y())))
-        )
+        position = self._native_position()
+        if position is None:
+            pos = QCursor.pos()
+            logical = Point(pos.x(), pos.y())
+            position = self._shared.resolve(self._shared.to_physical(logical))
+        self._shared.move_to(position)
+        return position
 
     @override
     def leaveEvent(self, event: QEvent) -> None:

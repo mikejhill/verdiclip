@@ -90,6 +90,10 @@ class TestStep:
         """The 1080-high side monitor ends above the X1's 1800 rows."""
         assert step(Point(3000, 1079), Point(0, 1), [X1, SIDE]) == Point(3000, 1079)
 
+    def test_a_start_off_every_monitor_steps_onto_the_nearest(self) -> None:
+        """A stale position off the desktop is pulled onto the closest monitor."""
+        assert step(Point(4000, 1500), Point(1, 0), [X1, SIDE]) == Point(4001, 1079)
+
     def test_a_fractional_start_steps_from_its_pixel(self) -> None:
         """A position mapped back from logical pixels carries float error."""
         assert step(Point(1068.9999999, 1628.25), Point(1, 0), [X1]) == Point(
@@ -418,6 +422,18 @@ class TestArrowKeysAt175Percent:
 
         assert overlay.shared.pointer == Point(175, 175)
 
+    def test_no_pointer_yet_means_no_pointer_here(self, qtbot: QtBot) -> None:
+        """Before any position is known, no monitor claims the pointer."""
+        overlay = _overlay(FakePointer(None), qtbot)
+        assert overlay.hovered_window() is None
+
+    def test_a_warp_without_monitors_echoes_itself(self) -> None:
+        """With no monitors to map through, only the pixel itself matches."""
+        shared = SharedSelection()
+        shared.warped(Point(5, 5))
+        assert shared.resolve(Point(5.5, 5.2)) == Point(5, 5)
+        assert shared.resolve(Point(9, 9)) == Point(9, 9)
+
     def test_other_keys_do_not_move_the_pointer(self, qtbot: QtBot) -> None:
         """Other keys do not move the pointer."""
         pointer = FakePointer(Point(1068, 1628))
@@ -493,6 +509,12 @@ class TestSystemPointer:
         assert sent == [(1070, 1628)]
         result["ok"] = False
         assert native.position() is None
+
+    @pytest.mark.skipif(sys.platform != "win32", reason="Win32 pointer")
+    def test_win32_pointer_binds_user32(self) -> None:
+        """The real binding loads and reads without moving the pointer."""
+        position = pointer_api.Win32Pointer().position()
+        assert position is None or isinstance(position, Point)
 
     @pytest.mark.native_desktop
     @pytest.mark.skipif(sys.platform != "win32", reason="Win32 pointer")
