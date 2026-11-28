@@ -6,8 +6,8 @@ import sys
 from dataclasses import dataclass, field
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QGuiApplication, QImage
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QMouseEvent
 from PySide6.QtTest import QTest
 from pytestqt.qtbot import QtBot
 
@@ -139,7 +139,8 @@ class FakePointer:
     def move(self, physical: Point) -> None:
         """Record the move."""
         self.moves.append(physical)
-        self.at = physical
+        if self.at is not None:  # A pointer that cannot be read stays unread
+            self.at = physical
 
 
 def _overlay(pointer: FakePointer, qtbot: QtBot) -> SelectionOverlay:
@@ -156,6 +157,17 @@ def _overlay(pointer: FakePointer, qtbot: QtBot) -> SelectionOverlay:
     )
     qtbot.addWidget(overlay)
     return overlay
+
+
+def _move(global_pos: QPointF) -> QMouseEvent:
+    return QMouseEvent(
+        QEvent.Type.MouseMove,
+        global_pos,
+        global_pos,
+        Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+    )
 
 
 class TestArrowKeysAt175Percent:
@@ -238,6 +250,44 @@ class TestArrowKeysAt175Percent:
 
         assert overlay.shared.pointer == Point(1069, 1628)
 
+    def test_the_qt_echo_of_a_step_keeps_the_exact_pixel(self, qtbot: QtBot) -> None:
+        """Qt's mouse move after a step maps back coarsely and is not taken."""
+        pointer = FakePointer(None)
+        overlay = _overlay(pointer, qtbot)
+        overlay.shared.move_to(Point(1004, 900))
+
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+        logical = to_logical(Point(1005, 900), [X1])
+        overlay.mouseMoveEvent(_move(QPointF(logical)))
+        assert overlay.shared.pointer == Point(1005, 900)
+
+        QTest.keyClick(overlay, Qt.Key.Key_Left)
+        assert pointer.moves[-1] == Point(1004, 900)
+
+        overlay.mouseMoveEvent(_move(QPointF(100, 100)))  # A real mouse move
+        assert overlay.shared.pointer == Point(175, 175)
+
+    def test_native_mouse_moves_use_the_native_pixel(self, qtbot: QtBot) -> None:
+        """On Windows the pointer comes from the OS, not the coarse event."""
+        pointer = FakePointer(Point(1069, 1628))
+        overlay = _overlay(pointer, qtbot)
+
+        overlay.mouseMoveEvent(_move(QPointF(610, 930)))
+
+        assert overlay.shared.pointer == Point(1069, 1628)
+
+    def test_a_native_position_off_every_monitor_is_ignored(
+        self, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Native coordinates that match no monitor fall back to Qt's mapping."""
+        monkeypatch.setattr(overlay_api.QCursor, "pos", lambda: QPoint(100, 100))
+        pointer = FakePointer(Point(9999, 9999))
+        overlay = _overlay(pointer, qtbot)
+
+        overlay.sync_cursor()
+
+        assert overlay.shared.pointer == Point(175, 175)
+
     def test_other_keys_do_not_move_the_pointer(self, qtbot: QtBot) -> None:
         """Other keys do not move the pointer."""
         pointer = FakePointer(Point(1068, 1628))
@@ -261,6 +311,16 @@ class TestSystemPointer:
         QtPointer(list).move(Point(5, 5))  # No monitors: nothing to map to
         assert moved == [QPoint(1645, 1028)]
 
+    def test_qt_offscreen_on_windows_is_the_qt_pointer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Tests on Qt's offscreen platform never drive the real mouse."""
+        monkeypatch.setattr(pointer_api.sys, "platform", "win32")
+        monkeypatch.setattr(
+            pointer_api.QGuiApplication, "platformName", lambda: "offscreen"
+        )
+        assert isinstance(pointer_api.system_pointer(list), QtPointer)
+
     def test_off_windows_it_is_the_qt_pointer(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -277,16 +337,19 @@ class TestSystemPointer:
             raise OSError
 
         monkeypatch.setattr(pointer_api.sys, "platform", "win32")
+        monkeypatch.setattr(
+            pointer_api.QGuiApplication, "platformName", lambda: "windows"
+        )
         monkeypatch.setattr(pointer_api, "Win32Pointer", broken)
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Win32 pointer")
     def test_win32_pointer_moves_in_physical_pixels(self) -> None:
         """The native pointer lands on the exact pixel it was sent to."""
-        native = pointer_api.system_pointer(list)
-        assert isinstance(native, pointer_api.Win32Pointer)
+        native = pointer_api.Win32Pointer()
         start = native.position()
-        assert start is not None
+        if start is None:
+            pytest.skip("No interactive desktop to read the pointer from")
         try:
             native.move(Point(7, 9))
             assert native.position() == Point(7, 9)

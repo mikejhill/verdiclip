@@ -17,7 +17,7 @@ from collections.abc import Callable, Sequence
 from typing import Protocol
 
 from PySide6.QtCore import QPoint
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QGuiApplication
 
 from verdiclip.capture.models import ScreenGeometry
 from verdiclip.geometry import Point, Rect
@@ -146,8 +146,11 @@ class Win32Pointer:
 
 
 def system_pointer(screens: Callable[[], Sequence[ScreenGeometry]]) -> PointerControl:
-    """Return the native pointer on Windows, else the Qt one."""
-    if sys.platform == "win32":
+    """Return the native pointer on Windows, else the Qt one.
+
+    Qt's offscreen platform (tests) keeps its own pointer, so it gets the Qt one.
+    """
+    if sys.platform == "win32" and QGuiApplication.platformName() == "windows":
         try:
             return Win32Pointer()
         except (OSError, AttributeError):

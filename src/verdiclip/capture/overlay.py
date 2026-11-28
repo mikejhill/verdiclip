@@ -35,7 +35,13 @@ from verdiclip.capture.gestures import (
 )
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import ScreenGeometry
-from verdiclip.capture.pointer import PointerControl, pixel_of, step, system_pointer
+from verdiclip.capture.pointer import (
+    PointerControl,
+    pixel_of,
+    step,
+    system_pointer,
+    to_logical,
+)
 from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
@@ -247,6 +253,7 @@ class SelectionOverlay(QWidget):
             else system_pointer(lambda: self._shared.screens)
         )
         self._shown: tuple[object, ...] | None = None
+        self._echo: Point | None = None
         self._finishing = False
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -483,7 +490,15 @@ class SelectionOverlay(QWidget):
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Track the pointer, here or (while pressed) over another monitor."""
         self._shared.set_modifiers(event.modifiers())
-        self._shared.move_to(self._physical(event))
+        native = self._native_position()
+        if native is not None:
+            self._shared.move_to(native)
+            return
+        physical = self._physical(event)
+        echo, self._echo = self._echo, None
+        if echo is not None and pixel_of(physical) == pixel_of(echo):
+            return  # The coarse echo of an arrow step: keep the exact pixel
+        self._shared.move_to(physical)
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -553,7 +568,7 @@ class SelectionOverlay(QWidget):
         Stepping in physical pixels keeps each press to one pixel at fractional
         scales, where a logical pixel is 1.75 physical ones (UX-CAP-06).
         """
-        current = self._pointer.position()
+        current = self._native_position()
         if current is None:
             if self._shared.pointer is None:
                 self.sync_cursor()
@@ -562,7 +577,22 @@ class SelectionOverlay(QWidget):
             return
         target = step(current, delta, self._shared.screens)
         self._pointer.move(target)
+        if self._native_position() is None:
+            # Qt moves in whole logical pixels; its mouse move maps back to here
+            pos = to_logical(target, self._shared.screens)
+            self._echo = self._shared.to_physical(Point(pos.x(), pos.y()))
         self._shared.move_to(target)
+
+    def _native_position(self) -> Point | None:
+        """Return the native physical pointer position if it is on a monitor.
+
+        A position off every monitor means the native coordinates do not match
+        the monitors' (another DPI awareness), so Qt's mapping is used instead.
+        """
+        native = self._pointer.position()
+        if native is None or self._shared.screen_at(native) is None:
+            return None
+        return native
 
     def _enter(self) -> None:
         """Press at the pointer, or finish the press already started (UX-CAP-15).
@@ -592,7 +622,7 @@ class SelectionOverlay(QWidget):
     def sync_cursor(self) -> None:
         """Pick up the current pointer position and held modifiers."""
         self._shared.set_modifiers(QGuiApplication.queryKeyboardModifiers())
-        native = self._pointer.position()
+        native = self._native_position()
         if native is not None:
             self._shared.move_to(native)
             return
