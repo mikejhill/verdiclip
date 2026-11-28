@@ -29,8 +29,8 @@ class PointerControl(Protocol):
     def position(self) -> Point | None:
         """Return the pointer position, or None if it cannot be read."""
 
-    def move(self, physical: Point) -> None:
-        """Put the pointer on the physical pixel ``physical``."""
+    def move(self, physical: Point) -> bool:
+        """Put the pointer on the physical pixel ``physical``; False if refused."""
 
 
 def _pixel_range(area: Rect) -> Rect:
@@ -113,11 +113,13 @@ class QtPointer:
         """Return None: Qt's whole logical pixels are too coarse to step from."""
         return None
 
-    def move(self, physical: Point) -> None:
+    def move(self, physical: Point) -> bool:
         """Move to the logical pixel holding ``physical``."""
         screens = self._screens()
-        if screens:
-            QCursor.setPos(to_logical(physical, screens))
+        if not screens:
+            return False
+        QCursor.setPos(to_logical(physical, screens))
+        return True
 
 
 class Win32Pointer:
@@ -151,9 +153,9 @@ class Win32Pointer:
             return None
         return Point(point.x, point.y)
 
-    def move(self, physical: Point) -> None:
-        """Put the pointer on ``physical``."""
-        self._set(int(physical.x), int(physical.y))
+    def move(self, physical: Point) -> bool:
+        """Put the pointer on ``physical``; False if Windows refuses."""
+        return bool(self._set(int(physical.x), int(physical.y)))
 
 
 def system_pointer(screens: Callable[[], Sequence[ScreenGeometry]]) -> PointerControl:

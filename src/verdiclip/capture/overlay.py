@@ -222,7 +222,11 @@ class SharedSelection(QObject):
         if warp is None or pixel_of(physical) == warp:
             return physical if warp is None else warp
         if self._warp_native is not None:
-            echo = self._warp_native() == warp
+            # Within the logical pixel around the step, and the pointer still there
+            screen = self.screen_at(warp)
+            reach = screen.scale if screen is not None else 1.0
+            near = abs(physical.x - warp.x) < reach and abs(physical.y - warp.y) < reach
+            echo = near and self._warp_native() == warp
         else:
             # Qt lands on the native pixel nearest its logical warp position
             landing = Point(
@@ -631,7 +635,8 @@ class SelectionOverlay(QWidget):
         native = self._native_position()
         if native is not None:
             # Windows keeps the pointer on a monitor; read back where it landed
-            self._pointer.move(pixel_of(native) + delta)
+            if not self._pointer.move(pixel_of(native) + delta):
+                return
             landed = self._native_position()
             target = landed or step(native, delta, self._shared.screens)
             self._shared.warped(target, self._pointer.position)
@@ -640,7 +645,9 @@ class SelectionOverlay(QWidget):
             target = step(current, delta, self._shared.screens)
             # Native coordinates that match no monitor cannot take this target
             native_unusable = self._pointer.position() is not None
-            (self._qt_pointer if native_unusable else self._pointer).move(target)
+            mover = self._qt_pointer if native_unusable else self._pointer
+            if not mover.move(target):
+                return  # The pointer did not move: neither does the selection
             self._shared.warped(target)
         self._shared.move_to(target)
 

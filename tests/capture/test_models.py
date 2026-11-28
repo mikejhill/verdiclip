@@ -40,9 +40,12 @@ class TestScreenGeometry:
             Rect(physical.x, physical.y, 20 * scale, 30 * scale)
         ) == Rect(123, 234, 20, 30)
 
-    def test_from_screen(self, qapp: QApplication) -> None:
-        """Qt screen geometry maps its physical origin to local zero."""
+    def test_from_screen(
+        self, qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without a native size, Qt's size is scaled; the origin maps to zero."""
         assert qapp is not None
+        monkeypatch.setattr(models, "native_monitor_bounds", lambda _: None)
         screen = QGuiApplication.primaryScreen()
         assert screen is not None
 

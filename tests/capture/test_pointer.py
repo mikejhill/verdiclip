@@ -148,14 +148,19 @@ class FakePointer:
         """Return the recorded position."""
         return self.at
 
-    def move(self, physical: Point) -> None:
+    refuse: bool = False
+
+    def move(self, physical: Point) -> bool:
         """Record the move."""
+        if self.refuse:
+            return False
         self.moves.append(physical)
         if self.at is not None:  # A pointer that cannot be read stays unread
             self.at = Point(
                 min(max(physical.x, self.desktop.left), self.desktop.right - 1),
                 min(max(physical.y, self.desktop.top), self.desktop.bottom - 1),
             )
+        return True
 
 
 def _overlay(
@@ -445,6 +450,25 @@ class TestArrowKeysAt175Percent:
         at["x"] = 700
         assert shared.resolve(Point(700, 700)) == Point(700, 700)
 
+    def test_a_far_queued_event_is_real_even_with_the_pointer_back(self) -> None:
+        """A click elsewhere, queued while the pointer returned, is not an echo."""
+        shared = SharedSelection([X1])
+        shared.warped(Point(701, 700), lambda: Point(701, 700))
+        assert shared.resolve(Point(1500, 300)) == Point(1500, 300)
+
+    @pytest.mark.parametrize("start", [Point(1068, 1628), None])
+    def test_a_refused_move_leaves_the_selection(
+        self, start: Point | None, qtbot: QtBot
+    ) -> None:
+        """If the pointer cannot move, the loupe does not pretend it did."""
+        pointer = FakePointer(start, refuse=True)
+        overlay = _overlay(pointer, qtbot)
+        overlay.shared.move_to(Point(1068, 1628))
+
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+
+        assert overlay.shared.pointer == Point(1068, 1628)
+
     def test_the_real_last_column_belongs_to_its_monitor_for_capture(self) -> None:
         """Clicks there pick that monitor, as painting does."""
         short = ScreenGeometry(
@@ -482,7 +506,7 @@ class TestSystemPointer:
         moved: list[QPoint] = []
         monkeypatch.setattr(pointer_api.QCursor, "setPos", moved.append)
         QtPointer(lambda: [X1]).move(Point(2879, 1799))
-        QtPointer(list).move(Point(5, 5))  # No monitors: nothing to map to
+        assert not QtPointer(list).move(Point(5, 5))  # No monitors to map to
         assert moved == [QPoint(1645, 1028)]
 
     def test_qt_offscreen_on_windows_is_the_qt_pointer(
@@ -533,7 +557,7 @@ class TestSystemPointer:
 
         native = pointer_api.Win32Pointer(get_cursor_pos, set_cursor_pos)
         assert native.position() == Point(1069, 1628)
-        native.move(Point(1070.0, 1628.0))
+        assert native.move(Point(1070.0, 1628.0))
         assert sent == [(1070, 1628)]
         result["ok"] = False
         assert native.position() is None
