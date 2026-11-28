@@ -7,10 +7,10 @@ capture or where the image goes (see ``ClickGestures``).
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final, Protocol, override
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -36,9 +36,19 @@ from verdiclip.capture.gestures import (
 )
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import ScreenGeometry
+from verdiclip.capture.pointer import (
+    PointerControl,
+    QtPointer,
+    pixel_of,
+    step,
+    system_pointer,
+    to_logical,
+)
 from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
+_SAME_POINT: Final = 0.01  # Physical px: float error, not a mouse move
+_MAX_STEPS: Final = 64  # Arrow steps whose late echoes are still recognized
 MAGNIFIER_SOURCE_PX: Final = 31  # Odd, so the cursor pixel sits dead center
 MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
@@ -95,6 +105,8 @@ class SharedSelection(QObject):
         self._anchor: Point | None = None
         self._dragging = False
         self._modifiers = Qt.KeyboardModifier.NoModifier
+        self._steps: list[tuple[Point, Point]] = []  # Arrow targets, Qt echoes
+        self._still_on: Callable[[], bool] | None = None
 
     @property
     def modifiers(self) -> Qt.KeyboardModifier:
@@ -107,6 +119,11 @@ class SharedSelection(QObject):
         if held != self._modifiers:
             self._modifiers = held
             self.changed.emit()
+
+    @property
+    def screens(self) -> tuple[ScreenGeometry, ...]:
+        """Return the monitors positions are mapped across."""
+        return tuple(self._screens)
 
     def add_screen(self, screen: ScreenGeometry) -> None:
         """Include ``screen`` when mapping positions."""
@@ -135,8 +152,25 @@ class SharedSelection(QObject):
         return Rect.from_points(self._anchor, self._pointer).rounded()
 
     def screen_at(self, physical: Point) -> ScreenGeometry | None:
-        """Return the monitor showing ``physical``, if any."""
-        return next((s for s in self._screens if _covers(s.physical, physical)), None)
+        """Return the monitor showing ``physical``, if any.
+
+        Qt's rounded logical size can leave a monitor's real last row or column
+        outside its rectangle, so a pixel no monitor covers belongs to one
+        within a pixel of it.
+        """
+        covering = next(
+            (s for s in self._screens if _covers(s.physical, physical)), None
+        )
+        if covering is not None:
+            return covering
+        return next(
+            (
+                s
+                for s in self._screens
+                if _clamp(physical, s.physical).distance_to(physical) <= 1
+            ),
+            None,
+        )
 
     def to_physical(self, logical: Point) -> Point:
         """Map a Qt global position to physical pixels on the nearest monitor.
@@ -155,6 +189,58 @@ class SharedSelection(QObject):
         return screen.to_physical(
             _clamp(logical, screen.logical) - screen.logical.top_left
         )
+
+    def near_a_screen(self, physical: Point) -> bool:
+        """Return True if ``physical`` is on a monitor or within a pixel of one."""
+        return any(
+            _clamp(physical, s.physical).distance_to(physical) <= 1
+            for s in self._screens
+        )
+
+    def warped(self, target: Point, still_on: Callable[[], bool]) -> None:
+        """Note that an arrow key put the pointer on the pixel ``target``.
+
+        A mouse event on ``target`` is its echo. Qt may instead report the
+        whole logical pixel it moved to, up to a logical pixel away at
+        fractional scales, and echoes of earlier steps in a quick run of
+        presses can arrive after later steps. While ``still_on()`` says the
+        pointer has not left the latest step, such events resolve to it; once
+        it has, the run ends and events are taken as they come. This holds on
+        every monitor.
+        """
+        echo = target
+        if self._screens:
+            logical = to_logical(target, self._screens)
+            echo = self.to_physical(Point(logical.x(), logical.y()))
+        self._still_on = still_on
+        self._steps = [*self._steps[-(_MAX_STEPS - 1) :], (target, echo)]
+
+    def resolve(self, physical: Point, *, history: bool = True) -> Point:
+        """Return ``physical``, or the latest arrow-key pixel it is an echo of.
+
+        Without ``history`` (clicks), only the latest step's own echo counts,
+        so a click queued at an earlier step's pixel keeps its position.
+        """
+        if not self._steps:
+            return physical
+        if self._still_on is None or not self._still_on():
+            self._steps = []  # The pointer has left the steps: events are real
+            return physical
+        steps = self._steps if history else self._steps[-1:]
+        if any(
+            pixel_of(physical) == target
+            or self._within_logical_pixel(physical, target)
+            or _lands(physical, echo)
+            for target, echo in steps
+        ):
+            return self._steps[-1][0]
+        return physical  # An older event; echoes may follow
+
+    def _within_logical_pixel(self, physical: Point, target: Point) -> bool:
+        """Return True if ``physical`` is less than a logical pixel from ``target``."""
+        screen = self.screen_at(target)
+        reach = screen.scale if screen is not None else 1.0
+        return abs(physical.x - target.x) < reach and abs(physical.y - target.y) < reach
 
     def move_to(self, physical: Point) -> None:
         """Move the pointer; a press becomes a drag past the threshold."""
@@ -184,6 +270,15 @@ class SharedSelection(QObject):
             and self._anchor.distance_to(physical) >= DRAG_THRESHOLD
         ):
             self._dragging = True
+
+
+def _lands(physical: Point, echo: Point) -> bool:
+    """Return True if a Qt event at ``physical`` is the warp mapped back to ``echo``.
+
+    Qt lands on the native pixel nearest its logical warp position.
+    """
+    landing = Point(math.floor(echo.x + 0.5), math.floor(echo.y + 0.5))
+    return pixel_of(physical) == landing or physical.distance_to(echo) < _SAME_POINT
 
 
 def _covers(area: Rect, point: Point) -> bool:
@@ -223,6 +318,7 @@ class SelectionOverlay(QWidget):
         show_magnifier: bool,
         shared: SharedSelection | None = None,
         gestures: ClickGestures | None = None,
+        pointer: PointerControl | None = None,
     ) -> None:
         super().__init__(None)
         self._gestures = gestures if gestures is not None else ClickGestures()
@@ -235,6 +331,11 @@ class SelectionOverlay(QWidget):
         self._shared = shared if shared is not None else SharedSelection()
         self._shared.add_screen(geometry)
         self._shared.changed.connect(self._on_shared_changed)
+        shared = self._shared  # Not self: no cycle keeping the frozen image alive
+        self._pointer = (
+            pointer if pointer is not None else system_pointer(lambda: shared.screens)
+        )
+        self._qt_pointer = QtPointer(lambda: shared.screens)
         self._shown: tuple[object, ...] | None = None
         self._finishing = False
         self.setWindowFlags(
@@ -425,8 +526,8 @@ class SelectionOverlay(QWidget):
 
     def _cursor_pixel(self, cursor: Point) -> tuple[int, int]:
         """Return the physical pixel under ``cursor`` (floored, so negative x works)."""
-        physical = self._geometry.to_physical(cursor)
-        return math.floor(physical.x), math.floor(physical.y)
+        pixel = pixel_of(self._geometry.to_physical(cursor))
+        return int(pixel.x), int(pixel.y)
 
     def _patch(self, source: Rect) -> QImage:
         """Return ``source`` pixels from the frozen desktop, black outside it."""
@@ -513,7 +614,7 @@ class SelectionOverlay(QWidget):
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Cancel on Esc; Enter starts/ends a selection; arrows move (Ctrl = 10 px)."""
+        """Esc cancels; Enter starts/ends a selection; arrows move 1 px (Ctrl: 10)."""
         self._shared.set_modifiers(_held(event, pressed=True))
         if event.key() in MODIFIER_KEYS:
             return
@@ -523,18 +624,66 @@ class SelectionOverlay(QWidget):
         if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
             self._enter()
             return
-        step = 10 if event.modifiers() & Qt.KeyboardModifier.ControlModifier else 1
+        distance = 10 if event.modifiers() & Qt.KeyboardModifier.ControlModifier else 1
         moves = {
-            Qt.Key.Key_Left: QPoint(-step, 0),
-            Qt.Key.Key_Right: QPoint(step, 0),
-            Qt.Key.Key_Up: QPoint(0, -step),
-            Qt.Key.Key_Down: QPoint(0, step),
+            Qt.Key.Key_Left: Point(-distance, 0),
+            Qt.Key.Key_Right: Point(distance, 0),
+            Qt.Key.Key_Up: Point(0, -distance),
+            Qt.Key.Key_Down: Point(0, distance),
         }
         delta = moves.get(Qt.Key(event.key()))
         if delta is None:
             super().keyPressEvent(event)
             return
-        QCursor.setPos(QCursor.pos() + delta)
+        self._nudge(delta)
+
+    def _nudge(self, delta: Point) -> None:
+        """Move the pointer exactly ``delta`` physical pixels, stopping at the edge.
+
+        Stepping in physical pixels keeps each press to one pixel at fractional
+        scales, where a logical pixel is 1.75 physical ones (UX-CAP-06).
+        """
+        native = self._native_position()
+        if native is not None:
+            # Windows keeps the pointer on a monitor; read back where it landed
+            if not self._pointer.move(pixel_of(native) + delta):
+                return
+            landed = self._native_position()
+            target = landed or step(native, delta, self._shared.screens)
+            pointer = self._pointer
+            self._shared.warped(target, lambda: pointer.holds(target))
+        else:
+            current = self._shared.pointer or self.sync_cursor()
+            # Qt's rounded monitor sizes can claim a row the desktop lacks
+            target = self._on_desktop(step(current, delta, self._shared.screens))
+            # Native coordinates that match no monitor cannot take this target
+            native_unusable = self._pointer.position() is not None
+            mover = self._qt_pointer if native_unusable else self._pointer
+            if not mover.move(target):
+                return  # The pointer did not move: neither does the selection
+            self._shared.warped(target, lambda: mover.holds(target))
+        self._shared.move_to(target)
+
+    def _on_desktop(self, physical: Point) -> Point:
+        """Return the captured desktop pixel nearest to ``physical``."""
+        bounds = self._frozen.bounds
+        return Point(
+            min(max(physical.x, bounds.left), bounds.right - 1),
+            min(max(physical.y, bounds.top), bounds.bottom - 1),
+        )
+
+    def _native_position(self) -> Point | None:
+        """Return the native physical pointer position if it is on a monitor.
+
+        A position well off every monitor means the native coordinates do not
+        match the monitors' (another DPI awareness), so Qt's mapping is used.
+        Monitor sizes derived from Qt's rounded logical sizes can be a pixel
+        short, so one pixel of slack is allowed.
+        """
+        native = self._pointer.position()
+        if native is None or not self._shared.near_a_screen(native):
+            return None
+        return native
 
     def _enter(self) -> None:
         """Press at the pointer, or finish the press already started (UX-CAP-15).
@@ -561,11 +710,16 @@ class SelectionOverlay(QWidget):
         super().showEvent(event)
         self.sync_cursor()
 
-    def sync_cursor(self) -> None:
-        """Pick up the current pointer position and held modifiers."""
+    def sync_cursor(self) -> Point:
+        """Pick up the current pointer position and held modifiers; return it."""
         self._shared.set_modifiers(QGuiApplication.queryKeyboardModifiers())
-        pos = QCursor.pos()
-        self._shared.move_to(self._shared.to_physical(Point(pos.x(), pos.y())))
+        position = self._native_position()
+        if position is None:
+            pos = QCursor.pos()
+            logical = Point(pos.x(), pos.y())
+            position = self._shared.resolve(self._shared.to_physical(logical))
+        self._shared.move_to(position)
+        return position
 
     @override
     def leaveEvent(self, event: QEvent) -> None:
@@ -591,9 +745,12 @@ class SelectionOverlay(QWidget):
             self.update()
 
     def _pointer_here(self) -> Point | None:
-        """Return the pointer (physical) if it is on this monitor."""
+        """Return the pointer (physical) if it is on this monitor.
+
+        That includes a real last row or column Qt's rounding left outside it.
+        """
         pointer = self._shared.pointer
-        if pointer is None or not _covers(self._geometry.physical, pointer):
+        if pointer is None or self._shared.screen_at(pointer) != self._geometry:
             return None
         return pointer
 
@@ -619,7 +776,10 @@ class SelectionOverlay(QWidget):
     def _physical(self, event: QMouseEvent) -> Point:
         """Return the event position in physical desktop pixels."""
         pos = event.globalPosition()
-        return self._shared.to_physical(Point(pos.x(), pos.y()))
+        moved = event.type() == QEvent.Type.MouseMove
+        return self._shared.resolve(
+            self._shared.to_physical(Point(pos.x(), pos.y())), history=moved
+        )
 
 
 def _held(event: QKeyEvent, *, pressed: bool) -> Qt.KeyboardModifier:
