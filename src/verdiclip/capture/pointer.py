@@ -33,6 +33,9 @@ class PointerControl(Protocol):
     def move(self, physical: Point) -> bool:
         """Put the pointer on the physical pixel ``physical``; False if refused."""
 
+    def holds(self, physical: Point) -> bool:
+        """Return True if the pointer is still where ``move(physical)`` put it."""
+
 
 def _pixel_range(area: Rect) -> Rect:
     """Return the last pixel column and row ``area`` covers, as its right/bottom."""
@@ -129,6 +132,11 @@ class QtPointer:
         QCursor.setPos(logical)
         return QCursor.pos() == logical  # Confinement can refuse the warp
 
+    def holds(self, physical: Point) -> bool:
+        """Return True if Qt's cursor is on the logical pixel for ``physical``."""
+        screens = self._screens()
+        return bool(screens) and QCursor.pos() == to_logical(physical, screens)
+
 
 class Win32Pointer:
     """The pointer through Win32, in physical pixels (per-monitor DPI aware)."""
@@ -164,6 +172,10 @@ class Win32Pointer:
     def move(self, physical: Point) -> bool:
         """Put the pointer on ``physical``; False if Windows refuses."""
         return bool(self._set(int(physical.x), int(physical.y)))
+
+    def holds(self, physical: Point) -> bool:
+        """Return True if the pointer is on ``physical``."""
+        return self.position() == physical
 
 
 def system_pointer(screens: Callable[[], Sequence[ScreenGeometry]]) -> PointerControl:

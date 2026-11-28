@@ -158,7 +158,12 @@ class FakePointer:
         """Return the recorded position."""
         return self.at
 
+    def holds(self, physical: Point) -> bool:
+        """Return True if still there (an unreadable pointer: until it left)."""
+        return not self.left if self.at is None else self.at == physical
+
     refuse: bool = False
+    left: bool = False  # An unreadable pointer the user has since moved
 
     def move(self, physical: Point) -> bool:
         """Record the move."""
@@ -298,11 +303,13 @@ class TestArrowKeysAt175Percent:
     def test_a_move_to_the_next_logical_pixel_is_not_an_echo(
         self, qtbot: QtBot
     ) -> None:
-        """Only the step's own logical pixel resolves to the stepped pixel."""
-        overlay = _overlay(FakePointer(None), qtbot)
+        """Once the cursor leaves the step's logical pixel, events are real."""
+        pointer = FakePointer(None)
+        overlay = _overlay(pointer, qtbot)
         overlay.shared.move_to(Point(1004, 900))
         QTest.keyClick(overlay, Qt.Key.Key_Right)  # Qt warps to logical 574
 
+        pointer.left = True  # The user moves the mouse to logical 575
         overlay.mouseMoveEvent(_move(QPointF(575, 514)))
 
         assert overlay.shared.pointer == Point(1006.25, 899.5)
@@ -446,18 +453,18 @@ class TestArrowKeysAt175Percent:
 
     def test_qt_echo_landing_on_the_rounded_pixel_is_kept(self) -> None:
         """Qt warps (76, 10) to logical (43, 6), landing on native (75, 11)."""
+        on = {"step": True}
         shared = SharedSelection([X1])
-        shared.warped(Point(76, 10))
+        shared.warped(Point(76, 10), lambda: on["step"])
         assert shared.resolve(Point(75, 11)) == Point(76, 10)
-        assert shared.resolve(Point(76, 9)) == Point(76, 9)  # A real move
-        shared.warped(Point(76, 10))
-        assert shared.resolve(Point(77, 9)) == Point(77, 9)  # The next column
+        on["step"] = False  # Qt's cursor moved off logical (43, 6)
+        assert shared.resolve(Point(77, 9)) == Point(77, 9)
 
     def test_native_return_to_the_previous_pixel_is_a_real_move(self) -> None:
         """While Windows says the pointer left the step, events are real."""
         at = {"x": 701}
         shared = SharedSelection([X1])
-        shared.warped(Point(701, 700), lambda: Point(at["x"], 700))
+        shared.warped(Point(701, 700), lambda: Point(at["x"], 700) == Point(701, 700))
         assert shared.resolve(Point(700, 700)) == Point(701, 700)  # Coarse echo
         at["x"] = 700
         assert shared.resolve(Point(700, 700)) == Point(700, 700)
@@ -465,7 +472,7 @@ class TestArrowKeysAt175Percent:
     def test_a_far_queued_event_is_real_even_with_the_pointer_back(self) -> None:
         """A click elsewhere, queued while the pointer returned, is not an echo."""
         shared = SharedSelection([X1])
-        shared.warped(Point(701, 700), lambda: Point(701, 700))
+        shared.warped(Point(701, 700), lambda: True)
         assert shared.resolve(Point(1500, 300)) == Point(1500, 300)
         assert shared.resolve(Point(700, 700)) == Point(701, 700)  # Then the echo
 
@@ -494,22 +501,25 @@ class TestArrowKeysAt175Percent:
 
     def test_late_qt_echoes_of_a_quick_run_keep_the_latest_step(self) -> None:
         """Three quick Right presses: earlier echoes arrive after later steps."""
+        on = {"step": True}
         shared = SharedSelection([X1])
         echoes = []
         for x in (176, 177, 178):
-            shared.warped(Point(x, 500))
+            shared.warped(Point(x, 500), lambda: on["step"])
             logical = to_logical(Point(x, 500), [X1])
             echoes.append(shared.to_physical(Point(logical.x(), logical.y())))
         for echo in echoes:
             assert shared.resolve(echo) == Point(178, 500)
-        assert shared.resolve(Point(300, 500)) == Point(300, 500)  # A real move
+        on["step"] = False  # The user moves the mouse
+        assert shared.resolve(Point(300, 500)) == Point(300, 500)
+        on["step"] = True
         assert shared.resolve(echoes[-1]) == echoes[-1]  # The run has ended
 
     def test_late_native_echoes_of_a_quick_run_keep_the_latest_step(self) -> None:
         """Natively, earlier steps' echoes resolve while the pointer is on the last."""
         shared = SharedSelection([X1])
         for x in (176, 177, 178):
-            shared.warped(Point(x, 500), lambda: Point(178, 500))
+            shared.warped(Point(x, 500), lambda: True)
         assert shared.resolve(Point(175.25, 500)) == Point(178, 500)
         assert shared.resolve(Point(176, 500)) == Point(178, 500)
 
@@ -517,8 +527,8 @@ class TestArrowKeysAt175Percent:
         """Natively, history counts only while the pointer is on the last step."""
         at = {"x": 12}
         shared = SharedSelection([X1])
-        shared.warped(Point(11, 500), lambda: Point(at["x"], 500))
-        shared.warped(Point(12, 500), lambda: Point(at["x"], 500))
+        shared.warped(Point(11, 500), lambda: at["x"] == 12)
+        shared.warped(Point(12, 500), lambda: at["x"] == 12)
         at["x"] = 11
         assert shared.resolve(Point(11, 500)) == Point(11, 500)
 
@@ -536,10 +546,21 @@ class TestArrowKeysAt175Percent:
 
     def test_a_warp_without_monitors_echoes_itself(self) -> None:
         """With no monitors to map through, only the pixel itself matches."""
+        on = {"step": True}
         shared = SharedSelection()
-        shared.warped(Point(5, 5))
+        shared.warped(Point(5, 5), lambda: on["step"])
         assert shared.resolve(Point(5.5, 5.2)) == Point(5, 5)
+        on["step"] = False
         assert shared.resolve(Point(9, 9)) == Point(9, 9)
+
+    def test_a_real_qt_move_back_to_an_earlier_step_is_taken(self) -> None:
+        """Through Qt too, history ends once the cursor leaves the latest step."""
+        on = {"step": True}
+        shared = SharedSelection([X1])
+        shared.warped(Point(101, 500), lambda: on["step"])
+        shared.warped(Point(102, 500), lambda: on["step"])
+        on["step"] = False
+        assert shared.resolve(Point(101, 500)) == Point(101, 500)
 
     def test_other_keys_do_not_move_the_pointer(self, qtbot: QtBot) -> None:
         """Other keys do not move the pointer."""
@@ -585,6 +606,18 @@ class TestSystemPointer:
         )
         monkeypatch.setattr(pointer_api, "per_monitor_dpi_aware", lambda: False)
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
+
+    def test_qt_pointer_holds_while_on_the_logical_pixel(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Qt's cursor holds a pixel while on the logical pixel mapped to it."""
+        here = {"pos": to_logical(Point(1005, 900), [X1])}
+        monkeypatch.setattr(pointer_api.QCursor, "pos", lambda: here["pos"])
+        qt = QtPointer(lambda: [X1])
+        assert qt.holds(Point(1005, 900))
+        here["pos"] = QPoint(575, 514)
+        assert not qt.holds(Point(1005, 900))
+        assert not QtPointer(list).holds(Point(1005, 900))
 
     def test_a_refused_qt_warp_reports_failure(
         self, monkeypatch: pytest.MonkeyPatch
@@ -635,6 +668,8 @@ class TestSystemPointer:
         assert native.position() == Point(1069, 1628)
         assert native.move(Point(1070.0, 1628.0))
         assert sent == [(1070, 1628)]
+        assert native.holds(Point(1069, 1628))
+        assert not native.holds(Point(1070, 1628))
         result["ok"] = False
         assert native.position() is None
 

@@ -106,7 +106,7 @@ class SharedSelection(QObject):
         self._dragging = False
         self._modifiers = Qt.KeyboardModifier.NoModifier
         self._steps: list[tuple[Point, Point]] = []  # Arrow targets, Qt echoes
-        self._warp_native: Callable[[], Point | None] | None = None
+        self._still_on: Callable[[], bool] | None = None
 
     @property
     def modifiers(self) -> Qt.KeyboardModifier:
@@ -197,53 +197,38 @@ class SharedSelection(QObject):
             for s in self._screens
         )
 
-    def warped(
-        self, target: Point, native: Callable[[], Point | None] | None = None
-    ) -> None:
+    def warped(self, target: Point, still_on: Callable[[], bool]) -> None:
         """Note that an arrow key put the pointer on the pixel ``target``.
 
         A mouse event on ``target`` is its echo. Qt may instead report the
         whole logical pixel it moved to, up to a logical pixel away at
-        fractional scales: with a ``native`` pointer reader, an event counts as
-        an echo while the real pointer is still on the latest ``target``;
-        through Qt, when it is where Qt's warp maps back to or the pixel it
-        lands on. Echoes of earlier steps in a quick run of presses can arrive
-        after later steps, so they too resolve to the latest ``target``.
-        Anything else ends the run. This holds on every monitor.
+        fractional scales, and echoes of earlier steps in a quick run of
+        presses can arrive after later steps. While ``still_on()`` says the
+        pointer has not left the latest step, such events resolve to it; once
+        it has, the run ends and events are taken as they come. This holds on
+        every monitor.
         """
         echo = target
         if self._screens:
             logical = to_logical(target, self._screens)
             echo = self.to_physical(Point(logical.x(), logical.y()))
-        self._warp_native = native
+        self._still_on = still_on
         self._steps = [*self._steps[-(_MAX_STEPS - 1) :], (target, echo)]
 
     def resolve(self, physical: Point) -> Point:
         """Return ``physical``, or the latest arrow-key pixel it is an echo of."""
         if not self._steps:
             return physical
-        latest = self._steps[-1][0]
-        if self._warp_native is not None:
-            return self._resolve_native(physical, latest, self._warp_native())
-        if any(pixel_of(physical) == target for target, _ in self._steps):
-            return latest
-        if any(_lands(physical, echo) for _, echo in self._steps):
-            return latest
-        self._steps = []
-        return physical
-
-    def _resolve_native(
-        self, physical: Point, latest: Point, at: Point | None
-    ) -> Point:
-        """Resolve against the steps while the pointer, ``at``, is on ``latest``."""
-        if at != latest:  # The pointer has left the steps: events are real
-            self._steps = []
+        if self._still_on is None or not self._still_on():
+            self._steps = []  # The pointer has left the steps: events are real
             return physical
         if any(
-            pixel_of(physical) == target or self._within_logical_pixel(physical, target)
-            for target, _ in self._steps
+            pixel_of(physical) == target
+            or self._within_logical_pixel(physical, target)
+            or _lands(physical, echo)
+            for target, echo in self._steps
         ):
-            return latest
+            return self._steps[-1][0]
         return physical  # An older event; echoes may follow
 
     def _within_logical_pixel(self, physical: Point, target: Point) -> bool:
@@ -660,7 +645,8 @@ class SelectionOverlay(QWidget):
                 return
             landed = self._native_position()
             target = landed or step(native, delta, self._shared.screens)
-            self._shared.warped(target, self._pointer.position)
+            pointer = self._pointer
+            self._shared.warped(target, lambda: pointer.holds(target))
         else:
             current = self._shared.pointer or self.sync_cursor()
             # Qt's rounded monitor sizes can claim a row the desktop lacks
@@ -670,7 +656,7 @@ class SelectionOverlay(QWidget):
             mover = self._qt_pointer if native_unusable else self._pointer
             if not mover.move(target):
                 return  # The pointer did not move: neither does the selection
-            self._shared.warped(target)
+            self._shared.warped(target, lambda: mover.holds(target))
         self._shared.move_to(target)
 
     def _on_desktop(self, physical: Point) -> Point:
