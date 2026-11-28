@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 _CLSID_SHELL_LINK: Final = "00021401-0000-0000-c000-000000000046"
 _IID_SHELL_LINK_W: Final = "000214f9-0000-0000-c000-000000000046"
 _IID_PERSIST_FILE: Final = "0000010b-0000-0000-c000-000000000046"
+_IID_PROPERTY_STORE: Final = "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"
+# PKEY_AppUserModel_ID: the taskbar identity Windows reads from a shortcut
+_FMTID_APP_USER_MODEL: Final = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"
+_PID_APP_USER_MODEL_ID: Final = 5
+_VT_EMPTY: Final = 0
+_VT_LPWSTR: Final = 31
 _CLSCTX_INPROC_SERVER: Final = 0x1
 _COINIT_APARTMENTTHREADED: Final = 0x2
 _STGM_READ: Final = 0x0
@@ -50,6 +56,9 @@ _LINK_SET_ICON_LOCATION: Final = 17
 _LINK_SET_PATH: Final = 20
 _FILE_LOAD: Final = 5
 _FILE_SAVE: Final = 6  # Save(path, remember=1)
+_STORE_GET_VALUE: Final = 5
+_STORE_SET_VALUE: Final = 6
+_STORE_COMMIT: Final = 7
 
 
 class KnownFolder(StrEnum):
@@ -68,6 +77,7 @@ class Shortcut:
     working_directory: Path
     icon: Path
     description: str
+    app_id: str = ""  # AppUserModelID; empty leaves the shortcut without one
 
 
 class ShortcutBackend(Protocol):
@@ -92,6 +102,34 @@ class _Guid(ctypes.Structure):
     def parse(cls, text: str) -> _Guid:
         """Return the GUID for its canonical string form."""
         return cls.from_buffer_copy(uuid.UUID(text).bytes_le)
+
+
+class _PropertyKey(ctypes.Structure):
+    """A ``PROPERTYKEY``: format GUID plus property id."""
+
+    _fields_ = (("fmtid", _Guid), ("pid", ctypes.c_ulong))
+
+
+class _PropVariant(ctypes.Structure):
+    """The ``PROPVARIANT`` layout for the string values this module uses.
+
+    The trailing pointer pads the union to its native size (16 bytes on
+    64-bit, 8 on 32-bit) so the Shell never writes past the structure.
+    """
+
+    _fields_ = (
+        ("vt", ctypes.c_ushort),
+        ("reserved1", ctypes.c_ushort),
+        ("reserved2", ctypes.c_ushort),
+        ("reserved3", ctypes.c_ushort),
+        ("value", ctypes.c_void_p),
+        ("padding", ctypes.c_void_p),
+    )
+
+
+_APP_ID_KEY: Final = _PropertyKey(
+    _Guid.parse(_FMTID_APP_USER_MODEL), _PID_APP_USER_MODEL_ID
+)
 
 
 class _ComObject:
@@ -152,6 +190,8 @@ class ShellLinkBackend:
         self._ole32.CoCreateInstance.restype = ctypes.HRESULT
         self._ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
         self._ole32.CoTaskMemFree.restype = None
+        self._ole32.PropVariantClear.argtypes = (ctypes.POINTER(_PropVariant),)
+        self._ole32.PropVariantClear.restype = ctypes.HRESULT
         self._shell32 = ctypes.WinDLL("shell32")
         self._shell32.SHGetKnownFolderPath.argtypes = (
             ctypes.POINTER(_Guid),
@@ -198,8 +238,9 @@ class ShellLinkBackend:
                 (*text, ctypes.POINTER(ctypes.c_int)),
                 ctypes.byref(index),
             )
+            app_id = self._read_app_id(link)
         return Shortcut(
-            Path(target), arguments, Path(directory), Path(icon), description
+            Path(target), arguments, Path(directory), Path(icon), description, app_id
         )
 
     def write(self, path: Path, shortcut: Shortcut) -> None:
@@ -219,6 +260,7 @@ class ShellLinkBackend:
                 str(shortcut.icon),
                 0,
             )
+            self._write_app_id(link, shortcut.app_id)
             link.query(_IID_PERSIST_FILE).call(
                 _FILE_SAVE, (ctypes.c_wchar_p, ctypes.wintypes.BOOL), str(path), 1
             )
@@ -226,6 +268,49 @@ class ShellLinkBackend:
     def delete(self, path: Path) -> None:
         """Remove the file, treating a missing one as already removed."""
         path.unlink(missing_ok=True)
+
+    def _read_app_id(self, link: _ComObject) -> str:
+        """Return the shortcut's AppUserModelID, or "" when it has none."""
+        store = link.query(_IID_PROPERTY_STORE)
+        try:
+            value = _PropVariant()
+            store.call(
+                _STORE_GET_VALUE,
+                (ctypes.POINTER(_PropertyKey), ctypes.POINTER(_PropVariant)),
+                ctypes.byref(_APP_ID_KEY),
+                ctypes.byref(value),
+            )
+            try:
+                if value.vt != _VT_LPWSTR or value.value is None:
+                    return ""
+                return ctypes.wstring_at(value.value)
+            finally:
+                self._ole32.PropVariantClear(ctypes.byref(value))
+        finally:
+            store.release()
+
+    @staticmethod
+    def _write_app_id(link: _ComObject, app_id: str) -> None:
+        """Set (or, for "", clear) the AppUserModelID before the link is saved."""
+        text = ctypes.create_unicode_buffer(app_id)
+        value = _PropVariant()
+        if app_id:
+            value.vt = _VT_LPWSTR
+            value.value = ctypes.cast(text, ctypes.c_void_p).value
+        else:
+            value.vt = _VT_EMPTY
+        store = link.query(_IID_PROPERTY_STORE)
+        try:
+            # SetValue copies the string, so the local buffer may go afterwards
+            store.call(
+                _STORE_SET_VALUE,
+                (ctypes.POINTER(_PropertyKey), ctypes.POINTER(_PropVariant)),
+                ctypes.byref(_APP_ID_KEY),
+                ctypes.byref(value),
+            )
+            store.call(_STORE_COMMIT, ())
+        finally:
+            store.release()
 
     @contextmanager
     def _shell_link(self) -> Generator[_ComObject]:

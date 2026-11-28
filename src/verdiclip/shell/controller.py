@@ -45,6 +45,7 @@ from verdiclip.editor.workspace import Workspace
 from verdiclip.exceptions import AppError, HotkeyError
 from verdiclip.geometry import Point
 from verdiclip.output.delivery import ImageDelivery
+from verdiclip.platform.app_id import APP_USER_MODEL_ID
 from verdiclip.platform.associations import (
     DEFAULT_APPS_URI,
     EXTENSIONS,
@@ -1238,6 +1239,7 @@ class AppController(QObject):
             working_directory=Path.home(),
             icon=self._brand_icon(),
             description="Fast, faithful screenshot capture and annotation",
+            app_id=APP_USER_MODEL_ID,
         )
 
     @staticmethod

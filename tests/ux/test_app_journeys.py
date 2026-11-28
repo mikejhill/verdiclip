@@ -915,6 +915,8 @@ class TestHotkeysAndSettings:
 
         assert shortcut.arguments == "-m verdiclip"
         assert shortcut.description
+        # Pinning and relaunch stay on VerdiClip's own taskbar button
+        assert shortcut.app_id == "VerdiClip.VerdiClip"
         assert app.startup_shortcut not in app.links.files
 
     def test_start_menu_entry_follows_setting(self, make_app: AppFactory) -> None:
