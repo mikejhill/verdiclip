@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.2](https://github.com/mikejhill/verdiclip/compare/v1.4.1...v1.4.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **shell:** give VerdiClip its own taskbar button ([#232](https://github.com/mikejhill/verdiclip/issues/232)) ([3975715](https://github.com/mikejhill/verdiclip/commit/39757156ea7e270a9107efb39015ebee620996ff))
+
 ## [1.4.1](https://github.com/mikejhill/verdiclip/compare/v1.4.0...v1.4.1) (2026-11-21)
 
 
