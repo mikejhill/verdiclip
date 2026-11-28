@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.3](https://github.com/mikejhill/verdiclip/compare/v1.4.2...v1.4.3) (2026-11-28)
+
+
+### Bug Fixes
+
+* **capture:** step arrow keys in physical pixels at fractional scaling ([#231](https://github.com/mikejhill/verdiclip/issues/231)) ([f0650c3](https://github.com/mikejhill/verdiclip/commit/f0650c3538ee6d5b29632f1da474643d68c8a1c7))
+
 ## [1.4.2](https://github.com/mikejhill/verdiclip/compare/v1.4.1...v1.4.2) (2026-11-28)
 
 
