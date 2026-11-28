@@ -40,7 +40,6 @@ from verdiclip.capture.pointer import (
     pixel_of,
     step,
     system_pointer,
-    to_logical,
 )
 from verdiclip.geometry import Point, Rect
 
@@ -101,6 +100,7 @@ class SharedSelection(QObject):
         self._anchor: Point | None = None
         self._dragging = False
         self._modifiers = Qt.KeyboardModifier.NoModifier
+        self._warp: Point | None = None
 
     @property
     def modifiers(self) -> Qt.KeyboardModifier:
@@ -166,6 +166,33 @@ class SharedSelection(QObject):
         return screen.to_physical(
             _clamp(logical, screen.logical) - screen.logical.top_left
         )
+
+    def near_a_screen(self, physical: Point) -> bool:
+        """Return True if ``physical`` is on a monitor or within a pixel of one."""
+        return any(
+            _clamp(physical, s.physical).distance_to(physical) <= 1
+            for s in self._screens
+        )
+
+    def warped(self, target: Point) -> None:
+        """Note that an arrow key put the pointer on the pixel ``target``.
+
+        Qt reports the move in logical pixels, up to a whole logical pixel away
+        from ``target`` at fractional scales. Until the pointer leaves that
+        logical pixel, its events resolve to ``target`` on every monitor.
+        """
+        self._warp = target
+
+    def resolve(self, physical: Point) -> Point:
+        """Return ``physical``, or the arrow-key pixel it is a coarse echo of."""
+        warp = self._warp
+        if warp is not None:
+            screen = self.screen_at(warp)
+            reach = screen.scale if screen is not None else 1.0
+            if abs(physical.x - warp.x) < reach and abs(physical.y - warp.y) < reach:
+                return warp
+            self._warp = None
+        return physical
 
     def move_to(self, physical: Point) -> None:
         """Move the pointer; a press becomes a drag past the threshold."""
@@ -253,7 +280,6 @@ class SelectionOverlay(QWidget):
             else system_pointer(lambda: self._shared.screens)
         )
         self._shown: tuple[object, ...] | None = None
-        self._echo: Point | None = None
         self._finishing = False
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -490,15 +516,7 @@ class SelectionOverlay(QWidget):
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Track the pointer, here or (while pressed) over another monitor."""
         self._shared.set_modifiers(event.modifiers())
-        native = self._native_position()
-        if native is not None:
-            self._shared.move_to(native)
-            return
-        physical = self._physical(event)
-        echo, self._echo = self._echo, None
-        if echo is not None and pixel_of(physical) == pixel_of(echo):
-            return  # The coarse echo of an arrow step: keep the exact pixel
-        self._shared.move_to(physical)
+        self._shared.move_to(self._physical(event))
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -568,29 +586,33 @@ class SelectionOverlay(QWidget):
         Stepping in physical pixels keeps each press to one pixel at fractional
         scales, where a logical pixel is 1.75 physical ones (UX-CAP-06).
         """
-        current = self._native_position()
-        if current is None:
+        native = self._native_position()
+        if native is not None:
+            # Windows keeps the pointer on a monitor; read back where it landed
+            self._pointer.move(pixel_of(native) + delta)
+            landed = self._native_position()
+            target = landed or step(native, delta, self._shared.screens)
+        else:
             if self._shared.pointer is None:
                 self.sync_cursor()
             current = self._shared.pointer
-        if current is None:
-            return
-        target = step(current, delta, self._shared.screens)
-        self._pointer.move(target)
-        if self._native_position() is None:
-            # Qt moves in whole logical pixels; its mouse move maps back to here
-            pos = to_logical(target, self._shared.screens)
-            self._echo = self._shared.to_physical(Point(pos.x(), pos.y()))
+            if current is None:
+                return
+            target = step(current, delta, self._shared.screens)
+            self._pointer.move(target)
+        self._shared.warped(target)
         self._shared.move_to(target)
 
     def _native_position(self) -> Point | None:
         """Return the native physical pointer position if it is on a monitor.
 
-        A position off every monitor means the native coordinates do not match
-        the monitors' (another DPI awareness), so Qt's mapping is used instead.
+        A position well off every monitor means the native coordinates do not
+        match the monitors' (another DPI awareness), so Qt's mapping is used.
+        Monitor sizes derived from Qt's rounded logical sizes can be a pixel
+        short, so one pixel of slack is allowed.
         """
         native = self._pointer.position()
-        if native is None or self._shared.screen_at(native) is None:
+        if native is None or not self._shared.near_a_screen(native):
             return None
         return native
 
@@ -681,7 +703,7 @@ class SelectionOverlay(QWidget):
     def _physical(self, event: QMouseEvent) -> Point:
         """Return the event position in physical desktop pixels."""
         pos = event.globalPosition()
-        return self._shared.to_physical(Point(pos.x(), pos.y()))
+        return self._shared.resolve(self._shared.to_physical(Point(pos.x(), pos.y())))
 
 
 def _held(event: QKeyEvent, *, pressed: bool) -> Qt.KeyboardModifier:

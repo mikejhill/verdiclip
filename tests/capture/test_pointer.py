@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 import sys
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
@@ -18,6 +21,9 @@ from verdiclip.capture.models import ScreenGeometry
 from verdiclip.capture.overlay import SelectionOverlay, SharedSelection
 from verdiclip.capture.pointer import QtPointer, pixel_of, step, to_logical
 from verdiclip.geometry import Point, Rect
+
+if TYPE_CHECKING:
+    from _ctypes import _CArgObject
 
 # A 2880x1800 panel at 175%: Qt reports it as 1646x1029 logical pixels
 X1 = ScreenGeometry("x1", Rect(0, 0, 1646, 1029), Rect(0, 0, 2880, 1800), 1.75)
@@ -131,6 +137,8 @@ class FakePointer:
 
     at: Point | None
     moves: list[Point] = field(default_factory=list)
+    # Like Windows, keep the pointer on the real 2880x1800 panel
+    desktop: Rect = field(default_factory=lambda: Rect(0, 0, 2880, 1800))
 
     def position(self) -> Point | None:
         """Return the recorded position."""
@@ -140,34 +148,51 @@ class FakePointer:
         """Record the move."""
         self.moves.append(physical)
         if self.at is not None:  # A pointer that cannot be read stays unread
-            self.at = physical
+            self.at = Point(
+                min(max(physical.x, self.desktop.left), self.desktop.right - 1),
+                min(max(physical.y, self.desktop.top), self.desktop.bottom - 1),
+            )
 
 
-def _overlay(pointer: FakePointer, qtbot: QtBot) -> SelectionOverlay:
+def _overlay(
+    pointer: FakePointer,
+    qtbot: QtBot,
+    geometry: ScreenGeometry = X1,
+    shared: SharedSelection | None = None,
+) -> SelectionOverlay:
     desktop = QImage(2880, 1800, QImage.Format.Format_RGB32)
     desktop.fill(QColor(128, 128, 128))
     overlay = SelectionOverlay(
-        X1,
+        geometry,
         QGuiApplication.primaryScreen(),
-        FrozenScreen(desktop, X1.physical),
+        FrozenScreen(desktop, geometry.physical),
         [],
         show_magnifier=True,
-        shared=SharedSelection([X1]),
+        shared=shared if shared is not None else SharedSelection([geometry]),
         pointer=pointer,
     )
     qtbot.addWidget(overlay)
     return overlay
 
 
-def _move(global_pos: QPointF) -> QMouseEvent:
+def _mouse(kind: QEvent.Type, global_pos: QPointF) -> QMouseEvent:
+    button = (
+        Qt.MouseButton.NoButton
+        if kind == QEvent.Type.MouseMove
+        else Qt.MouseButton.LeftButton
+    )
     return QMouseEvent(
-        QEvent.Type.MouseMove,
+        kind,
         global_pos,
         global_pos,
-        Qt.MouseButton.NoButton,
-        Qt.MouseButton.NoButton,
+        button,
+        button,
         Qt.KeyboardModifier.NoModifier,
     )
+
+
+def _move(global_pos: QPointF) -> QMouseEvent:
+    return _mouse(QEvent.Type.MouseMove, global_pos)
 
 
 class TestArrowKeysAt175Percent:
@@ -204,8 +229,64 @@ class TestArrowKeysAt175Percent:
 
         QTest.keyClick(overlay, key)
 
-        assert pointer.moves == [Point(2879, 1799)]
+        assert pointer.at == Point(2879, 1799)
         assert overlay.shared.pointer == Point(2879, 1799)
+
+    def test_the_real_last_row_holds_when_qt_rounds_the_monitor_taller(
+        self, qtbot: QtBot
+    ) -> None:
+        """Qt's 1029 logical rows * 1.75 claim 1801 rows; Windows has 1800."""
+        rounded = ScreenGeometry(
+            "x1", Rect(0, 0, 1646, 1029), Rect(0, 0, 2880, 1801), 1.75
+        )
+        pointer = FakePointer(Point(1000, 1799))
+        overlay = _overlay(pointer, qtbot, rounded)
+
+        QTest.keyClick(overlay, Qt.Key.Key_Down)
+
+        assert overlay.shared.pointer == Point(1000, 1799)
+
+    def test_the_real_last_column_is_reachable_when_qt_rounds_it_away(
+        self, qtbot: QtBot
+    ) -> None:
+        """A monitor rounded one column short still reaches the real last one."""
+        short = ScreenGeometry(
+            "x1", Rect(0, 0, 1645, 1029), Rect(0, 0, 2879, 1800), 1.75
+        )
+        pointer = FakePointer(Point(2878, 900))
+        overlay = _overlay(pointer, qtbot, short)
+
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+
+        assert overlay.shared.pointer == Point(2879, 900)
+
+    def test_a_click_after_a_step_acts_on_the_stepped_pixel(self, qtbot: QtBot) -> None:
+        """The click's coarse logical position resolves to the exact pixel."""
+        pointer = FakePointer(None)
+        overlay = _overlay(pointer, qtbot)
+        overlay.shared.move_to(Point(1004, 900))
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+
+        logical = QPointF(to_logical(Point(1005, 900), [X1]))
+        overlay.mousePressEvent(_mouse(QEvent.Type.MouseButtonPress, logical))
+
+        assert overlay.shared.pressed
+        assert overlay.shared.pointer == Point(1005, 900)
+
+    def test_the_echo_is_recognized_by_whichever_monitor_receives_it(
+        self, qtbot: QtBot
+    ) -> None:
+        """Focus can stay on one overlay while the pointer is on another."""
+        shared = SharedSelection([X1, SIDE])
+        focused = _overlay(FakePointer(None), qtbot, SIDE, shared)
+        under = _overlay(FakePointer(None), qtbot, X1, shared)
+        shared.move_to(Point(1004, 900))
+
+        QTest.keyClick(focused, Qt.Key.Key_Right)
+        logical = QPointF(to_logical(Point(1005, 900), [X1]))
+        under.mouseMoveEvent(_move(logical))
+
+        assert shared.pointer == Point(1005, 900)
 
     def test_without_a_native_position_it_steps_from_the_tracked_pointer(
         self, qtbot: QtBot
@@ -267,14 +348,18 @@ class TestArrowKeysAt175Percent:
         overlay.mouseMoveEvent(_move(QPointF(100, 100)))  # A real mouse move
         assert overlay.shared.pointer == Point(175, 175)
 
-    def test_native_mouse_moves_use_the_native_pixel(self, qtbot: QtBot) -> None:
-        """On Windows the pointer comes from the OS, not the coarse event."""
-        pointer = FakePointer(Point(1069, 1628))
+    def test_native_echo_and_later_moves(self, qtbot: QtBot) -> None:
+        """Mouse moves use their own event positions, past the step's echo."""
+        pointer = FakePointer(Point(1068, 1628))
         overlay = _overlay(pointer, qtbot)
 
-        overlay.mouseMoveEvent(_move(QPointF(610, 930)))
-
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+        overlay.mouseMoveEvent(_move(QPointF(610, 930)))  # 1067.5: within reach
         assert overlay.shared.pointer == Point(1069, 1628)
+
+        pointer.at = Point(2000, 100)  # The OS is already elsewhere
+        overlay.mouseMoveEvent(_move(QPointF(600, 930)))
+        assert overlay.shared.pointer == Point(1050, 1627.5)
 
     def test_a_native_position_off_every_monitor_is_ignored(
         self, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
@@ -343,6 +428,28 @@ class TestSystemPointer:
         monkeypatch.setattr(pointer_api, "Win32Pointer", broken)
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
 
+    def test_win32_pointer_calls_the_cursor_api(self) -> None:
+        """GetCursorPos fills a POINT; SetCursorPos gets whole pixels."""
+        result = {"ok": True}
+        sent: list[tuple[int, int]] = []
+
+        def get_cursor_pos(ref: _CArgObject) -> int:
+            point = ctypes.cast(ref, ctypes.POINTER(ctypes.wintypes.POINT)).contents
+            point.x, point.y = 1069, 1628
+            return int(result["ok"])
+
+        def set_cursor_pos(x: int, y: int) -> int:
+            sent.append((x, y))
+            return 1
+
+        native = pointer_api.Win32Pointer(get_cursor_pos, set_cursor_pos)
+        assert native.position() == Point(1069, 1628)
+        native.move(Point(1070.0, 1628.0))
+        assert sent == [(1070, 1628)]
+        result["ok"] = False
+        assert native.position() is None
+
+    @pytest.mark.native_desktop
     @pytest.mark.skipif(sys.platform != "win32", reason="Win32 pointer")
     def test_win32_pointer_moves_in_physical_pixels(self) -> None:
         """The native pointer lands on the exact pixel it was sent to."""

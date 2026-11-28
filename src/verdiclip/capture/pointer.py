@@ -14,7 +14,7 @@ import ctypes.wintypes
 import math
 import sys
 from collections.abc import Callable, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QCursor, QGuiApplication
@@ -123,15 +123,25 @@ class QtPointer:
 class Win32Pointer:
     """The pointer through Win32, in physical pixels (per-monitor DPI aware)."""
 
-    def __init__(self) -> None:
-        """Bind GetCursorPos and SetCursorPos."""
+    def __init__(
+        self,
+        get_cursor_pos: Callable[[Any], int] | None = None,
+        set_cursor_pos: Callable[[int, int], int] | None = None,
+    ) -> None:
+        """Bind GetCursorPos and SetCursorPos, or use the ones given (tests)."""
+        self._get: Callable[[Any], int]
+        self._set: Callable[[int, int], int]
+        if get_cursor_pos is not None and set_cursor_pos is not None:
+            self._get, self._set = get_cursor_pos, set_cursor_pos
+            return
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        self._get = user32.GetCursorPos
-        self._get.argtypes = [ctypes.POINTER(ctypes.wintypes.POINT)]
-        self._get.restype = ctypes.wintypes.BOOL
-        self._set = user32.SetCursorPos
-        self._set.argtypes = [ctypes.c_int, ctypes.c_int]
-        self._set.restype = ctypes.wintypes.BOOL
+        native_get = user32.GetCursorPos
+        native_get.argtypes = [ctypes.POINTER(ctypes.wintypes.POINT)]
+        native_get.restype = ctypes.wintypes.BOOL
+        native_set = user32.SetCursorPos
+        native_set.argtypes = [ctypes.c_int, ctypes.c_int]
+        native_set.restype = ctypes.wintypes.BOOL
+        self._get, self._set = native_get, native_set
 
     def position(self) -> Point | None:
         """Return the pointer's physical position, or None if Windows refuses."""
