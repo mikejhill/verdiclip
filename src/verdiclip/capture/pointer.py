@@ -21,6 +21,7 @@ from PySide6.QtGui import QCursor, QGuiApplication
 
 from verdiclip.capture.models import ScreenGeometry
 from verdiclip.geometry import Point, Rect
+from verdiclip.platform.monitors import per_monitor_dpi_aware
 
 
 class PointerControl(Protocol):
@@ -94,9 +95,15 @@ def to_logical(physical: Point, screens: Sequence[ScreenGeometry]) -> QPoint:
         )
         physical = _clamp_into(physical, screen.physical)
     local = screen.to_local(physical)
+
+    def nearest(offset: float, target: float) -> int:
+        """Pick the whole logical offset whose physical position is nearest."""
+        low = math.floor(round(offset, 6))
+        return min((low, low + 1), key=lambda v: abs(v * screen.scale - target))
+
     logical = Point(
-        screen.logical.x + math.floor(round(local.x, 6)),
-        screen.logical.y + math.floor(round(local.y, 6)),
+        screen.logical.x + nearest(local.x, physical.x - screen.physical.x),
+        screen.logical.y + nearest(local.y, physical.y - screen.physical.y),
     )
     snapped = _clamp_into(logical, screen.logical)
     return QPoint(int(snapped.x), int(snapped.y))
@@ -161,9 +168,15 @@ class Win32Pointer:
 def system_pointer(screens: Callable[[], Sequence[ScreenGeometry]]) -> PointerControl:
     """Return the native pointer on Windows, else the Qt one.
 
-    Qt's offscreen platform (tests) keeps its own pointer, so it gets the Qt one.
+    Qt's offscreen platform (tests) keeps its own pointer, and a thread that is
+    not per-monitor DPI aware sees other coordinates than Qt's monitors, so
+    both get the Qt one.
     """
-    if sys.platform == "win32" and QGuiApplication.platformName() == "windows":
+    if (
+        sys.platform == "win32"
+        and QGuiApplication.platformName() == "windows"
+        and per_monitor_dpi_aware()
+    ):
         try:
             return Win32Pointer()
         except (OSError, AttributeError):

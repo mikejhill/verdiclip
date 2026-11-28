@@ -120,7 +120,17 @@ class TestToLogical:
 
     def test_maps_within_the_monitor(self) -> None:
         """Maps within the monitor."""
-        assert to_logical(Point(1069, 1628), [X1]) == QPoint(610, 930)
+        # 611 * 1.75 = 1069.25 is nearer than 610 * 1.75 = 1067.5
+        assert to_logical(Point(1069, 1628), [X1]) == QPoint(611, 930)
+
+    def test_a_step_on_one_axis_never_moves_the_other(self) -> None:
+        """Each axis picks its nearest logical pixel independently."""
+        for x in range(60, 120):
+            before = to_logical(Point(x, 89), [X1])
+            after = to_logical(Point(x + 1, 89), [X1])
+            assert after.y() == before.y() == 51  # 51 * 1.75 = 89.25
+            assert after.x() >= before.x()
+            assert abs(after.x() * 1.75 - (x + 1)) <= 1.75 / 2
 
     def test_the_last_physical_pixel_stays_on_the_monitor(self) -> None:
         """2879 / 1.75 is 1645.1; the logical edge (1646) belongs to no monitor."""
@@ -433,10 +443,10 @@ class TestArrowKeysAt175Percent:
         assert overlay.hovered_window() is None
 
     def test_qt_echo_landing_on_the_rounded_pixel_is_kept(self) -> None:
-        """Qt warps (76, 10) to logical (43, 5), landing on native (75, 9)."""
+        """Qt warps (76, 10) to logical (43, 6), landing on native (75, 11)."""
         shared = SharedSelection([X1])
         shared.warped(Point(76, 10))
-        assert shared.resolve(Point(75, 9)) == Point(76, 10)
+        assert shared.resolve(Point(75, 11)) == Point(76, 10)
         assert shared.resolve(Point(76, 9)) == Point(76, 9)  # A real move
         shared.warped(Point(76, 10))
         assert shared.resolve(Point(77, 9)) == Point(77, 9)  # The next column
@@ -455,6 +465,7 @@ class TestArrowKeysAt175Percent:
         shared = SharedSelection([X1])
         shared.warped(Point(701, 700), lambda: Point(701, 700))
         assert shared.resolve(Point(1500, 300)) == Point(1500, 300)
+        assert shared.resolve(Point(700, 700)) == Point(701, 700)  # Then the echo
 
     @pytest.mark.parametrize("start", [Point(1068, 1628), None])
     def test_a_refused_move_leaves_the_selection(
@@ -519,6 +530,17 @@ class TestSystemPointer:
         )
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
 
+    def test_a_dpi_virtualized_thread_gets_the_qt_pointer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without per-monitor awareness, native coordinates are not Qt's."""
+        monkeypatch.setattr(pointer_api.sys, "platform", "win32")
+        monkeypatch.setattr(
+            pointer_api.QGuiApplication, "platformName", lambda: "windows"
+        )
+        monkeypatch.setattr(pointer_api, "per_monitor_dpi_aware", lambda: False)
+        assert isinstance(pointer_api.system_pointer(list), QtPointer)
+
     def test_off_windows_it_is_the_qt_pointer(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -538,6 +560,7 @@ class TestSystemPointer:
         monkeypatch.setattr(
             pointer_api.QGuiApplication, "platformName", lambda: "windows"
         )
+        monkeypatch.setattr(pointer_api, "per_monitor_dpi_aware", lambda: True)
         monkeypatch.setattr(pointer_api, "Win32Pointer", broken)
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
 

@@ -16,6 +16,7 @@ from typing import Any, Final
 from verdiclip.geometry import Rect
 
 _MONITOR_DEFAULTTONULL: Final = 0
+_DPI_AWARENESS_PER_MONITOR_AWARE: Final = 2
 
 
 class _MonitorInfo(ctypes.Structure):
@@ -63,9 +64,37 @@ class MonitorBounds:
         return Rect(r.left, r.top, r.right - r.left, r.bottom - r.top)
 
 
+def per_monitor_dpi_aware(
+    awareness: Callable[[], int] | None = None,
+) -> bool:
+    """Return True if this thread sees physical, per-monitor coordinates.
+
+    Only then do Win32 positions and monitor rectangles match Qt's monitors.
+    """
+    if awareness is None:
+        try:
+            user32 = ctypes.WinDLL("user32", use_last_error=True)
+            context = user32.GetThreadDpiAwarenessContext
+            context.restype = ctypes.c_void_p
+            from_context = user32.GetAwarenessFromDpiAwarenessContext
+            from_context.argtypes = [ctypes.c_void_p]
+            from_context.restype = ctypes.c_int
+        except (OSError, AttributeError):  # Not Windows 10 1607+
+            return False
+
+        def awareness() -> int:
+            return int(from_context(context()))
+
+    return awareness() == _DPI_AWARENESS_PER_MONITOR_AWARE
+
+
 def native_monitor_bounds(platform_name: str) -> MonitorBounds | None:
     """Return the Win32 lookup on Qt's Windows platform, else None."""
-    if sys.platform != "win32" or platform_name != "windows":
+    if (
+        sys.platform != "win32"
+        or platform_name != "windows"
+        or not per_monitor_dpi_aware()
+    ):
         return None
     try:
         return MonitorBounds()

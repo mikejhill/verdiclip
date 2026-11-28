@@ -226,15 +226,18 @@ class SharedSelection(QObject):
             screen = self.screen_at(warp)
             reach = screen.scale if screen is not None else 1.0
             near = abs(physical.x - warp.x) < reach and abs(physical.y - warp.y) < reach
-            echo = near and self._warp_native() == warp
-        else:
-            # Qt lands on the native pixel nearest its logical warp position
-            landing = Point(
-                math.floor(self._echo.x + 0.5), math.floor(self._echo.y + 0.5)
-            )
-            echo = pixel_of(physical) == landing or (
-                physical.distance_to(self._echo) < _SAME_POINT
-            )
+            still_there = self._warp_native() == warp
+            if near and still_there:
+                return warp
+            if still_there:
+                return physical  # An older event: the step's echo may follow
+            self._warp = None
+            return physical
+        # Qt lands on the native pixel nearest its logical warp position
+        landing = Point(math.floor(self._echo.x + 0.5), math.floor(self._echo.y + 0.5))
+        echo = pixel_of(physical) == landing or (
+            physical.distance_to(self._echo) < _SAME_POINT
+        )
         if echo:
             return warp
         self._warp = None

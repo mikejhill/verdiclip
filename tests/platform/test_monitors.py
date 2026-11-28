@@ -63,8 +63,29 @@ class TestNativeMonitorBounds:
             raise OSError
 
         monkeypatch.setattr(monitors.sys, "platform", "win32")
+        monkeypatch.setattr(monitors, "per_monitor_dpi_aware", lambda: True)
         monkeypatch.setattr(monitors, "MonitorBounds", broken)
         assert native_monitor_bounds("windows") is None
+
+    def test_needs_per_monitor_dpi_awareness(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A DPI-virtualized thread gets virtual rectangles, so none are used."""
+        monkeypatch.setattr(monitors.sys, "platform", "win32")
+        monkeypatch.setattr(monitors, "per_monitor_dpi_aware", lambda: False)
+        assert native_monitor_bounds("windows") is None
+
+    @pytest.mark.parametrize(("level", "aware"), [(2, True), (1, False), (0, False)])
+    def test_per_monitor_awareness_level(self, level: int, aware: bool) -> None:  # noqa: FBT001
+        """Only DPI_AWARENESS_PER_MONITOR_AWARE (2) counts."""
+        assert monitors.per_monitor_dpi_aware(lambda: level) is aware
+
+    def test_awareness_without_the_api_is_false(self) -> None:
+        """Off Windows (or before Windows 10 1607) the check says no."""
+        if sys.platform == "win32":
+            assert isinstance(monitors.per_monitor_dpi_aware(), bool)
+        else:
+            assert monitors.per_monitor_dpi_aware() is False
 
     @pytest.mark.skipif(sys.platform != "win32", reason="Win32 monitors")
     def test_the_real_binding_answers(self) -> None:
