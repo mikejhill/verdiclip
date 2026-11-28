@@ -321,6 +321,7 @@ def qt_entry_owners(
     timers: list[QTimer] = []
     shutdowns: list[bool] = []
     starts: list[object] = []
+    app_ids: list[bool] = []
     safety = ExitStack()
     filters = OwnedFilterCalls(qapp, safety)
     name = f"VerdiClip-readiness-fixture-{uuid.uuid4().hex}"
@@ -370,6 +371,8 @@ def qt_entry_owners(
     monkeypatch.setattr(entry, "QTimer", timer)
     monkeypatch.setattr(entry, "AppController", Controller)
     monkeypatch.setattr(entry, "ControlServer", control)
+    # Keep the test process's own taskbar identity
+    monkeypatch.setattr(entry, "set_process_app_id", lambda: app_ids.append(True))
 
     monkeypatch.setattr(Application, "_install_sigint", sigint.install)
     monkeypatch.setattr(
@@ -411,6 +414,7 @@ def qt_entry_owners(
             previous=sigint.previous,
             filters=filters,
             controls=controls,
+            app_ids=app_ids,
         )
 
 
@@ -457,3 +461,4 @@ def test_gui_readiness_failure_retires_real_qt_owners_without_exec(
             probe.close()
     assert len(qt_entry_owners.shutdowns) == 2
     assert len(qt_entry_owners.starts) == 2
+    assert len(qt_entry_owners.app_ids) == 2

@@ -24,6 +24,7 @@ from verdiclip.capture.grabber import MssScreenSource
 from verdiclip.cli import CliRequest, Command, CommandLine, HeadlessMode
 from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.output.delivery import ImageDelivery
+from verdiclip.platform.app_id import set_process_app_id
 from verdiclip.platform.associations import FileAssociations
 from verdiclip.platform.hotkeys import HotkeyService
 from verdiclip.platform.keyboard_hook import LowLevelKeyboardHook
@@ -85,6 +86,8 @@ class Application:
 
     def _run_gui(self, request: CliRequest, store: SettingsStore) -> int:
         """Run the tray app, or forward to the one already running."""
+        # Before any window: its own taskbar button, not the shared pythonw.exe one
+        set_process_app_id()
         app = QApplication.instance() or QApplication(sys.argv[:1])
         if not isinstance(app, QApplication):
             msg = "A non-widget Qt application is already running"

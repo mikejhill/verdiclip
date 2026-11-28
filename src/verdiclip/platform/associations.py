@@ -19,6 +19,7 @@ if sys.platform == "win32":
 
 from verdiclip import APP_NAME
 from verdiclip.exceptions import PlatformError
+from verdiclip.platform.app_id import APP_USER_MODEL_ID
 from verdiclip.platform.launcher import LaunchCommand, is_other_install
 
 __all__ = [
@@ -194,6 +195,8 @@ class FileAssociations:
         values = [
             RegistryValue(_PROG_ID_KEY, "", f"{APP_NAME} image"),
             RegistryValue(_PROG_ID_KEY, "FriendlyTypeName", f"{APP_NAME} image"),
+            # Files opened through this type land on VerdiClip's taskbar button
+            RegistryValue(_PROG_ID_KEY, "AppUserModelID", APP_USER_MODEL_ID),
             RegistryValue(rf"{_PROG_ID_KEY}\DefaultIcon", "", icon),
             RegistryValue(rf"{_PROG_ID_KEY}\Application", "ApplicationName", APP_NAME),
             RegistryValue(rf"{_PROG_ID_KEY}\Application", "ApplicationIcon", icon),

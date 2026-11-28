@@ -58,6 +58,7 @@ def sample(tmp_path: Path) -> Shortcut:
         working_directory=tmp_path,
         icon=tmp_path / "Ünïcode dir" / "verdiclip.ico",
         description="Fast, faithful screenshot capture",
+        app_id="VerdiClip.VerdiClip",
     )
 
 
@@ -225,6 +226,16 @@ class TestShellLinkBackend:
         backend.write(path, moved)
 
         assert backend.read(path) == moved
+
+    def test_clearing_app_id(self, tmp_path: Path) -> None:
+        """Rewriting with no AppUserModelID removes the one stored before."""
+        backend = ShellLinkBackend()
+        path = tmp_path / "VerdiClip.lnk"
+        backend.write(path, sample(tmp_path))
+
+        backend.write(path, replace(sample(tmp_path), app_id=""))
+
+        assert backend.read(path) == replace(sample(tmp_path), app_id="")
 
     def test_missing(self, tmp_path: Path) -> None:
         """A missing file reads as no shortcut."""
