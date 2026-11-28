@@ -128,17 +128,18 @@ class Win32Pointer:
         get_cursor_pos: Callable[[Any], int] | None = None,
         set_cursor_pos: Callable[[int, int], int] | None = None,
     ) -> None:
-        """Bind GetCursorPos and SetCursorPos, or use the ones given (tests)."""
+        """Bind Get/SetPhysicalCursorPos, or use the ones given (tests)."""
         self._get: Callable[[Any], int]
         self._set: Callable[[int, int], int]
         if get_cursor_pos is not None and set_cursor_pos is not None:
             self._get, self._set = get_cursor_pos, set_cursor_pos
             return
         user32 = ctypes.WinDLL("user32", use_last_error=True)
-        native_get = user32.GetCursorPos
+        # The Physical variants never see DPI-virtualized coordinates
+        native_get = user32.GetPhysicalCursorPos
         native_get.argtypes = [ctypes.POINTER(ctypes.wintypes.POINT)]
         native_get.restype = ctypes.wintypes.BOOL
-        native_set = user32.SetCursorPos
+        native_set = user32.SetPhysicalCursorPos
         native_set.argtypes = [ctypes.c_int, ctypes.c_int]
         native_set.restype = ctypes.wintypes.BOOL
         self._get, self._set = native_get, native_set

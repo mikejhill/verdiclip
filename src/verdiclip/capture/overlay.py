@@ -6,6 +6,7 @@ capture or where the image goes (see ``ClickGestures``).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from typing import Final, Protocol, override
 
@@ -46,6 +47,7 @@ from verdiclip.capture.pointer import (
 from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
+_SAME_POINT: Final = 0.01  # Physical px: float error, not a mouse move
 MAGNIFIER_SOURCE_PX: Final = 31  # Odd, so the cursor pixel sits dead center
 MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
@@ -204,7 +206,7 @@ class SharedSelection(QObject):
         whole logical pixel it moved to, up to a logical pixel away at
         fractional scales: with a ``native`` pointer reader, an event counts as
         the echo while the real pointer is still on ``target``; through Qt,
-        while it is within a physical pixel of where Qt's warp maps back to.
+        when it is where Qt's warp maps back to or the pixel it lands on.
         Anything else ends the warp. This holds on every monitor.
         """
         self._warp = target
@@ -222,9 +224,12 @@ class SharedSelection(QObject):
         if self._warp_native is not None:
             echo = self._warp_native() == warp
         else:
-            echo = (
-                abs(physical.x - self._echo.x) < 1
-                and abs(physical.y - self._echo.y) < 1
+            # Qt lands on the native pixel nearest its logical warp position
+            landing = Point(
+                math.floor(self._echo.x + 0.5), math.floor(self._echo.y + 0.5)
+            )
+            echo = pixel_of(physical) == landing or (
+                physical.distance_to(self._echo) < _SAME_POINT
             )
         if echo:
             return warp

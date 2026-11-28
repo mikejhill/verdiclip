@@ -432,6 +432,8 @@ class TestArrowKeysAt175Percent:
         shared = SharedSelection([X1])
         shared.warped(Point(76, 10))
         assert shared.resolve(Point(75, 9)) == Point(76, 10)
+        assert shared.resolve(Point(76, 9)) == Point(76, 9)  # A real move
+        shared.warped(Point(76, 10))
         assert shared.resolve(Point(77, 9)) == Point(77, 9)  # The next column
 
     def test_native_return_to_the_previous_pixel_is_a_real_move(self) -> None:
@@ -516,7 +518,7 @@ class TestSystemPointer:
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
 
     def test_win32_pointer_calls_the_cursor_api(self) -> None:
-        """GetCursorPos fills a POINT; SetCursorPos gets whole pixels."""
+        """GetPhysicalCursorPos fills a POINT; the setter gets whole pixels."""
         result = {"ok": True}
         sent: list[tuple[int, int]] = []
 

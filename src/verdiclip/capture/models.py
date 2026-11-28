@@ -11,6 +11,7 @@ from PySide6.QtGui import QGuiApplication, QImage, QScreen
 
 from verdiclip.capture.gestures import ClickOutput
 from verdiclip.geometry import Point, Rect
+from verdiclip.platform.monitors import native_monitor_bounds
 
 
 class CaptureMode(StrEnum):
@@ -36,6 +37,12 @@ class Capture:
     output: ClickOutput = ClickOutput.DEFAULT
 
 
+def _monitor_bounds(x: int, y: int) -> Rect | None:
+    """Return the native physical rectangle of the monitor at ``(x, y)``."""
+    lookup = native_monitor_bounds(QGuiApplication.platformName())
+    return None if lookup is None else lookup.at(x, y)
+
+
 @dataclass(frozen=True, slots=True)
 class ScreenGeometry:
     """One monitor in both Qt logical and physical pixel coordinates."""
@@ -50,19 +57,22 @@ class ScreenGeometry:
         """Describe ``screen``.
 
         Qt on Windows keeps each screen's top-left at its native (physical)
-        position and scales only the size, so physical size = logical size * scale.
+        position and scales only the size. Windows gives the real physical
+        size; elsewhere it is logical size * scale, which a fractional scale
+        can leave a pixel off.
         """
         geo = screen.geometry()
         scale = screen.devicePixelRatio()
+        physical = Rect(
+            geo.x(), geo.y(), round(geo.width() * scale), round(geo.height() * scale)
+        )
+        native = _monitor_bounds(geo.x(), geo.y())
+        if native is not None and native.top_left == physical.top_left:
+            physical = native
         return cls(
             name=screen.name(),
             logical=Rect(geo.x(), geo.y(), geo.width(), geo.height()),
-            physical=Rect(
-                geo.x(),
-                geo.y(),
-                round(geo.width() * scale),
-                round(geo.height() * scale),
-            ),
+            physical=physical,
             scale=scale,
         )
 

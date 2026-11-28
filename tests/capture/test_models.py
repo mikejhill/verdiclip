@@ -6,6 +6,7 @@ import pytest
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QApplication
 
+from verdiclip.capture import models
 from verdiclip.capture.models import ScreenGeometry, ScreenLayout
 from verdiclip.geometry import Point, Rect
 
@@ -52,6 +53,47 @@ class TestScreenGeometry:
         assert geometry.physical.width == round(
             screen.geometry().width() * screen.devicePixelRatio()
         )
+
+
+class _Lookup:
+    def __init__(self, rect: Rect | None) -> None:
+        self.rect = rect
+
+    def at(self, x: int, y: int) -> Rect | None:
+        del x, y
+        return self.rect
+
+
+class TestNativeMonitorBounds:
+    """Windows' real monitor size replaces Qt's rounded one."""
+
+    def test_native_size_wins_when_its_origin_matches(
+        self, qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An 1800-row panel stays 1800 rows, not 1029 * 1.75 = 1801."""
+        assert qapp is not None
+        screen = QGuiApplication.primaryScreen()
+        assert screen is not None
+        geo = screen.geometry()
+        native = Rect(geo.x(), geo.y(), 2880, 1800)
+        monkeypatch.setattr(models, "native_monitor_bounds", lambda _: _Lookup(native))
+
+        assert ScreenGeometry.from_screen(screen).physical == native
+
+    @pytest.mark.parametrize("found", [None, Rect(-5000, -5000, 10, 10)])
+    def test_rounded_size_without_a_matching_native_monitor(
+        self, qapp: QApplication, monkeypatch: pytest.MonkeyPatch, found: Rect | None
+    ) -> None:
+        """No native monitor, or one elsewhere, keeps Qt's own size."""
+        assert qapp is not None
+        screen = QGuiApplication.primaryScreen()
+        assert screen is not None
+        monkeypatch.setattr(models, "native_monitor_bounds", lambda _: _Lookup(found))
+        geo = screen.geometry()
+
+        physical = ScreenGeometry.from_screen(screen).physical
+
+        assert physical.width == round(geo.width() * screen.devicePixelRatio())
 
 
 class TestScreenLayout:
