@@ -326,6 +326,7 @@ class TestArrowKeysAt175Percent:
         """Native coordinates in another space are not sent a Qt-space target."""
         moved: list[QPoint] = []
         monkeypatch.setattr(pointer_api.QCursor, "setPos", moved.append)
+        monkeypatch.setattr(pointer_api.QCursor, "pos", lambda: moved[-1])
         native = FakePointer(Point(9999, 9999))
         native.desktop = Rect(0, 0, 20000, 20000)
         overlay = _overlay(native, qtbot)
@@ -490,6 +491,27 @@ class TestArrowKeysAt175Percent:
         assert shared.screen_at(Point(2880, 900)) is SIDE
         assert shared.screen_at(Point(2885, 1500)) is None
 
+    def test_late_qt_echoes_of_a_quick_run_keep_the_latest_step(self) -> None:
+        """Three quick Right presses: earlier echoes arrive after later steps."""
+        shared = SharedSelection([X1])
+        echoes = []
+        for x in (176, 177, 178):
+            shared.warped(Point(x, 500))
+            logical = to_logical(Point(x, 500), [X1])
+            echoes.append(shared.to_physical(Point(logical.x(), logical.y())))
+        for echo in echoes:
+            assert shared.resolve(echo) == Point(178, 500)
+        assert shared.resolve(Point(300, 500)) == Point(300, 500)  # A real move
+        assert shared.resolve(echoes[-1]) == echoes[-1]  # The run has ended
+
+    def test_late_native_echoes_of_a_quick_run_keep_the_latest_step(self) -> None:
+        """Natively, earlier steps' echoes resolve while the pointer is on the last."""
+        shared = SharedSelection([X1])
+        for x in (176, 177, 178):
+            shared.warped(Point(x, 500), lambda: Point(178, 500))
+        assert shared.resolve(Point(175.25, 500)) == Point(178, 500)
+        assert shared.resolve(Point(176, 500)) == Point(178, 500)
+
     def test_a_warp_without_monitors_echoes_itself(self) -> None:
         """With no monitors to map through, only the pixel itself matches."""
         shared = SharedSelection()
@@ -516,6 +538,7 @@ class TestSystemPointer:
         """The Qt fallback never sends a position past the logical edge."""
         moved: list[QPoint] = []
         monkeypatch.setattr(pointer_api.QCursor, "setPos", moved.append)
+        monkeypatch.setattr(pointer_api.QCursor, "pos", lambda: moved[-1])
         QtPointer(lambda: [X1]).move(Point(2879, 1799))
         assert not QtPointer(list).move(Point(5, 5))  # No monitors to map to
         assert moved == [QPoint(1645, 1028)]
@@ -540,6 +563,14 @@ class TestSystemPointer:
         )
         monkeypatch.setattr(pointer_api, "per_monitor_dpi_aware", lambda: False)
         assert isinstance(pointer_api.system_pointer(list), QtPointer)
+
+    def test_a_refused_qt_warp_reports_failure(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """If the cursor is not where Qt was asked to put it, the move failed."""
+        monkeypatch.setattr(pointer_api.QCursor, "setPos", lambda _p: None)
+        monkeypatch.setattr(pointer_api.QCursor, "pos", lambda: QPoint(1, 1))
+        assert not QtPointer(lambda: [X1]).move(Point(1005, 900))
 
     def test_off_windows_it_is_the_qt_pointer(
         self, monkeypatch: pytest.MonkeyPatch

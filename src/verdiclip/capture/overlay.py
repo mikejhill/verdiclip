@@ -48,6 +48,7 @@ from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
 _SAME_POINT: Final = 0.01  # Physical px: float error, not a mouse move
+_MAX_STEPS: Final = 64  # Arrow steps whose late echoes are still recognized
 MAGNIFIER_SOURCE_PX: Final = 31  # Odd, so the cursor pixel sits dead center
 MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
@@ -104,9 +105,8 @@ class SharedSelection(QObject):
         self._anchor: Point | None = None
         self._dragging = False
         self._modifiers = Qt.KeyboardModifier.NoModifier
-        self._warp: Point | None = None
+        self._steps: list[tuple[Point, Point]] = []  # Arrow targets, Qt echoes
         self._warp_native: Callable[[], Point | None] | None = None
-        self._echo = Point(0, 0)
 
     @property
     def modifiers(self) -> Qt.KeyboardModifier:
@@ -205,43 +205,47 @@ class SharedSelection(QObject):
         A mouse event on ``target`` is its echo. Qt may instead report the
         whole logical pixel it moved to, up to a logical pixel away at
         fractional scales: with a ``native`` pointer reader, an event counts as
-        the echo while the real pointer is still on ``target``; through Qt,
-        when it is where Qt's warp maps back to or the pixel it lands on.
-        Anything else ends the warp. This holds on every monitor.
+        an echo while the real pointer is still on the latest ``target``;
+        through Qt, when it is where Qt's warp maps back to or the pixel it
+        lands on. Echoes of earlier steps in a quick run of presses can arrive
+        after later steps, so they too resolve to the latest ``target``.
+        Anything else ends the run. This holds on every monitor.
         """
-        self._warp = target
-        self._warp_native = native
-        self._echo = target
+        echo = target
         if self._screens:
             logical = to_logical(target, self._screens)
-            self._echo = self.to_physical(Point(logical.x(), logical.y()))
+            echo = self.to_physical(Point(logical.x(), logical.y()))
+        self._warp_native = native
+        self._steps = [*self._steps[-(_MAX_STEPS - 1) :], (target, echo)]
 
     def resolve(self, physical: Point) -> Point:
-        """Return ``physical``, or the arrow-key pixel it is an echo of."""
-        warp = self._warp
-        if warp is None or pixel_of(physical) == warp:
-            return physical if warp is None else warp
-        if self._warp_native is not None:
-            # Within the logical pixel around the step, and the pointer still there
-            screen = self.screen_at(warp)
-            reach = screen.scale if screen is not None else 1.0
-            near = abs(physical.x - warp.x) < reach and abs(physical.y - warp.y) < reach
-            still_there = self._warp_native() == warp
-            if near and still_there:
-                return warp
-            if still_there:
-                return physical  # An older event: the step's echo may follow
-            self._warp = None
+        """Return ``physical``, or the latest arrow-key pixel it is an echo of."""
+        if not self._steps:
             return physical
-        # Qt lands on the native pixel nearest its logical warp position
-        landing = Point(math.floor(self._echo.x + 0.5), math.floor(self._echo.y + 0.5))
-        echo = pixel_of(physical) == landing or (
-            physical.distance_to(self._echo) < _SAME_POINT
-        )
-        if echo:
-            return warp
-        self._warp = None
+        latest = self._steps[-1][0]
+        if any(pixel_of(physical) == target for target, _ in self._steps):
+            return latest
+        if self._warp_native is not None:
+            # Near a step, while the pointer is still on the latest one
+            still_there = self._warp_native() == latest
+            if still_there and any(
+                self._within_logical_pixel(physical, target)
+                for target, _ in self._steps
+            ):
+                return latest
+            if not still_there:
+                self._steps = []
+            return physical  # Still there: an older event; echoes may follow
+        if any(_lands(physical, echo) for _, echo in self._steps):
+            return latest
+        self._steps = []
         return physical
+
+    def _within_logical_pixel(self, physical: Point, target: Point) -> bool:
+        """Return True if ``physical`` is less than a logical pixel from ``target``."""
+        screen = self.screen_at(target)
+        reach = screen.scale if screen is not None else 1.0
+        return abs(physical.x - target.x) < reach and abs(physical.y - target.y) < reach
 
     def move_to(self, physical: Point) -> None:
         """Move the pointer; a press becomes a drag past the threshold."""
@@ -271,6 +275,15 @@ class SharedSelection(QObject):
             and self._anchor.distance_to(physical) >= DRAG_THRESHOLD
         ):
             self._dragging = True
+
+
+def _lands(physical: Point, echo: Point) -> bool:
+    """Return True if a Qt event at ``physical`` is the warp mapped back to ``echo``.
+
+    Qt lands on the native pixel nearest its logical warp position.
+    """
+    landing = Point(math.floor(echo.x + 0.5), math.floor(echo.y + 0.5))
+    return pixel_of(physical) == landing or physical.distance_to(echo) < _SAME_POINT
 
 
 def _covers(area: Rect, point: Point) -> bool:

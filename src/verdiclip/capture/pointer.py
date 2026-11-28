@@ -125,8 +125,9 @@ class QtPointer:
         screens = self._screens()
         if not screens:
             return False
-        QCursor.setPos(to_logical(physical, screens))
-        return True
+        logical = to_logical(physical, screens)
+        QCursor.setPos(logical)
+        return QCursor.pos() == logical  # Confinement can refuse the warp
 
 
 class Win32Pointer:
