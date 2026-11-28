@@ -215,18 +215,23 @@ class SharedSelection(QObject):
         self._still_on = still_on
         self._steps = [*self._steps[-(_MAX_STEPS - 1) :], (target, echo)]
 
-    def resolve(self, physical: Point) -> Point:
-        """Return ``physical``, or the latest arrow-key pixel it is an echo of."""
+    def resolve(self, physical: Point, *, history: bool = True) -> Point:
+        """Return ``physical``, or the latest arrow-key pixel it is an echo of.
+
+        Without ``history`` (clicks), only the latest step's own echo counts,
+        so a click queued at an earlier step's pixel keeps its position.
+        """
         if not self._steps:
             return physical
         if self._still_on is None or not self._still_on():
             self._steps = []  # The pointer has left the steps: events are real
             return physical
+        steps = self._steps if history else self._steps[-1:]
         if any(
             pixel_of(physical) == target
             or self._within_logical_pixel(physical, target)
             or _lands(physical, echo)
-            for target, echo in self._steps
+            for target, echo in steps
         ):
             return self._steps[-1][0]
         return physical  # An older event; echoes may follow
@@ -771,7 +776,10 @@ class SelectionOverlay(QWidget):
     def _physical(self, event: QMouseEvent) -> Point:
         """Return the event position in physical desktop pixels."""
         pos = event.globalPosition()
-        return self._shared.resolve(self._shared.to_physical(Point(pos.x(), pos.y())))
+        moved = event.type() == QEvent.Type.MouseMove
+        return self._shared.resolve(
+            self._shared.to_physical(Point(pos.x(), pos.y())), history=moved
+        )
 
 
 def _held(event: QKeyEvent, *, pressed: bool) -> Qt.KeyboardModifier:

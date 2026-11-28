@@ -553,6 +553,15 @@ class TestArrowKeysAt175Percent:
         on["step"] = False
         assert shared.resolve(Point(9, 9)) == Point(9, 9)
 
+    def test_a_queued_click_at_an_earlier_step_keeps_its_pixel(self) -> None:
+        """Clicks resolve only against the latest step, moves against all."""
+        shared = SharedSelection([X1])
+        shared.warped(Point(110, 500), lambda: True)
+        shared.warped(Point(120, 500), lambda: True)
+        assert shared.resolve(Point(110, 500), history=False) == Point(110, 500)
+        assert shared.resolve(Point(120, 500), history=False) == Point(120, 500)
+        assert shared.resolve(Point(110, 500)) == Point(120, 500)
+
     def test_a_real_qt_move_back_to_an_earlier_step_is_taken(self) -> None:
         """Through Qt too, history ends once the cursor leaves the latest step."""
         on = {"step": True}
