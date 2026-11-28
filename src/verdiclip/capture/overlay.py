@@ -223,23 +223,28 @@ class SharedSelection(QObject):
         if not self._steps:
             return physical
         latest = self._steps[-1][0]
+        if self._warp_native is not None:
+            return self._resolve_native(physical, latest, self._warp_native())
         if any(pixel_of(physical) == target for target, _ in self._steps):
             return latest
-        if self._warp_native is not None:
-            # Near a step, while the pointer is still on the latest one
-            still_there = self._warp_native() == latest
-            if still_there and any(
-                self._within_logical_pixel(physical, target)
-                for target, _ in self._steps
-            ):
-                return latest
-            if not still_there:
-                self._steps = []
-            return physical  # Still there: an older event; echoes may follow
         if any(_lands(physical, echo) for _, echo in self._steps):
             return latest
         self._steps = []
         return physical
+
+    def _resolve_native(
+        self, physical: Point, latest: Point, at: Point | None
+    ) -> Point:
+        """Resolve against the steps while the pointer, ``at``, is on ``latest``."""
+        if at != latest:  # The pointer has left the steps: events are real
+            self._steps = []
+            return physical
+        if any(
+            pixel_of(physical) == target or self._within_logical_pixel(physical, target)
+            for target, _ in self._steps
+        ):
+            return latest
+        return physical  # An older event; echoes may follow
 
     def _within_logical_pixel(self, physical: Point, target: Point) -> bool:
         """Return True if ``physical`` is less than a logical pixel from ``target``."""
@@ -658,7 +663,8 @@ class SelectionOverlay(QWidget):
             self._shared.warped(target, self._pointer.position)
         else:
             current = self._shared.pointer or self.sync_cursor()
-            target = step(current, delta, self._shared.screens)
+            # Qt's rounded monitor sizes can claim a row the desktop lacks
+            target = self._on_desktop(step(current, delta, self._shared.screens))
             # Native coordinates that match no monitor cannot take this target
             native_unusable = self._pointer.position() is not None
             mover = self._qt_pointer if native_unusable else self._pointer
@@ -666,6 +672,14 @@ class SelectionOverlay(QWidget):
                 return  # The pointer did not move: neither does the selection
             self._shared.warped(target)
         self._shared.move_to(target)
+
+    def _on_desktop(self, physical: Point) -> Point:
+        """Return the captured desktop pixel nearest to ``physical``."""
+        bounds = self._frozen.bounds
+        return Point(
+            min(max(physical.x, bounds.left), bounds.right - 1),
+            min(max(physical.y, bounds.top), bounds.bottom - 1),
+        )
 
     def _native_position(self) -> Point | None:
         """Return the native physical pointer position if it is on a monitor.

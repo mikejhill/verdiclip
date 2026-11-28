@@ -179,12 +179,13 @@ def _overlay(
     geometry: ScreenGeometry = X1,
     shared: SharedSelection | None = None,
 ) -> SelectionOverlay:
-    desktop = QImage(2880, 1800, QImage.Format.Format_RGB32)
+    desktop = QImage(4800, 1800, QImage.Format.Format_RGB32)  # X1 + SIDE
     desktop.fill(QColor(128, 128, 128))
     overlay = SelectionOverlay(
         geometry,
         QGuiApplication.primaryScreen(),
-        FrozenScreen(desktop, geometry.physical),
+        # mss captures the real 1800-row desktop, whatever Qt's sizes say
+        FrozenScreen(desktop, Rect(0, 0, 4800, 1800)),
         [],
         show_magnifier=True,
         shared=shared if shared is not None else SharedSelection([geometry]),
@@ -511,6 +512,27 @@ class TestArrowKeysAt175Percent:
             shared.warped(Point(x, 500), lambda: Point(178, 500))
         assert shared.resolve(Point(175.25, 500)) == Point(178, 500)
         assert shared.resolve(Point(176, 500)) == Point(178, 500)
+
+    def test_a_real_move_back_to_an_earlier_step_is_taken(self) -> None:
+        """Natively, history counts only while the pointer is on the last step."""
+        at = {"x": 12}
+        shared = SharedSelection([X1])
+        shared.warped(Point(11, 500), lambda: Point(at["x"], 500))
+        shared.warped(Point(12, 500), lambda: Point(at["x"], 500))
+        at["x"] = 11
+        assert shared.resolve(Point(11, 500)) == Point(11, 500)
+
+    def test_qt_steps_stop_at_the_captured_desktop(self, qtbot: QtBot) -> None:
+        """Qt's 1801-row guess never moves the loupe onto a row not captured."""
+        rounded = ScreenGeometry(
+            "x1", Rect(0, 0, 1646, 1029), Rect(0, 0, 2880, 1801), 1.75
+        )
+        overlay = _overlay(FakePointer(None), qtbot, rounded)
+        overlay.shared.move_to(Point(1000, 1799))  # The frozen desktop: 1800 rows
+
+        QTest.keyClick(overlay, Qt.Key.Key_Down)
+
+        assert overlay.shared.pointer == Point(1000, 1799)
 
     def test_a_warp_without_monitors_echoes_itself(self) -> None:
         """With no monitors to map through, only the pixel itself matches."""
