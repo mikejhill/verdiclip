@@ -6,11 +6,10 @@ capture or where the image goes (see ``ClickGestures``).
 
 from __future__ import annotations
 
-import math
 from collections.abc import Sequence
 from typing import Final, Protocol, override
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -36,6 +35,7 @@ from verdiclip.capture.gestures import (
 )
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import ScreenGeometry
+from verdiclip.capture.pointer import PointerControl, pixel_of, step, system_pointer
 from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
@@ -107,6 +107,11 @@ class SharedSelection(QObject):
         if held != self._modifiers:
             self._modifiers = held
             self.changed.emit()
+
+    @property
+    def screens(self) -> tuple[ScreenGeometry, ...]:
+        """Return the monitors positions are mapped across."""
+        return tuple(self._screens)
 
     def add_screen(self, screen: ScreenGeometry) -> None:
         """Include ``screen`` when mapping positions."""
@@ -223,6 +228,7 @@ class SelectionOverlay(QWidget):
         show_magnifier: bool,
         shared: SharedSelection | None = None,
         gestures: ClickGestures | None = None,
+        pointer: PointerControl | None = None,
     ) -> None:
         super().__init__(None)
         self._gestures = gestures if gestures is not None else ClickGestures()
@@ -235,6 +241,11 @@ class SelectionOverlay(QWidget):
         self._shared = shared if shared is not None else SharedSelection()
         self._shared.add_screen(geometry)
         self._shared.changed.connect(self._on_shared_changed)
+        self._pointer = (
+            pointer
+            if pointer is not None
+            else system_pointer(lambda: self._shared.screens)
+        )
         self._shown: tuple[object, ...] | None = None
         self._finishing = False
         self.setWindowFlags(
@@ -425,8 +436,8 @@ class SelectionOverlay(QWidget):
 
     def _cursor_pixel(self, cursor: Point) -> tuple[int, int]:
         """Return the physical pixel under ``cursor`` (floored, so negative x works)."""
-        physical = self._geometry.to_physical(cursor)
-        return math.floor(physical.x), math.floor(physical.y)
+        pixel = pixel_of(self._geometry.to_physical(cursor))
+        return int(pixel.x), int(pixel.y)
 
     def _patch(self, source: Rect) -> QImage:
         """Return ``source`` pixels from the frozen desktop, black outside it."""
@@ -513,7 +524,7 @@ class SelectionOverlay(QWidget):
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Cancel on Esc; Enter starts/ends a selection; arrows move (Ctrl = 10 px)."""
+        """Esc cancels; Enter starts/ends a selection; arrows move 1 px (Ctrl: 10)."""
         self._shared.set_modifiers(_held(event, pressed=True))
         if event.key() in MODIFIER_KEYS:
             return
@@ -523,18 +534,35 @@ class SelectionOverlay(QWidget):
         if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
             self._enter()
             return
-        step = 10 if event.modifiers() & Qt.KeyboardModifier.ControlModifier else 1
+        distance = 10 if event.modifiers() & Qt.KeyboardModifier.ControlModifier else 1
         moves = {
-            Qt.Key.Key_Left: QPoint(-step, 0),
-            Qt.Key.Key_Right: QPoint(step, 0),
-            Qt.Key.Key_Up: QPoint(0, -step),
-            Qt.Key.Key_Down: QPoint(0, step),
+            Qt.Key.Key_Left: Point(-distance, 0),
+            Qt.Key.Key_Right: Point(distance, 0),
+            Qt.Key.Key_Up: Point(0, -distance),
+            Qt.Key.Key_Down: Point(0, distance),
         }
         delta = moves.get(Qt.Key(event.key()))
         if delta is None:
             super().keyPressEvent(event)
             return
-        QCursor.setPos(QCursor.pos() + delta)
+        self._nudge(delta)
+
+    def _nudge(self, delta: Point) -> None:
+        """Move the pointer exactly ``delta`` physical pixels, stopping at the edge.
+
+        Stepping in physical pixels keeps each press to one pixel at fractional
+        scales, where a logical pixel is 1.75 physical ones (UX-CAP-06).
+        """
+        current = self._pointer.position()
+        if current is None:
+            if self._shared.pointer is None:
+                self.sync_cursor()
+            current = self._shared.pointer
+        if current is None:
+            return
+        target = step(current, delta, self._shared.screens)
+        self._pointer.move(target)
+        self._shared.move_to(target)
 
     def _enter(self) -> None:
         """Press at the pointer, or finish the press already started (UX-CAP-15).
@@ -564,6 +592,10 @@ class SelectionOverlay(QWidget):
     def sync_cursor(self) -> None:
         """Pick up the current pointer position and held modifiers."""
         self._shared.set_modifiers(QGuiApplication.queryKeyboardModifiers())
+        native = self._pointer.position()
+        if native is not None:
+            self._shared.move_to(native)
+            return
         pos = QCursor.pos()
         self._shared.move_to(self._shared.to_physical(Point(pos.x(), pos.y())))
 
