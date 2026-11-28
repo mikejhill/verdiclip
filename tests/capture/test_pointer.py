@@ -259,6 +259,8 @@ class TestArrowKeysAt175Percent:
         QTest.keyClick(overlay, Qt.Key.Key_Right)
 
         assert overlay.shared.pointer == Point(2879, 900)
+        assert overlay.hovered_window() is None  # Still this monitor's pointer
+        assert overlay._pointer_here() == Point(2879, 900)
 
     def test_a_click_after_a_step_acts_on_the_stepped_pixel(self, qtbot: QtBot) -> None:
         """The click's coarse logical position resolves to the exact pixel."""
@@ -271,6 +273,49 @@ class TestArrowKeysAt175Percent:
         overlay.mousePressEvent(_mouse(QEvent.Type.MouseButtonPress, logical))
 
         assert overlay.shared.pressed
+        assert overlay.shared.pointer == Point(1005, 900)
+
+    def test_a_move_to_the_next_logical_pixel_is_not_an_echo(
+        self, qtbot: QtBot
+    ) -> None:
+        """Only the step's own logical pixel resolves to the stepped pixel."""
+        overlay = _overlay(FakePointer(None), qtbot)
+        overlay.shared.move_to(Point(1004, 900))
+        QTest.keyClick(overlay, Qt.Key.Key_Right)  # Qt warps to logical 574
+
+        overlay.mouseMoveEvent(_move(QPointF(575, 514)))
+
+        assert overlay.shared.pointer == Point(1006.25, 899.5)
+
+    def test_resync_from_qt_keeps_the_stepped_pixel(
+        self, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Enter in the point chooser re-reads Qt's coarse position first."""
+        overlay = _overlay(FakePointer(None), qtbot)
+        overlay.shared.move_to(Point(1004, 900))
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+        warped = to_logical(Point(1005, 900), [X1])
+        monkeypatch.setattr(overlay_api.QCursor, "pos", lambda: warped)
+
+        overlay.sync_cursor()
+
+        assert overlay.shared.pointer == Point(1005, 900)
+
+    def test_rejected_native_coordinates_move_through_qt(
+        self, qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Native coordinates in another space are not sent a Qt-space target."""
+        moved: list[QPoint] = []
+        monkeypatch.setattr(pointer_api.QCursor, "setPos", moved.append)
+        native = FakePointer(Point(9999, 9999))
+        native.desktop = Rect(0, 0, 20000, 20000)
+        overlay = _overlay(native, qtbot)
+        overlay.shared.move_to(Point(1004, 900))
+
+        QTest.keyClick(overlay, Qt.Key.Key_Right)
+
+        assert native.moves == []
+        assert moved == [to_logical(Point(1005, 900), [X1])]
         assert overlay.shared.pointer == Point(1005, 900)
 
     def test_the_echo_is_recognized_by_whichever_monitor_receives_it(
@@ -453,6 +498,8 @@ class TestSystemPointer:
     @pytest.mark.skipif(sys.platform != "win32", reason="Win32 pointer")
     def test_win32_pointer_moves_in_physical_pixels(self) -> None:
         """The native pointer lands on the exact pixel it was sent to."""
+        if QGuiApplication.platformName() != "windows":
+            pytest.skip("Needs Qt's native Windows platform, not offscreen")
         native = pointer_api.Win32Pointer()
         start = native.position()
         if start is None:
