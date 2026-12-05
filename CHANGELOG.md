@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.5.0](https://github.com/mikejhill/verdiclip/compare/v1.4.3...v1.5.0) (2026-12-05)
+
+
+### Features
+
+* **output:** record privacy-aware metadata in saved screenshots ([#236](https://github.com/mikejhill/verdiclip/issues/236)) ([adbae5f](https://github.com/mikejhill/verdiclip/commit/adbae5fe3d92c5ee4356ffc435d1aae26b717a2c))
+
 ## [1.4.3](https://github.com/mikejhill/verdiclip/compare/v1.4.2...v1.4.3) (2026-11-28)
 
 
