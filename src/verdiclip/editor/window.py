@@ -1254,7 +1254,9 @@ class EditorWindow(QMainWindow):
     def _save_to(self, path: Path) -> bool:
         """Save to ``path`` and remember it on the originating document."""
         record = self._page.record
-        if not self._deliver(lambda: self._delivery.save(self.flattened(), path)):
+        if not self._deliver(
+            lambda: self._delivery.save(self.flattened(), path, record.provenance)
+        ):
             return False
         record.saved_path = path
         self.statusBar().showMessage(f"Saved {path}", STATUS_TIMEOUT_MS)

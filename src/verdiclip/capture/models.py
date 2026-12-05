@@ -108,3 +108,13 @@ class ScreenLayout:
     def current() -> list[ScreenGeometry]:
         """Return every screen known to Qt."""
         return [ScreenGeometry.from_screen(s) for s in QGuiApplication.screens()]
+
+    @staticmethod
+    def scale_at(
+        point: Point, screens: list[ScreenGeometry] | None = None
+    ) -> float | None:
+        """Return the display scaling of the monitor at physical ``point``."""
+        for screen in ScreenLayout.current() if screens is None else screens:
+            if screen.physical.contains(point):
+                return screen.scale
+        return None

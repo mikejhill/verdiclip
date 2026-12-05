@@ -302,7 +302,7 @@ class AutomationHandlers:
         state = history.state_id
         image = Renderer().flatten(record.session.document)
         try:
-            written = record.delivery.save(image, path)
+            written = record.delivery.save(image, path, record.provenance)
         except AppError as err:
             raise AutomationError(ErrorCode.FAILED, str(err)) from err
         record.saved_path = written
@@ -318,7 +318,7 @@ class AutomationHandlers:
         state = history.state_id
         image = Renderer().flatten(record.session.document)
         try:
-            written = record.delivery.save(image, path)
+            written = record.delivery.save(image, path, record.provenance)
         except AppError as err:
             raise AutomationError(ErrorCode.FAILED, str(err)) from err
         history.mark_delivered(expected_state_id=state)

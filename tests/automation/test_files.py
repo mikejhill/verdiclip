@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -19,6 +20,7 @@ from verdiclip.automation.protocol import (
     JsonObject,
     Request,
 )
+from verdiclip.document.admission import CaptureProvenance
 from verdiclip.document.document import Document, DocumentState
 from verdiclip.document.transform import ReplaceImage
 from verdiclip.editor.page import DocumentRecord
@@ -195,6 +197,23 @@ def test_save_writes_the_flattened_image_and_clears_unsaved(
     assert (written.width(), written.height()) == (400, 300)
     assert record.saved_path == target
     assert record.session.history.is_delivered
+
+
+def test_save_records_the_capture_metadata(
+    handlers: AutomationHandlers, record: DocumentRecord, tmp_path: Path
+) -> None:
+    """Saving through ctl embeds what the editor's Save would for a screenshot."""
+    taken = datetime(2026, 1, 2, 3, 4, 5).astimezone()
+    record.provenance = CaptureProvenance.create("Notepad", taken, 2.0)
+    target = tmp_path / "result.png"
+
+    call(handlers, "save", path=str(target))
+    exported = call(handlers, "export", path=str(tmp_path / "copy.png"))
+
+    for path in (target, Path(str(exported["path"]))):
+        data = path.read_bytes()
+        assert b"<exif:DateTimeOriginal>2026-01-02T03:04:05" in data
+        assert QImage(str(path)).dotsPerMeterX() == round(192 / 0.0254)
 
 
 def test_save_defaults_to_the_documents_file_then_an_automatic_name(

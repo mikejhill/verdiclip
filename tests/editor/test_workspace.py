@@ -1130,8 +1130,13 @@ def test_saved_snapshot_cannot_clean_edits_created_during_encoding(
     page = window.pages[0]
     original = ImageDelivery.save
 
-    def save_then_edit(delivery: ImageDelivery, image: QImage, path: Path) -> Path:
-        result = original(delivery, image, path)
+    def save_then_edit(
+        delivery: ImageDelivery,
+        image: QImage,
+        path: Path,
+        capture: CaptureProvenance | None = None,
+    ) -> Path:
+        result = original(delivery, image, path, capture)
         add_rectangle(page)
         return result
 

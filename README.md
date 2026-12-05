@@ -159,10 +159,32 @@ Open from the tray menu or with `Ctrl+,` in any editor.
 - **Hotkeys** — validated as you type; conflicts are reported. Hover a field to see what its capture does.
 - **Modifiers** — for each combination of `Ctrl`, `Alt` and `Shift` in [Universal capture](#universal-capture): what a click captures and where the image is sent (**Default** means the after-capture actions on the Capture tab); **Restore defaults** resets them.
 - **Capture** — the magnifier while selecting; after capturing, any combination of: open in the editor, copy to the clipboard, save to the output folder; open new screenshots in the editor as tabs or windows; whether a tray notification says where each capture was saved or copied (errors and warnings always show).
-- **Output** — folder (default `Pictures\Screenshots`), file-name pattern (`{date}`, `{time}`, `{title}`, `{counter}`; hover the field for what each one becomes; default `{date}_{time}_{title}`, where `{title}` is the captured window's title (spaces become `_` when the pattern has none), or *Screenshot* / *Screen* for region and full-screen captures; `{date}` and `{time}` are the capture time, even when you save later) with a live preview, format, JPEG quality (JPEG only).
+- **Output** — folder (default `Pictures\Screenshots`), file-name pattern (`{date}`, `{time}`, `{title}`, `{counter}`; hover the field for what each one becomes; default `{date}_{time}_{title}`, where `{title}` is the captured window's title (spaces become `_` when the pattern has none), or *Screenshot* / *Screen* for region and full-screen captures; `{date}` and `{time}` are the capture time, even when you save later) with a live preview, format, JPEG quality (JPEG only), and what saved files record about the capture (see [Metadata in saved files](#metadata-in-saved-files)).
 - **Editor** — the starting color, width, and font for new annotations; whether closing an unsaved image asks first.
 
 ![Settings → General: Appearance, Windows (start at sign-in, Start menu, Open with, default image app), Updates, and Command line (the ctl switch and the AI agent skill installer)](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/settings-general.png)
+
+### Metadata in saved files
+
+Saved PNG and JPEG files record a few facts about the screenshot, so photo apps sort them by when they were taken and Word inserts them at the size you saw. Change this in **Settings → Output → Metadata in saved files**.
+
+| Recorded | When | Example | Where you see it in File Explorer |
+|---|---|---|---|
+| Capture date and time, with your UTC offset | On by default | `2026-12-05 14:03:09 -08:00` | Date taken |
+| VerdiClip version | On by default | `VerdiClip 1.5.0` | Program name |
+| Display scaling, as the image resolution | On by default | 168 DPI at 175% scaling (96 DPI at 100%) | Horizontal / Vertical resolution |
+| Window title | Only if you turn it on | `Q3 plan.docx - Word` | Title |
+| Computer name | Only if you turn it on | `DESKTOP-1A2B3C` | Not shown (exiftool shows it as Host Computer) |
+| Author | Only if you type one | Whatever you type | Authors |
+| Copyright | Only if you type one | Whatever you type | Copyright |
+
+- **Nothing else is recorded**: no Windows user name, folder path, program name, URL, monitor model or location. The window title can hold email subjects, document names or web page titles, so it is off unless you turn it on.
+- Turn off **Record the capture time, VerdiClip version and display scaling** to save files with no metadata at all, for example before sharing. The opt-in fields are recorded only while it is on.
+- **The clipboard never gets metadata**: copies always carry just the pixels.
+- Captures keep their capture time when you save later from the editor. An image you opened from a file records only the version and your Author and Copyright, because VerdiClip doesn't know when or where it was taken.
+- Saving never carries over metadata the image had before, such as an opened file's EXIF or comments.
+- BMP, GIF, TIFF and WebP files record no metadata, only the image size and Qt's default resolution.
+- The facts are written as both XMP and EXIF, because File Explorer reads only XMP in PNG files and other apps read EXIF.
 
 ## Command line
 

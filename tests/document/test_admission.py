@@ -21,14 +21,17 @@ def test_ordinary_capture_metadata_and_distinct_tab_identity(
         "Owned screenshot",
         datetime.now(UTC),
     )
-    first = CaptureProvenance.from_capture(capture)
+    first = CaptureProvenance.from_capture(capture, 1.75)
     second = CaptureProvenance.from_capture(capture)
     assert first.title == capture.title
     assert first.created_at is capture.taken_at
+    assert first.scale == 1.75
+    assert second.scale is None
     assert len(first.capture_id) == 32
     assert first.capture_id != second.capture_id
     assert {field.name for field in fields(first)} == {
         "capture_id",
         "title",
         "created_at",
+        "scale",
     }
