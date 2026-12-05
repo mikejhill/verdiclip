@@ -18,7 +18,6 @@ Other formats keep only what Qt writes for the pixels (size, resolution).
 
 from __future__ import annotations
 
-import re
 import struct
 import zlib
 from dataclasses import dataclass, replace
@@ -272,14 +271,22 @@ def _utc_offset(moment: datetime) -> str:
 
 
 # Characters XML 1.0 forbids; one would make readers reject the whole packet
-_XML_INVALID: Final = re.compile(
-    "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]"
-)
+_XML_ALLOWED_CONTROLS: Final = frozenset("\t\n\r")
+# Lone surrogates and the two noncharacters
+_XML_FORBIDDEN: Final = frozenset({*range(0xD800, 0xE000), 0xFFFE, 0xFFFF})
+
+
+def _xml_allowed(char: str) -> bool:
+    """True if XML 1.0 can hold ``char``."""
+    code = ord(char)
+    if code < 0x20:  # noqa: PLR2004 — C0 controls
+        return char in _XML_ALLOWED_CONTROLS
+    return code not in _XML_FORBIDDEN
 
 
 def _xml(text: str) -> str:
     """Return ``text`` escaped for XML, without characters XML can't hold."""
-    return escape(_XML_INVALID.sub("", text))
+    return escape("".join(c for c in text if _xml_allowed(c)))
 
 
 def _iso(moment: datetime) -> str:
