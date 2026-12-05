@@ -72,17 +72,14 @@ class CaptureFacts(Protocol):
     @property
     def title(self) -> str:
         """The captured window's title, or a generic name."""
-        ...
 
     @property
     def created_at(self) -> datetime:
         """When the capture was taken, with its UTC offset."""
-        ...
 
     @property
     def scale(self) -> float | None:
         """The display scaling of the captured monitor, 1.0 at 100%."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -179,7 +176,13 @@ class ExifEncoder:
             (0x013C, meta.computer),  # HostComputer
             (0x8298, meta.copyright),  # Copyright
         )
-        ifd0 += [(tag, _ASCII, cls._ascii(value)) for tag, value in text if value]
+        # EXIF text tags are ASCII; other readers garble anything else, so
+        # such values go only in the UCS-2 tags below and in XMP
+        ifd0 += [
+            (tag, _ASCII, cls._ascii(value))
+            for tag, value in text
+            if value and value.isascii()
+        ]
         # Windows reads Title and Authors from these UCS-2 tags
         if meta.title:
             ifd0.append((0x9C9B, _BYTE, cls._ucs2(meta.title)))  # XPTitle
@@ -237,8 +240,8 @@ class ExifEncoder:
 
     @staticmethod
     def _ascii(text: str) -> bytes:
-        """Return NUL-terminated text; non-ASCII is UTF-8, as exiftool reads it."""
-        return text.encode("utf-8") + b"\x00"
+        """Return NUL-terminated ASCII text."""
+        return text.encode("ascii") + b"\x00"
 
     @staticmethod
     def _ucs2(text: str) -> bytes:

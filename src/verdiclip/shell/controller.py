@@ -871,6 +871,9 @@ class AppController(QObject):
         previous, self._settings = self._settings, settings
         for editor in self._editors:
             editor.set_confirm_close(confirm=settings.editor.confirm_unsaved_close)
+        # Open tabs save with the new settings, so a metadata opt-out applies
+        for record in self._workspace.documents:
+            record.delivery.use(settings.output)
         ThemeManager.apply(settings.appearance.theme)
         self._capture.set_show_magnifier(show=settings.capture.show_magnifier)
         self._capture.set_gestures(settings.universal_capture)

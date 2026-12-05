@@ -174,17 +174,18 @@ Saved PNG and JPEG files record a few facts about the screenshot, so photo apps 
 | VerdiClip version | On by default | `VerdiClip 1.5.0` | Program name |
 | Display scaling, as the image resolution | On by default | 168 DPI at 175% scaling (96 DPI at 100%) | Horizontal / Vertical resolution |
 | Window title | Only if you turn it on | `Q3 plan.docx - Word` | Title |
-| Computer name | Only if you turn it on | `DESKTOP-1A2B3C` | Not shown (exiftool shows it as Host Computer) |
+| Computer name | Only if you turn it on | `DESKTOP-1A2B3C` | Not shown, though exiftool and similar tools show it (Host Computer) |
 | Author | Only if you type one | Whatever you type | Authors |
 | Copyright | Only if you type one | Whatever you type | Copyright |
 
 - **Nothing else is recorded**: no Windows user name, folder path, program name, URL, monitor model or location. The window title can hold email subjects, document names or web page titles, so it is off unless you turn it on.
-- Turn off **Record the capture time, VerdiClip version and display scaling** to save files with no metadata at all, for example before sharing. The opt-in fields are recorded only while it is on.
+- Turn off **Record the capture time, VerdiClip version and display scaling** to save files with no metadata at all, for example before sharing; their resolution is then the standard 96 DPI. The opt-in fields are recorded only while it is on.
+- Changes apply to images already open in the editor the next time you save them.
 - **The clipboard never gets metadata**: copies always carry just the pixels.
 - Captures keep their capture time when you save later from the editor. An image you opened from a file records only the version and your Author and Copyright, because VerdiClip doesn't know when or where it was taken.
 - Saving never carries over metadata the image had before, such as an opened file's EXIF or comments.
 - BMP, GIF, TIFF and WebP files record no metadata, only the image size and Qt's default resolution.
-- The facts are written as both XMP and EXIF, because File Explorer reads only XMP in PNG files and other apps read EXIF.
+- The facts are written as both XMP and EXIF, because File Explorer reads only XMP in PNG files and other apps read EXIF. Text with characters outside ASCII (such as `©` or `—`) goes only in XMP and in Windows' own Title and Author tags, because EXIF text fields are ASCII-only.
 
 ## Command line
 

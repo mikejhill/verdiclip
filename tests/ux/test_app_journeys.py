@@ -516,6 +516,36 @@ class TestAfterCapture:
         assert b"<exif:DateTimeOriginal>" in data
         assert (b"<dc:title>" in data) is title
 
+    def test_metadata_opt_out_applies_to_open_tabs(
+        self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
+    ) -> None:
+        """Turning metadata off in Settings covers images already open."""
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                output=replace(
+                    settings.output,
+                    directory=tmp_path / "out",
+                    metadata_window_title=True,
+                ),
+            )
+        )
+        app.press_hotkey("window")
+        qtbot.waitUntil(lambda: len(app.controller.editors) == 1)
+        editor: EditorWindow = app.controller.editors[0]
+
+        current = app.controller.settings
+        app.controller.apply_settings(
+            replace(current, output=replace(current.output, embed_metadata=False))
+        )
+        editor.action("save").trigger()
+
+        data = next((tmp_path / "out").glob("*.png")).read_bytes()
+        assert b"Notepad" not in data
+        assert b"eXIf" not in data
+        assert b"XML:com.adobe.xmp" not in data
+
     def test_editor_save_keeps_the_capture_time(
         self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
     ) -> None:

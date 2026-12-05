@@ -44,6 +44,10 @@ class ImageDelivery:
         """Return the output settings in use."""
         return self._settings
 
+    def use(self, settings: OutputSettings) -> None:
+        """Deliver with ``settings`` from now on (the user changed Settings)."""
+        self._settings = settings
+
     # Clipboard
 
     def copy(self, image: QImage) -> None:

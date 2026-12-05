@@ -163,7 +163,8 @@ def encoded(image: QImage, fmt: bytes) -> bytes:
     """Return ``image`` as Qt writes it."""
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
-    assert QImageWriter(buffer, fmt).write(image)
+    written = QImageWriter(buffer, fmt).write(image)
+    assert written
     return bytes(buffer.data().data())
 
 
@@ -253,15 +254,14 @@ class TestSavedPng:
         exif, xmp, kinds = png_metadata(path.read_bytes())
 
         assert QImage(str(path)).size() == sample_image.size()
+        # Non-ASCII text skips the ASCII-only tags
         assert exif == {
-            0x010E: WINDOW,
             0x011A: 168.0,
             0x011B: 168.0,
             0x0128: 2,
             0x0131: f"VerdiClip {VERSION}",
             0x013B: "Ada Lovelace",
             0x013C: "DESK-1",
-            0x8298: "© 2026 Ada",
             0x9C9B: WINDOW,
             0x9C9D: "Ada Lovelace",
             0x9000: b"0232",
@@ -321,15 +321,35 @@ class TestSavedPng:
         assert not QImage.fromData(rewritten).isNull()
 
     def test_non_ascii_text_survives(self) -> None:
-        """Titles with any characters reach EXIF and XMP intact."""
-        meta = ImageMetadata(title="日本語 <&> “q”", author="Zoë")
+        """Any characters reach XMP and Windows' UCS-2 tags, never ASCII tags."""
+        meta = ImageMetadata(
+            title="日本語 <&> “q”", author="Zoë", copyright="©", computer="PC-é"
+        )
 
         exif = tiff_tags(ExifEncoder.encode(meta))
         xmp = xmp_values(XmpEncoder.encode(meta))
 
-        assert exif[0x010E] == exif[0x9C9B] == "日本語 <&> “q”"
-        assert exif[0x013B] == exif[0x9C9D] == "Zoë"
-        assert (xmp["dc:title"], xmp["dc:creator"]) == ("日本語 <&> “q”", "Zoë")
+        assert exif == {0x9C9B: "日本語 <&> “q”", 0x9C9D: "Zoë"}
+        assert (xmp["dc:title"], xmp["dc:creator"], xmp["dc:rights"]) == (
+            "日本語 <&> “q”",
+            "Zoë",
+            "©",
+        )
+
+    def test_ascii_text_fills_the_standard_tags(self) -> None:
+        """Plain text goes in the standard EXIF tags too."""
+        meta = ImageMetadata(
+            title="Notepad", author="Ada", copyright="(c) Ada", computer="PC"
+        )
+
+        exif = tiff_tags(ExifEncoder.encode(meta))
+
+        assert (exif[0x010E], exif[0x013B], exif[0x8298], exif[0x013C]) == (
+            "Notepad",
+            "Ada",
+            "(c) Ada",
+            "PC",
+        )
 
     def test_nothing_to_say_writes_no_blocks(self) -> None:
         """Empty metadata makes no EXIF or XMP."""
@@ -375,7 +395,7 @@ class TestSavedJpeg:
         assert markers[:3] == [0xE0, 0xE1, 0xE1]
         assert struct.unpack(">BHH", jfif[7:12]) == (1, 168, 168)
         tags = tiff_tags(exif[6:])
-        assert (tags[0x010E], tags[0x9003], tags[0x011A]) == (
+        assert (tags[0x9C9B], tags[0x9003], tags[0x011A]) == (
             WINDOW,
             "2026:12:05 14:03:09",
             168.0,

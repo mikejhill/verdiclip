@@ -113,7 +113,8 @@ METADATA_TIP: Final = (
     "<p>Plus any of the fields below that you turn on. Nothing else: no user "
     "name, folder path, program name or location.</p>"
     "<p>Turn this off to save files with no metadata at all, for example "
-    "before sharing. Other formats store only the image size. The "
+    "before sharing; the resolution is then the standard 96 DPI. Other "
+    "formats store only the image size. The "
     "clipboard always gets the image without metadata.</p>"
 )
 METADATA_TITLE_TIP: Final = (
@@ -122,7 +123,9 @@ METADATA_TITLE_TIP: Final = (
     "that aren't a single window. Shows as Title in File Explorer."
 )
 METADATA_COMPUTER_TIP: Final = (
-    "This PC's name as Windows shows it in Settings > System > About."
+    "This PC's name as Windows shows it in Settings > System > About. "
+    "File Explorer doesn't show it, but tools such as exiftool do (Host "
+    "Computer), so it travels with the file unnoticed."
 )
 METADATA_AUTHOR_TIP: Final = (
     "Recorded exactly as typed, for example your name. Shows as Authors in "
