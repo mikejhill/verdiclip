@@ -336,6 +336,18 @@ class TestSavedPng:
             "©",
         )
 
+    def test_xml_forbidden_characters_are_dropped(self) -> None:
+        """Control characters can't make the XMP packet unreadable."""
+        meta = ImageMetadata(title="a\x0bb\x00c", author="x\ty\nz", copyright="\ufffe©")
+
+        xmp = xmp_values(XmpEncoder.encode(meta))
+
+        assert (xmp["dc:title"], xmp["dc:creator"], xmp["dc:rights"]) == (
+            "abc",
+            "x\ty\nz",
+            "©",
+        )
+
     def test_ascii_text_fills_the_standard_tags(self) -> None:
         """Plain text goes in the standard EXIF tags too."""
         meta = ImageMetadata(

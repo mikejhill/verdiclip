@@ -18,6 +18,7 @@ Other formats keep only what Qt writes for the pixels (size, resolution).
 
 from __future__ import annotations
 
+import re
 import struct
 import zlib
 from dataclasses import dataclass, replace
@@ -270,6 +271,17 @@ def _utc_offset(moment: datetime) -> str:
     return f"{raw[:3]}:{raw[3:5]}"
 
 
+# Characters XML 1.0 forbids; one would make readers reject the whole packet
+_XML_INVALID: Final = re.compile(
+    "[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]"
+)
+
+
+def _xml(text: str) -> str:
+    """Return ``text`` escaped for XML, without characters XML can't hold."""
+    return escape(_XML_INVALID.sub("", text))
+
+
 def _iso(moment: datetime) -> str:
     """Return ``moment`` as an XMP date with its UTC offset."""
     return moment.strftime("%Y-%m-%dT%H:%M:%S") + _utc_offset(moment)
@@ -283,7 +295,7 @@ class XmpEncoder:
         """Return the UTF-8 packet; empty if nothing to say."""
         props: list[str] = []
         if meta.software:
-            props.append(f"<xmp:CreatorTool>{escape(meta.software)}</xmp:CreatorTool>")
+            props.append(f"<xmp:CreatorTool>{_xml(meta.software)}</xmp:CreatorTool>")
         if meta.taken_at is not None:
             stamp = _iso(meta.taken_at)
             props.append(f"<xmp:CreateDate>{stamp}</xmp:CreateDate>")
@@ -293,17 +305,17 @@ class XmpEncoder:
         if meta.title:
             props.append(
                 "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>"
-                f"{escape(meta.title)}</rdf:li></rdf:Alt></dc:title>"
+                f"{_xml(meta.title)}</rdf:li></rdf:Alt></dc:title>"
             )
         if meta.author:
             props.append(
-                f"<dc:creator><rdf:Seq><rdf:li>{escape(meta.author)}"
+                f"<dc:creator><rdf:Seq><rdf:li>{_xml(meta.author)}"
                 "</rdf:li></rdf:Seq></dc:creator>"
             )
         if meta.copyright:
             props.append(
                 "<dc:rights><rdf:Alt><rdf:li xml:lang='x-default'>"
-                f"{escape(meta.copyright)}</rdf:li></rdf:Alt></dc:rights>"
+                f"{_xml(meta.copyright)}</rdf:li></rdf:Alt></dc:rights>"
             )
         if not props:
             return b""
