@@ -31,7 +31,7 @@ from verdiclip.automation.protocol import (
 )
 from verdiclip.capture.gestures import ClickOutput
 from verdiclip.capture.grabber import ScreenSource
-from verdiclip.capture.models import Capture
+from verdiclip.capture.models import Capture, ScreenLayout
 from verdiclip.capture.scroll_selection import ScrollingCapture, ScrollSelection
 from verdiclip.capture.service import CaptureService, WindowSource
 from verdiclip.document.admission import CaptureProvenance
@@ -428,7 +428,7 @@ class AppController(QObject):
     def _on_scrolled(self, capture: ScrollingCapture) -> None:
         if self._automation.waiting:
             self._automation.deliver(
-                capture.image, capture.title, capture.taken_at, capture.warning
+                capture.image, self._provenance(capture), capture.warning
             )
             return
         delivered = self._deliver_capture(capture)
@@ -438,7 +438,7 @@ class AppController(QObject):
     def _on_captured(self, capture: Capture) -> None:
         """Deliver an ordinary capture without changing its Repeat semantics."""
         if self._automation.waiting:
-            self._automation.deliver(capture.image, capture.title, capture.taken_at)
+            self._automation.deliver(capture.image, self._provenance(capture))
             return
         self._deliver_capture(capture)
 
@@ -520,17 +520,17 @@ class AppController(QObject):
     def _admit_capture(
         self,
         image: QImage,
-        title: str,
+        provenance: CaptureProvenance,
         saved: Path | None,
-        taken_at: datetime,
         delivered: bool,  # noqa: FBT001 - positional callback
     ) -> DocumentRecord:
         """Open a ``ctl`` capture in a tab and return its document."""
+        title = provenance.title
         options = EditorOptions(
             title=title,
             source_path=saved,
             confirm_close=self._settings.editor.confirm_unsaved_close,
-            provenance=CaptureProvenance.create(title, taken_at),
+            provenance=provenance,
         )
         before = self._document_ids()
         self._open_document(
@@ -540,6 +540,16 @@ class AppController(QObject):
             new_window=self._settings.capture.destination is CaptureDestination.WINDOWS,
         )
         return self._admitted(before, title)
+
+    @staticmethod
+    def _provenance(capture: Capture | ScrollingCapture) -> CaptureProvenance:
+        """Identify ``capture`` and record its monitor's display scaling."""
+        scale = (
+            capture.scale
+            if isinstance(capture, ScrollingCapture)
+            else ScreenLayout.scale_at(capture.area.center)
+        )
+        return CaptureProvenance.create(capture.title, capture.taken_at, scale)
 
     def _document_ids(self) -> set[str]:
         return {record.identifier for record in self._workspace.documents}
@@ -576,11 +586,14 @@ class AppController(QObject):
         saved: Path | None = None
         copied = False
         done: list[str] = []
+        provenance = self._provenance(capture)
         try:
             if actions.save_to_file:
                 when = capture.taken_at
                 saved = delivery.save(
-                    capture.image, delivery.auto_path(title=capture.title, moment=when)
+                    capture.image,
+                    delivery.auto_path(title=capture.title, moment=when),
+                    provenance,
                 )
                 self._last_saved_folder = saved.parent
                 done.append(f"Saved {saved}")
@@ -598,7 +611,7 @@ class AppController(QObject):
                 title=capture.title,
                 source_path=saved,
                 confirm_close=self._settings.editor.confirm_unsaved_close,
-                provenance=CaptureProvenance.create(capture.title, capture.taken_at),
+                provenance=provenance,
             )
             try:
                 self._open_document(
@@ -858,6 +871,9 @@ class AppController(QObject):
         previous, self._settings = self._settings, settings
         for editor in self._editors:
             editor.set_confirm_close(confirm=settings.editor.confirm_unsaved_close)
+        # Open tabs save with the new settings, so a metadata opt-out applies
+        for record in self._workspace.documents:
+            record.delivery.use(settings.output)
         ThemeManager.apply(settings.appearance.theme)
         self._capture.set_show_magnifier(show=settings.capture.show_magnifier)
         self._capture.set_gestures(settings.universal_capture)

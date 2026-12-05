@@ -21,7 +21,9 @@ from verdiclip.automation.command import run_ctl
 from verdiclip.automation.handlers import AutomationHandlers
 from verdiclip.automation.server import ControlServer
 from verdiclip.capture.grabber import MssScreenSource
+from verdiclip.capture.models import ScreenLayout
 from verdiclip.cli import CliRequest, Command, CommandLine, HeadlessMode
+from verdiclip.document.admission import CaptureProvenance
 from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.platform.app_id import set_process_app_id
@@ -163,23 +165,31 @@ class Application:
             time.sleep(request.delay)
         frozen = MssScreenSource().freeze()
         taken_at = datetime.now().astimezone()
+        title = "Screen"
         if request.mode is HeadlessMode.SCREEN:
-            image = frozen.image
+            image, area = frozen.image, frozen.bounds
         elif request.mode is HeadlessMode.REGION and request.region is not None:
-            image = frozen.crop(request.region)
+            image, area, title = (
+                frozen.crop(request.region),
+                request.region,
+                "Screenshot",
+            )
         else:
             window = WindowLocator().foreground()
             if window is None:
                 msg = "There is no active window to capture"
                 raise CaptureError(msg)
-            image = frozen.crop(window.bounds)
+            image, area, title = frozen.crop(window.bounds), window.bounds, window.title
+        provenance = CaptureProvenance.create(
+            title, taken_at, ScreenLayout.scale_at(area.center)
+        )
         delivery = ImageDelivery(store.load().output)
         if request.to_clipboard:
             delivery.copy(image)
             sys.stdout.write("Copied to clipboard\n")
             return 0
         path = request.output or delivery.auto_path(moment=taken_at)
-        sys.stdout.write(f"{delivery.save(image, path)}\n")
+        sys.stdout.write(f"{delivery.save(image, path, provenance)}\n")
         return 0
 
     # Infrastructure

@@ -102,6 +102,39 @@ FILENAME_TIP: Final = (
     "pattern has no spaces. With no spaces in the pattern, spaces in the "
     "title become “_”. Characters Windows doesn't allow become “_”.</p>"
 )
+METADATA_TIP: Final = (
+    "<p>Saved PNG and JPEG files record:</p>"
+    "<ul>"
+    "<li>Date and time of the capture, with your time zone's UTC offset</li>"
+    "<li>The VerdiClip version, such as “VerdiClip 1.5.0”</li>"
+    "<li>Display scaling as the image resolution (96 DPI at 100%, 168 DPI "
+    "at 175%), so Word and other apps insert it at the size you saw</li>"
+    "</ul>"
+    "<p>Plus any of the fields below that you turn on. Nothing else: no user "
+    "name, folder path, program name or location.</p>"
+    "<p>Turn this off to save files with no metadata at all, for example "
+    "before sharing; the resolution is then the standard 96 DPI. Other "
+    "formats store only the image size. The "
+    "clipboard always gets the image without metadata.</p>"
+)
+METADATA_TITLE_TIP: Final = (
+    "The title of the captured window, such as an email subject, document "
+    "name or web page title. Not recorded for full-screen captures or areas "
+    "that aren't a single window. Shows as Title in File Explorer."
+)
+METADATA_COMPUTER_TIP: Final = (
+    "This PC's name as Windows shows it in Settings > System > About. "
+    "File Explorer doesn't show it, but tools such as exiftool do (Host "
+    "Computer), so it travels with the file unnoticed."
+)
+METADATA_AUTHOR_TIP: Final = (
+    "Recorded exactly as typed, for example your name. Shows as Authors in "
+    "File Explorer. Leave empty to record no author."
+)
+METADATA_COPYRIGHT_TIP: Final = (
+    "Recorded exactly as typed, for example “© 2026 Your Name”. Leave empty "
+    "to record no copyright."
+)
 DEFAULT_OUTPUT_TIP: Final = "The after-capture actions on the Capture tab."
 EDITOR_HELP: Final = (
     "Starting style for new shapes, arrows and text. Each tool remembers the "
@@ -161,6 +194,7 @@ class SettingsDialog(QDialog):
         self._pattern_tokens.setToolTip(FILENAME_TIP)
         self._format = QComboBox()
         self._quality = QSpinBox()
+        self._init_metadata_controls()
         self._stroke = ColorButton(allow_none=False)
         self._width = QDoubleSpinBox()
         self._font = QFontComboBox()
@@ -187,6 +221,19 @@ class SettingsDialog(QDialog):
         self._build()
         self._load(settings)
         self._validate()
+
+    def _init_metadata_controls(self) -> None:
+        """Create the Output tab's metadata controls."""
+        self._embed_metadata = QCheckBox(
+            "Record the capture time, VerdiClip version and display scaling"
+        )
+        self._metadata_title = QCheckBox("Window title")
+        self._metadata_computer = QCheckBox("Computer name")
+        self._metadata_author = QLineEdit()
+        self._metadata_author.setAccessibleName("Author")
+        self._metadata_copyright = QLineEdit()
+        self._metadata_copyright.setAccessibleName("Copyright")
+        self._metadata_extras = QWidget()
 
     def result_settings(self) -> Settings:
         """Return the settings as currently entered."""
@@ -222,6 +269,11 @@ class SettingsDialog(QDialog):
                 filename_pattern=self._pattern.text(),
                 image_format=ImageFormat(self._format.currentData()),
                 jpeg_quality=self._quality.value(),
+                embed_metadata=self._embed_metadata.isChecked(),
+                metadata_window_title=self._metadata_title.isChecked(),
+                metadata_computer_name=self._metadata_computer.isChecked(),
+                metadata_author=self._metadata_author.text().strip(),
+                metadata_copyright=self._metadata_copyright.text().strip(),
             ),
             editor=replace(
                 self._initial.editor,
@@ -525,7 +577,58 @@ class SettingsDialog(QDialog):
         form.addRow("", self._pattern_tokens)
         form.addRow("Format:", self._format)
         form.addRow("JPEG quality:", self._quality)
-        return tab
+        form.setContentsMargins(0, 0, 0, 0)
+        outer = QWidget()
+        layout = QVBoxLayout(outer)
+        layout.addWidget(tab)
+        layout.addWidget(self._metadata_group())
+        layout.addStretch(1)
+        return outer
+
+    def _metadata_group(self) -> QGroupBox:
+        """Return the group that chooses what saved files record."""
+        self._embed_metadata.setToolTip(METADATA_TIP)
+        self._metadata_title.setToolTip(METADATA_TITLE_TIP)
+        self._metadata_computer.setToolTip(METADATA_COMPUTER_TIP)
+        self._metadata_author.setToolTip(METADATA_AUTHOR_TIP)
+        self._metadata_author.setPlaceholderText("None")
+        self._metadata_copyright.setToolTip(METADATA_COPYRIGHT_TIP)
+        self._metadata_copyright.setPlaceholderText("None")
+        extras_label = QLabel(
+            "Also record (these can identify you or what was on screen):"
+        )
+        extras_label.setWordWrap(True)
+        extras = self._metadata_extras
+        extras_form = QFormLayout(extras)
+        extras_form.setContentsMargins(20, 0, 0, 0)
+        extras_form.addRow(extras_label)
+        extras_form.addRow(self._metadata_title)
+        extras_form.addRow(self._metadata_computer)
+        extras_form.addRow("Author:", self._metadata_author)
+        extras_form.labelForField(self._metadata_author).setToolTip(METADATA_AUTHOR_TIP)
+        extras_form.addRow("Copyright:", self._metadata_copyright)
+        extras_form.labelForField(self._metadata_copyright).setToolTip(
+            METADATA_COPYRIGHT_TIP
+        )
+        self._embed_metadata.toggled.connect(extras.setEnabled)
+        note = QLabel(
+            "Applies to PNG and JPEG files. Copies to the clipboard never "
+            "include metadata. Hover for details."
+        )
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(mid);")
+        note.setToolTip(METADATA_TIP)
+        group = QGroupBox("Metadata in saved files")
+        group_layout = QVBoxLayout(group)
+        group_layout.addWidget(self._embed_metadata)
+        group_layout.addWidget(extras)
+        group_layout.addWidget(note)
+        return group
+
+    @property
+    def metadata_extras(self) -> QWidget:
+        """Return the opt-in metadata fields' container (for tests)."""
+        return self._metadata_extras
 
     def _update_quality(self) -> None:
         """Enable JPEG quality only while JPEG is the format."""
@@ -580,6 +683,12 @@ class SettingsDialog(QDialog):
         )
         self._quality.setValue(settings.output.jpeg_quality)
         self._update_quality()
+        self._embed_metadata.setChecked(settings.output.embed_metadata)
+        self._metadata_title.setChecked(settings.output.metadata_window_title)
+        self._metadata_computer.setChecked(settings.output.metadata_computer_name)
+        self._metadata_author.setText(settings.output.metadata_author)
+        self._metadata_copyright.setText(settings.output.metadata_copyright)
+        self._metadata_extras.setEnabled(settings.output.embed_metadata)
         self._stroke.set_color(settings.editor.stroke_color)
         self._width.setValue(settings.editor.stroke_width)
         self._font.setCurrentFont(QFont(settings.editor.font_family))

@@ -106,6 +106,14 @@ class OutputSettings:
     filename_pattern: str = DEFAULT_FILENAME_PATTERN
     image_format: ImageFormat = ImageFormat.PNG
     jpeg_quality: int = 90
+    # Saved files get the capture time, VerdiClip version and display scaling;
+    # off writes no metadata at all. The clipboard never gets any.
+    embed_metadata: bool = True
+    # Opt-in fields that can reveal private information
+    metadata_window_title: bool = False
+    metadata_computer_name: bool = False
+    metadata_author: str = ""
+    metadata_copyright: str = ""
 
     def __post_init__(self) -> None:
         """Validate the JPEG quality range."""

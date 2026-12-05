@@ -15,6 +15,7 @@ from verdiclip.automation.capturing import CaptureOutcome, CaptureSpec
 from verdiclip.automation.protocol import AutomationError, Deferred, ErrorCode
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import ScreenGeometry
+from verdiclip.document.admission import CaptureProvenance
 from verdiclip.document.document import Document
 from verdiclip.editor.page import DocumentRecord
 from verdiclip.editor.session import EditorSession
@@ -101,18 +102,19 @@ class Admitted:
     """Open captures as documents, or fail like a broken editor."""
 
     opened: list[tuple[str, Path | None, bool, QImage]] = field(default_factory=list)
+    provenances: list[CaptureProvenance] = field(default_factory=list)
     fail: bool = False
 
     def __call__(
         self,
         image: QImage,
-        title: str,
+        provenance: CaptureProvenance,
         saved: Path | None,
-        taken_at: datetime,
         delivered: bool,  # noqa: FBT001 - matches the controller's callback
     ) -> DocumentRecord:
         """Record and return a new document."""
-        del taken_at
+        title = provenance.title
+        self.provenances.append(provenance)
         if self.fail:
             msg = "no editor"
             raise RuntimeError(msg)
@@ -350,7 +352,8 @@ def test_interactive_region_waits_for_the_overlay(rig: Rig) -> None:
     assert rig.captures.waiting
     assert not answer.done
     rig.captures.deliver(
-        QImage(7, 8, QImage.Format.Format_RGB32), "Picked", datetime.now().astimezone()
+        QImage(7, 8, QImage.Format.Format_RGB32),
+        CaptureProvenance.create("Picked", datetime.now().astimezone()),
     )
 
     assert tab(outcome(answer)).title == "Picked"
@@ -362,8 +365,7 @@ def test_scrolling_targets(rig: Rig, qtbot: QtBot) -> None:
     at = rig.captures.start(spec(mode="scrolling", at=[30, 40], **{"from": "here"}))
     rig.captures.deliver(
         QImage(5, 50, QImage.Format.Format_RGB32),
-        "Long",
-        datetime.now().astimezone(),
+        CaptureProvenance.create("Long", datetime.now().astimezone()),
         "Stopped early with Esc",
     )
     window = rig.captures.start(spec(mode="scrolling", title="Edge"))
@@ -392,7 +394,8 @@ def test_failures_and_shutdown_answer_a_waiting_request(rig: Rig) -> None:
     assert "closing" in error(closing).message
     rig.captures.cancelled()  # Nothing waits any more: no effect
     rig.captures.deliver(
-        QImage(1, 1, QImage.Format.Format_RGB32), "x", datetime.now().astimezone()
+        QImage(1, 1, QImage.Format.Format_RGB32),
+        CaptureProvenance.create("x", datetime.now().astimezone()),
     )
     assert len(rig.admitted.opened) == 0
 

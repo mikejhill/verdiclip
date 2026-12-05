@@ -53,6 +53,56 @@ def dialog(qtbot: QtBot, tmp_path: Path) -> Iterator[SettingsDialog]:
 class TestSettingsDialog:
     """Tests for SettingsDialog."""
 
+    def test_metadata_defaults_and_round_trip(self, qtbot: QtBot) -> None:
+        """The private set is on by default; opt-in fields round-trip."""
+        base = Settings()
+        created = SettingsDialog(base)
+        qtbot.addWidget(created)
+        boxes = {b.text(): b for b in created.findChildren(QCheckBox)}
+        author, copyright_ = (
+            next(e for e in created.findChildren(QLineEdit) if e.accessibleName() == n)
+            for n in ("Author", "Copyright")
+        )
+        embed = boxes["Record the capture time, VerdiClip version and display scaling"]
+
+        defaults = created.result_settings().output
+        boxes["Window title"].setChecked(True)
+        boxes["Computer name"].setChecked(True)
+        author.setText("  Ada ")
+        copyright_.setText("© Ada")
+        chosen = created.result_settings().output
+        embed.setChecked(False)
+        off_enabled = created.metadata_extras.isEnabled()
+
+        assert embed.isChecked() is False
+        assert (defaults.embed_metadata, defaults.metadata_window_title) == (
+            True,
+            False,
+        )
+        assert (defaults.metadata_author, defaults.metadata_copyright) == ("", "")
+        assert (
+            chosen.metadata_window_title,
+            chosen.metadata_computer_name,
+            chosen.metadata_author,
+            chosen.metadata_copyright,
+        ) == (True, True, "Ada", "© Ada")
+        assert not off_enabled
+        assert "user name" in embed.toolTip()
+        assert "clipboard" in embed.toolTip()
+        created.reject()
+
+    def test_stripped_settings_load_with_extras_disabled(self, qtbot: QtBot) -> None:
+        """Opening with metadata off greys out the opt-in fields."""
+        base = Settings()
+        created = SettingsDialog(
+            replace(base, output=replace(base.output, embed_metadata=False))
+        )
+        qtbot.addWidget(created)
+
+        assert not created.metadata_extras.isEnabled()
+        assert created.result_settings().output.embed_metadata is False
+        created.reject()
+
     def test_unchanged_dialog_returns_same_settings(
         self, dialog: SettingsDialog, tmp_path: Path
     ) -> None:

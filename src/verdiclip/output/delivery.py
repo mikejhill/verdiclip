@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import logging
+import socket
 from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QIODevice, QPointF, QRectF, QSaveFile, Qt
+from PySide6.QtCore import QBuffer, QIODevice, QPointF, QRectF, QSaveFile, Qt
 from PySide6.QtGui import (
     QClipboard,
     QGuiApplication,
@@ -18,7 +19,14 @@ from PySide6.QtGui import (
 from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import QWidget
 
+from verdiclip import APP_NAME, VERSION
 from verdiclip.exceptions import DeliveryError
+from verdiclip.output.metadata import (
+    CaptureFacts,
+    ImageMetadata,
+    JpegMetadata,
+    PngMetadata,
+)
 from verdiclip.output.naming import FilenamePattern
 from verdiclip.settings import ImageFormat, OutputSettings
 
@@ -35,6 +43,10 @@ class ImageDelivery:
     def settings(self) -> OutputSettings:
         """Return the output settings in use."""
         return self._settings
+
+    def use(self, settings: OutputSettings) -> None:
+        """Deliver with ``settings`` from now on (the user changed Settings)."""
+        self._settings = settings
 
     # Clipboard
 
@@ -64,8 +76,14 @@ class ImageDelivery:
             title=title,
         )
 
-    def save(self, image: QImage, path: Path) -> Path:
+    def save(
+        self, image: QImage, path: Path, capture: CaptureFacts | None = None
+    ) -> Path:
         """Write ``image`` to ``path``; the format follows the file extension.
+
+        PNG and JPEG files get the metadata the output settings allow, from
+        ``capture`` when the image is a screenshot; any other metadata the
+        image carried is dropped.
 
         Raises:
             DeliveryError: If the format is unsupported or the write fails.
@@ -76,29 +94,116 @@ class ImageDelivery:
         except OSError as err:
             msg = f"Could not create folder {path.parent}: {err.strerror}"
             raise DeliveryError(msg) from err
+        to_write = image
+        if image_format in (ImageFormat.JPG, ImageFormat.BMP):
+            to_write = self._flatten_alpha(image)
+        if image_format in (ImageFormat.PNG, ImageFormat.JPG):
+            payload = self._encode(to_write, image_format, path, capture)
+            self._write_bytes(payload, path)
+        else:
+            self._write_image(to_write, image_format, path)
+        logger.info("Saved image to %s", path)
+        return path
+
+    def metadata_for(self, capture: CaptureFacts | None) -> ImageMetadata:
+        """Return the metadata a save of ``capture`` would embed."""
+        return ImageMetadata.build(
+            self._settings,
+            software=f"{APP_NAME} {VERSION}",
+            capture=capture,
+            computer=socket.gethostname()
+            if self._settings.metadata_computer_name
+            else "",
+        )
+
+    def _encode(
+        self,
+        image: QImage,
+        image_format: ImageFormat,
+        path: Path,
+        capture: CaptureFacts | None,
+    ) -> bytes:
+        """Return ``image`` encoded with Qt, then with its metadata replaced.
+
+        Raises:
+            DeliveryError: If encoding fails.
+        """
+        buffer = QBuffer()
+        buffer.open(QIODevice.OpenModeFlag.WriteOnly)
+        writer = QImageWriter(buffer, image_format.value.encode())
+        if image_format is ImageFormat.JPG:
+            writer.setQuality(self._settings.jpeg_quality)
+        if not writer.write(image):
+            msg = f"Could not save {path.name}: {writer.errorString()}"
+            raise DeliveryError(msg)
+        data = bytes(buffer.data().data())
+        meta = self.metadata_for(capture)
+        try:
+            if image_format is ImageFormat.PNG:
+                return PngMetadata.apply(data, meta)
+            return JpegMetadata.apply(data, meta)
+        except ValueError as err:
+            msg = f"Could not save {path.name}: {err}"
+            raise DeliveryError(msg) from err
+
+    @staticmethod
+    def _open_destination(path: Path) -> QSaveFile:
+        """Return an atomic writer for ``path``, already open.
+
+        Raises:
+            DeliveryError: If the file can't be opened.
+        """
         destination = QSaveFile(str(path))
         destination.setDirectWriteFallback(False)
         if not destination.open(QIODevice.OpenModeFlag.WriteOnly):
             raise DeliveryError(
                 f"Could not save {path.name}: {destination.errorString()}"
             )
+        return destination
+
+    @classmethod
+    def _write_bytes(cls, payload: bytes, path: Path) -> None:
+        """Write ``payload`` to ``path`` atomically.
+
+        Raises:
+            DeliveryError: If the write fails.
+        """
+        destination = cls._open_destination(path)
+        if destination.write(payload) != len(payload):
+            error = destination.errorString()
+            destination.cancelWriting()
+            destination.commit()
+            raise DeliveryError(f"Could not save {path.name}: {error}")
+        cls._commit(destination, path)
+
+    def _write_image(
+        self, image: QImage, image_format: ImageFormat, path: Path
+    ) -> None:
+        """Write ``image`` straight through Qt (formats without our metadata).
+
+        Raises:
+            DeliveryError: If the write fails.
+        """
+        destination = self._open_destination(path)
         writer = QImageWriter(destination, image_format.value.encode())
-        if image_format is ImageFormat.JPG:
-            writer.setQuality(self._settings.jpeg_quality)
-        to_write = image
-        if image_format in (ImageFormat.JPG, ImageFormat.BMP):
-            to_write = self._flatten_alpha(image)
-        if not writer.write(to_write):
+        if not writer.write(image):
             destination.cancelWriting()
             destination.commit()
             msg = f"Could not save {path.name}: {writer.errorString()}"
             raise DeliveryError(msg)
+        self._commit(destination, path)
+
+    @staticmethod
+    def _commit(destination: QSaveFile, path: Path) -> None:
+        """Replace ``path`` with what was written.
+
+        Raises:
+            DeliveryError: If the replace fails.
+        """
         if not destination.commit():
             raise DeliveryError(
                 f"Could not save {path.name}: {destination.errorString()}"
             )
-        logger.info("Saved image to %s", path)
-        return path
 
     @staticmethod
     def format_for(path: Path) -> ImageFormat:

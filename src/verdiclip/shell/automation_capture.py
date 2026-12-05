@@ -21,7 +21,8 @@ from verdiclip.automation.protocol import (
     JsonValue,
 )
 from verdiclip.capture.grabber import ScreenSource
-from verdiclip.capture.models import ScreenGeometry
+from verdiclip.capture.models import ScreenGeometry, ScreenLayout
+from verdiclip.document.admission import CaptureProvenance
 from verdiclip.editor.page import DocumentRecord
 from verdiclip.exceptions import AppError
 from verdiclip.geometry import Point, Rect
@@ -75,7 +76,7 @@ class Choosers(Protocol):
         """Start a scrolling capture of the panel at ``point``."""
 
 
-type Admit = Callable[[QImage, str, Path | None, datetime, bool], DocumentRecord]
+type Admit = Callable[[QImage, CaptureProvenance, Path | None, bool], DocumentRecord]
 
 
 @dataclass(slots=True)
@@ -165,12 +166,12 @@ class AutomationCaptures(QObject):
     # Results routed by the controller
 
     def deliver(
-        self, image: QImage, title: str, taken_at: datetime, warning: str = ""
+        self, image: QImage, provenance: CaptureProvenance, warning: str = ""
     ) -> None:
         """Open a chooser's or the scrolling engine's result for the request."""
         pending = self._pending
         if pending is not None:
-            self._open(pending, image, title, taken_at, warning)
+            self._open(pending, image, provenance, warning)
 
     def cancelled(self) -> None:
         """The user dismissed the chooser or stopped before anything was taken."""
@@ -265,7 +266,10 @@ class AutomationCaptures(QObject):
         """Freeze the desktop now and open ``area`` of it."""
         frozen = self._screens.freeze()
         image = frozen.crop(area)
-        self._open(pending, image, title, datetime.now().astimezone())
+        provenance = CaptureProvenance.create(
+            title, datetime.now().astimezone(), ScreenLayout.scale_at(area.center)
+        )
+        self._open(pending, image, provenance)
 
     def _screen_area(self, spec: CaptureSpec) -> Rect:
         """Return the monitor ``spec`` names, all of them, or the cursor's."""
@@ -324,8 +328,7 @@ class AutomationCaptures(QObject):
         self,
         pending: _Pending,
         image: QImage,
-        title: str,
-        taken_at: datetime,
+        provenance: CaptureProvenance,
         warning: str = "",
     ) -> None:
         """Save or copy as asked, then open the capture in a tab unless told not to."""
@@ -336,7 +339,7 @@ class AutomationCaptures(QObject):
         delivery = self._delivery()
         try:
             if spec.output is not None:
-                saved = delivery.save(image, spec.output)
+                saved = delivery.save(image, spec.output, provenance)
             if spec.copy:
                 delivery.copy(image)
                 copied = True
@@ -353,9 +356,7 @@ class AutomationCaptures(QObject):
             )
             return
         try:
-            record = self._admit(
-                image, title, saved, taken_at, saved is not None or copied
-            )
+            record = self._admit(image, provenance, saved, saved is not None or copied)
         except (AppError, RuntimeError, ValueError, MemoryError) as err:
             msg = f"The capture could not be opened in the editor: {err}"
             self._finish(pending, error=AutomationError(ErrorCode.FAILED, msg))

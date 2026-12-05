@@ -136,6 +136,11 @@ class TestSettingsStore:
                 filename_pattern="{title} {counter}",
                 image_format=ImageFormat.JPG,
                 jpeg_quality=75,
+                embed_metadata=False,
+                metadata_window_title=True,
+                metadata_computer_name=True,
+                metadata_author="Ada",
+                metadata_copyright="© Ada",
             ),
             editor=EditorSettings(
                 stroke_color=Color(1, 2, 3, 4),
@@ -223,6 +228,18 @@ class TestOutputSettings:
         """JPEG quality outside 1 to 100 is rejected."""
         with pytest.raises(ValueError, match="JPEG quality must be 1-100"):
             OutputSettings(jpeg_quality=quality)
+
+    def test_metadata_defaults_are_the_private_set(self) -> None:
+        """New installs and older settings files embed nothing identifying."""
+        loaded = SettingsCodec.decode({"output": {"jpeg_quality": 80}})
+
+        assert (
+            loaded.output.embed_metadata,
+            loaded.output.metadata_window_title,
+            loaded.output.metadata_computer_name,
+            loaded.output.metadata_author,
+            loaded.output.metadata_copyright,
+        ) == (True, False, False, "", "")
 
 
 class TestLegacyMigration:

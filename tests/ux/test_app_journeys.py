@@ -491,6 +491,77 @@ class TestAfterCapture:
         assert str(saved[0]) in caplog.text
         assert app.controller.editors == ()
 
+    @pytest.mark.parametrize("title", [False, True], ids=["default", "opt-in"])
+    def test_saved_capture_records_metadata_the_settings_allow(
+        self, make_app: AppFactory, tmp_path: Path, *, title: bool
+    ) -> None:
+        """Auto-saved files get the capture time; the title only when opted in."""
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(
+                    settings.output,
+                    directory=tmp_path / "out",
+                    metadata_window_title=title,
+                ),
+            )
+        )
+
+        app.press_hotkey("window")
+
+        data = next((tmp_path / "out").glob("*.png")).read_bytes()
+        assert b"<xmp:CreatorTool>VerdiClip " in data
+        assert b"<exif:DateTimeOriginal>" in data
+        assert (b"<dc:title>" in data) is title
+
+    def test_metadata_opt_out_applies_to_open_tabs(
+        self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
+    ) -> None:
+        """Turning metadata off in Settings covers images already open."""
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                output=replace(
+                    settings.output,
+                    directory=tmp_path / "out",
+                    metadata_window_title=True,
+                ),
+            )
+        )
+        app.press_hotkey("window")
+        qtbot.waitUntil(lambda: len(app.controller.editors) == 1)
+        editor: EditorWindow = app.controller.editors[0]
+
+        current = app.controller.settings
+        app.controller.apply_settings(
+            replace(current, output=replace(current.output, embed_metadata=False))
+        )
+        editor.action("save").trigger()
+
+        data = next((tmp_path / "out").glob("*.png")).read_bytes()
+        assert b"Notepad" not in data
+        assert b"eXIf" not in data
+        assert b"XML:com.adobe.xmp" not in data
+
+    def test_editor_save_keeps_the_capture_time(
+        self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
+    ) -> None:
+        """Saving later from the editor still records when the capture was taken."""
+        app = make_app()
+
+        app.press_hotkey("window")
+        qtbot.waitUntil(lambda: len(app.controller.editors) == 1)
+        editor: EditorWindow = app.controller.editors[0]
+        taken = editor.pages[0].record.created_at
+        editor.action("save").trigger()
+
+        data = next((tmp_path / "out").glob("*.png")).read_bytes()
+        stamp = taken.strftime("%Y-%m-%dT%H:%M:%S").encode()
+        assert b"<exif:DateTimeOriginal>" + stamp in data
+
     @pytest.mark.parametrize("notify", [True, False], ids=["on", "off"])
     def test_save_notification_follows_setting(
         self,
