@@ -14,6 +14,8 @@ from verdiclip.geometry import Point, Rect
 
 _WS_EX_TOOLWINDOW: Final = 0x00000080
 _WS_EX_APPWINDOW: Final = 0x00040000
+# Click-through overlays (screen recorders, game overlays) cover nothing
+_WS_EX_TRANSPARENT: Final = 0x00000020
 _MINIMUM_SIZE: Final = 20
 
 
@@ -197,6 +199,44 @@ class WindowLocator:
             if info is not None:
                 windows.append(info)
         return windows
+
+    def stacked_windows(self) -> list[WindowInfo]:
+        """Return every window that covers the screen, topmost first.
+
+        Unlike ``visible_windows`` this keeps untitled and tool windows, with
+        an empty title, so they hide the windows below them.
+        """
+        windows: list[WindowInfo] = []
+        for handle in self._api.enumerate_handles():
+            info = self._window_info(handle)
+            if info is None:
+                info = self._covering(handle)
+            if info is not None:
+                windows.append(info)
+        return windows
+
+    def _covering(self, handle: int) -> WindowInfo | None:
+        """Return a visible non-target window as an untitled cover, if any.
+
+        Any nonempty window counts, however small: a 100x19 tooltip still
+        covers pixels. Click-through windows are skipped because they are
+        nearly always mostly transparent overlays (dimmers, game and
+        recording HUDs) that would otherwise hide every title on screen.
+        """
+        if (
+            not self._api.is_visible(handle)
+            or self._api.is_iconic(handle)
+            or self._api.is_cloaked(handle)
+            or self._api.ex_style(handle) & _WS_EX_TRANSPARENT
+        ):
+            return None
+        try:
+            bounds = self._api.frame_bounds(handle)
+        except PlatformError:
+            return None
+        if bounds.is_empty:
+            return None
+        return WindowInfo(handle, "", bounds)
 
     def _window_info(self, handle: int) -> WindowInfo | None:
         """Reject hidden, untitled, auxiliary, and tiny windows."""

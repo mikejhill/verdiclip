@@ -6,6 +6,7 @@ import ctypes
 import ctypes.wintypes
 import sys
 from dataclasses import dataclass, field
+from typing import override
 from unittest.mock import Mock
 
 import pytest
@@ -83,6 +84,68 @@ class TestWindowLocator:
         windows = locator.visible_windows()
 
         assert [window.handle for window in windows] == [1, 3]
+
+    @pytest.mark.parametrize(
+        ("api", "expected"),
+        [
+            pytest.param(FakeWindowApi(styles={2: 0x80}), "", id="tool-window"),
+            pytest.param(FakeWindowApi(titles={2: ""}), "", id="untitled"),
+            pytest.param(FakeWindowApi(), "Window 2", id="target"),
+        ],
+    )
+    def test_stacked_keeps_covering_windows_untitled(
+        self, api: FakeWindowApi, expected: str
+    ) -> None:
+        """Untitled and tool windows still cover what lies beneath them."""
+        windows = WindowLocator(api).stacked_windows()
+
+        assert [w.handle for w in windows] == [1, 2, 3]
+        assert windows[1].title == expected
+
+    @pytest.mark.parametrize(
+        "api",
+        [
+            FakeWindowApi(titles={2: ""}, hidden=frozenset({2})),
+            FakeWindowApi(titles={2: ""}, iconic=frozenset({2})),
+            FakeWindowApi(titles={2: ""}, cloaked=frozenset({2})),
+            FakeWindowApi(titles={2: ""}, styles={2: 0x20}),
+            FakeWindowApi(titles={2: ""}, bounds={2: Rect(0, 0, 0, 5)}),
+        ],
+        ids=["hidden", "minimized", "cloaked", "click-through", "empty"],
+    )
+    def test_stacked_skips_windows_that_cover_nothing(self, api: FakeWindowApi) -> None:
+        """Hidden, click-through and empty windows hide nothing."""
+        assert [w.handle for w in WindowLocator(api).stacked_windows()] == [1, 3]
+
+    @pytest.mark.parametrize(
+        "api",
+        [
+            FakeWindowApi(titles={2: ""}, bounds={2: Rect(0, 0, 100, 19)}),
+            FakeWindowApi(bounds={2: Rect(0, 0, 5, 5)}),
+        ],
+        ids=["short-tooltip", "tiny-titled"],
+    )
+    def test_stacked_keeps_small_windows_as_covers(self, api: FakeWindowApi) -> None:
+        """A window too small to capture still hides the pixels under it."""
+        windows = WindowLocator(api).stacked_windows()
+
+        assert [w.handle for w in windows] == [1, 2, 3]
+        assert windows[1].title == ""
+
+    def test_stacked_skips_windows_without_bounds(self) -> None:
+        """A window whose frame can't be read is left out, not fatal."""
+
+        class Unreadable(FakeWindowApi):
+            @override
+            def frame_bounds(self, handle: int) -> Rect:
+                if handle == 2:
+                    msg = "no frame"
+                    raise PlatformError(msg)
+                return super().frame_bounds(handle)
+
+        api = Unreadable(titles={2: ""})
+
+        assert [w.handle for w in WindowLocator(api).stacked_windows()] == [1, 3]
 
     def test_exclusions_and_appwindow(self) -> None:
         """Explicit exclusions win and app-window flags permit tool windows."""

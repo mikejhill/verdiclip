@@ -34,4 +34,5 @@ def test_ordinary_capture_metadata_and_distinct_tab_identity(
         "title",
         "created_at",
         "scale",
+        "window_title",
     }

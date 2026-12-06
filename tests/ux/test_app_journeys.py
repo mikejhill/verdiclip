@@ -516,6 +516,116 @@ class TestAfterCapture:
         assert b"<exif:DateTimeOriginal>" in data
         assert (b"<dc:title>" in data) is title
 
+    @pytest.mark.parametrize(
+        ("area", "expected"),
+        [
+            pytest.param(Rect(20, 20, 50, 40), b"Notepad", id="inside-one-window"),
+            pytest.param(Rect(5, 5, 100, 100), None, id="spans-the-desktop"),
+        ],
+    )
+    def test_area_inside_a_window_records_its_title(
+        self,
+        make_app: AppFactory,
+        tmp_path: Path,
+        qtbot: QtBot,
+        area: Rect,
+        expected: bytes | None,
+    ) -> None:
+        """A dragged area inside one window records that window's title.
+
+        The file name and tab keep "Screenshot".
+        """
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(settings.output, metadata_window_title=True),
+            )
+        )
+
+        app.press_hotkey("region")
+        qtbot.waitUntil(lambda: bool(app.controller.capture.overlays))
+        app.controller.capture.overlays[0].region_chosen.emit(area, ClickOutput.DEFAULT)
+
+        saved = next((tmp_path / "out").glob("*.png"))
+        data = saved.read_bytes()
+        assert saved.stem.endswith("_Screenshot")
+        if expected is None:
+            assert b"<dc:title>" not in data
+        else:
+            assert b"<dc:title>" in data
+            assert expected in data
+
+    @pytest.mark.parametrize(
+        ("area", "titled"),
+        [
+            pytest.param(Rect(20, 20, 30, 30), False, id="under-an-untitled-popup"),
+            pytest.param(Rect(200, 150, 30, 30), True, id="clear-of-the-popup"),
+        ],
+    )
+    def test_untitled_windows_hide_the_window_below(
+        self,
+        make_app: AppFactory,
+        tmp_path: Path,
+        qtbot: QtBot,
+        area: Rect,
+        *,
+        titled: bool,
+    ) -> None:
+        """An area on an untitled popup never names the window it covers."""
+        notepad = FakeWindow("Notepad", Rect(10, 10, 300, 200), 1)
+
+        class Stacked(FakeWindows):
+            def stacked_windows(self) -> list[FakeWindow]:
+                return [FakeWindow("", Rect(15, 15, 100, 100), 2), notepad]
+
+        windows = Stacked([notepad])
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(settings.output, metadata_window_title=True),
+            ),
+            windows=windows,
+        )
+
+        app.press_hotkey("region")
+        qtbot.waitUntil(lambda: bool(app.controller.capture.overlays))
+        app.controller.capture.overlays[0].region_chosen.emit(area, ClickOutput.DEFAULT)
+
+        data = next((tmp_path / "out").glob("*.png")).read_bytes()
+        assert (b"<dc:title>" in data) is titled
+
+    def test_repeated_area_keeps_its_window_title(
+        self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
+    ) -> None:
+        """Repeat finds the window the area lies inside again."""
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(
+                    settings.output,
+                    metadata_window_title=True,
+                    filename_pattern="{counter}",
+                ),
+            )
+        )
+        app.press_hotkey("region")
+        qtbot.waitUntil(lambda: bool(app.controller.capture.overlays))
+        app.controller.capture.overlays[0].region_chosen.emit(
+            Rect(20, 20, 50, 40), ClickOutput.DEFAULT
+        )
+
+        app.press_hotkey("repeat")
+
+        saved = sorted((tmp_path / "out").glob("*.png"))
+        assert [p.name for p in saved] == ["1.png", "2.png"]
+        assert all(b"<dc:title>" in p.read_bytes() for p in saved)
+
     def test_metadata_opt_out_applies_to_open_tabs(
         self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
     ) -> None:
