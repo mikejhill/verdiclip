@@ -557,6 +557,34 @@ class TestAfterCapture:
             assert b"<dc:title>" in data
             assert expected in data
 
+    def test_repeated_area_keeps_its_window_title(
+        self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
+    ) -> None:
+        """Repeat finds the window the area lies inside again."""
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(
+                    settings.output,
+                    metadata_window_title=True,
+                    filename_pattern="{counter}",
+                ),
+            )
+        )
+        app.press_hotkey("region")
+        qtbot.waitUntil(lambda: bool(app.controller.capture.overlays))
+        app.controller.capture.overlays[0].region_chosen.emit(
+            Rect(20, 20, 50, 40), ClickOutput.DEFAULT
+        )
+
+        app.press_hotkey("repeat")
+
+        saved = sorted((tmp_path / "out").glob("*.png"))
+        assert [p.name for p in saved] == ["1.png", "2.png"]
+        assert all(b"<dc:title>" in p.read_bytes() for p in saved)
+
     def test_metadata_opt_out_applies_to_open_tabs(
         self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
     ) -> None:

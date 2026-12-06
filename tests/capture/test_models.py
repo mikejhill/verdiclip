@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 
 from verdiclip.capture import models
 from verdiclip.capture.models import ScreenGeometry, ScreenLayout
+from verdiclip.capture.service import _enclosing_title, _FrozenTarget
 from verdiclip.geometry import Point, Rect
 
 
@@ -111,3 +112,30 @@ class TestScreenLayout:
         assert layout == [
             ScreenGeometry.from_screen(screen) for screen in QGuiApplication.screens()
         ]
+
+
+class TestEnclosingTitle:
+    """Which window an area capture is said to lie inside."""
+
+    LEFT = _FrozenTarget("Left", Rect(0, 0, 100, 100))
+    RIGHT = _FrozenTarget("Right", Rect(100, 0, 100, 100))
+
+    def test_a_window_touching_only_the_edge_does_not_block(self) -> None:
+        """Adjacent windows share an edge; the area belongs to the one it's in."""
+        assert _enclosing_title(Rect(100, 10, 50, 50), (self.LEFT, self.RIGHT)) == (
+            "Right"
+        )
+
+    def test_an_area_across_two_windows_has_no_title(self) -> None:
+        """Spanning the boundary means no single window."""
+        assert _enclosing_title(Rect(90, 10, 20, 20), (self.LEFT, self.RIGHT)) == ""
+
+    def test_the_topmost_overlapping_window_decides(self) -> None:
+        """A window above that covers part of the area blocks the one below."""
+        top = _FrozenTarget("Popup", Rect(30, 30, 10, 10))
+        assert _enclosing_title(Rect(20, 20, 30, 30), (top, self.LEFT)) == ""
+        assert _enclosing_title(Rect(20, 20, 5, 5), (top, self.LEFT)) == "Left"
+
+    def test_the_desktop_has_no_title(self) -> None:
+        """An area outside every window records nothing."""
+        assert _enclosing_title(Rect(500, 500, 5, 5), (self.LEFT,)) == ""

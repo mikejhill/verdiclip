@@ -59,6 +59,27 @@ class _PreparedCapture:
     repeat_area: bool = True
 
 
+def _enclosing_title(area: Rect, windows: tuple[_FrozenTarget, ...]) -> str:
+    """Return the title of the one window that holds all of ``area``.
+
+    The topmost window overlapping the area must contain it whole; an area
+    that spans windows, or the desktop, has no single window title. A window
+    that only touches the area's edge doesn't count.
+    """
+    for window in windows:
+        if window.bounds.intersected(area).is_empty:
+            continue
+        bounds = window.bounds
+        inside = (
+            bounds.left <= area.left
+            and bounds.top <= area.top
+            and area.right <= bounds.right
+            and area.bottom <= bounds.bottom
+        )
+        return window.title if inside else ""
+    return ""
+
+
 class CaptureService(QObject):
     """Produce ``Capture`` objects for every capture mode, including repeat."""
 
@@ -133,10 +154,7 @@ class CaptureService(QObject):
     def _prepare_region(self) -> _PreparedCapture:
         """Snapshot pixels and copy window targets without changing input owners."""
         frozen = self._screens.freeze()
-        windows = tuple(
-            _FrozenTarget(window.title, window.bounds)
-            for window in self._windows.visible_windows(exclude=frozenset())
-        )
+        windows = self._frozen_targets()
         return _PreparedCapture(frozen, CaptureMode.REGION, windows=windows)
 
     def _select_region(self, prepared: _PreparedCapture) -> None:
@@ -215,7 +233,17 @@ class CaptureService(QObject):
             return self._prepare_fullscreen()
         if area is None:
             return self._prepare_active_window()
-        return _PreparedCapture(self._screens.freeze(), mode, area, self._last_title)
+        frozen = self._screens.freeze()
+        # A repeated area finds the window it lies inside on today's desktop
+        windows = self._frozen_targets() if mode is CaptureMode.REGION else ()
+        return _PreparedCapture(frozen, mode, area, self._last_title, windows)
+
+    def _frozen_targets(self) -> tuple[_FrozenTarget, ...]:
+        """Copy the visible windows' titles and bounds, topmost first."""
+        return tuple(
+            _FrozenTarget(window.title, window.bounds)
+            for window in self._windows.visible_windows(exclude=frozenset())
+        )
 
     def _start_prepared(self, prepared: _PreparedCapture | None) -> None:
         """Use only the saved pixels and targets after input ownership settles."""
@@ -226,8 +254,15 @@ class CaptureService(QObject):
             return
         image = prepared.frozen.crop(prepared.area)
         area = prepared.area.rounded().intersected(prepared.frozen.bounds)
+        window_title = (
+            _enclosing_title(area, prepared.windows)
+            if prepared.mode is CaptureMode.REGION
+            else ""
+        )
         if (
-            self._emit(image, prepared.mode, area, prepared.title)
+            self._emit(
+                image, prepared.mode, area, prepared.title, window_title=window_title
+            )
             and not prepared.repeat_area
         ):
             self._last_area = None  # Repeat resolves the current target again
@@ -241,28 +276,10 @@ class CaptureService(QObject):
 
     def _on_region(self, area: Rect, output: ClickOutput) -> None:
         """Capture the chosen region from the frozen screen."""
-        window_title = self._enclosing_title(area)
+        window_title = _enclosing_title(area, self._region_windows)
         self._finish_selection(
             area, CaptureMode.REGION, "Screenshot", output, window_title=window_title
         )
-
-    def _enclosing_title(self, area: Rect) -> str:
-        """Return the title of the one window that holds all of ``area``.
-
-        The topmost window touching the area must contain it whole; an area
-        that spans windows, or the desktop, has no single window title.
-        """
-        for window in self._region_windows:
-            if window.bounds.intersects(area):
-                bounds = window.bounds
-                inside = (
-                    bounds.left <= area.left
-                    and bounds.top <= area.top
-                    and area.right <= bounds.right
-                    and area.bottom <= bounds.bottom
-                )
-                return window.title if inside else ""
-        return ""
 
     def _on_window(self, area: Rect, title: str, output: ClickOutput) -> None:
         """Capture the clicked window from the frozen screen."""
