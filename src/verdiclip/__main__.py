@@ -40,6 +40,7 @@ from verdiclip.platform.windows import WindowLocator
 from verdiclip.settings import SettingsStore
 from verdiclip.shell.controller import AppController, ShellIntegration
 from verdiclip.shell.instance import SingleInstance
+from verdiclip.shell.tooltips import TooltipWrapper
 from verdiclip.startup_lifetime import StartupLifetime
 from verdiclip.update.feed import ReleaseFeed
 from verdiclip.update.install import Installation
@@ -97,6 +98,7 @@ class Application:
         app.setApplicationName(APP_NAME)
         app.setApplicationVersion(VERSION)
         app.setQuitOnLastWindowClosed(False)
+        TooltipWrapper.install(app)
         files = [str(p.resolve()) for p in request.files]
         with StartupLifetime() as lifetime:
             instance = SingleInstance()
