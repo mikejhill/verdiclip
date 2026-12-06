@@ -31,6 +31,8 @@ jobs:
       github.event_name == 'push' &&
       needs.main-verification.outputs.superseded != 'true'
     runs-on: ubuntu-latest
+    # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
+    environment: main
     permissions:
       actions: write
       contents: write
@@ -40,17 +42,28 @@ jobs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
+      # Release identity: the owner's release App, so release PR events start every check.
+      - id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write
       - id: release
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
         with:
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
       # GitHub holds pull_request runs on bot-opened PRs for approval, and the
       # required "CI passed" check only counts runs from the PR itself.
       # Approve those runs; if none appear, dispatch CI on the branch instead.
+      # Fallback while the App is not configured; App-opened PRs run their checks.
       - name: Run CI on the release pull request
-        if: steps.release.outputs.prs_created == 'true'
+        if: steps.release.outputs.prs_created == 'true' && steps.app-token.outputs.token == ''
         env:
           GH_TOKEN: ${{ github.token }}
           PR_JSON: ${{ steps.release.outputs.pr }}
