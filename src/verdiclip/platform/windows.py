@@ -216,7 +216,13 @@ class WindowLocator:
         return windows
 
     def _covering(self, handle: int) -> WindowInfo | None:
-        """Return a visible non-target window as an untitled cover, if any."""
+        """Return a visible non-target window as an untitled cover, if any.
+
+        Any nonempty window counts, however small: a 100x19 tooltip still
+        covers pixels. Click-through windows are skipped because they are
+        nearly always mostly transparent overlays (dimmers, game and
+        recording HUDs) that would otherwise hide every title on screen.
+        """
         if (
             not self._api.is_visible(handle)
             or self._api.is_iconic(handle)
@@ -228,7 +234,7 @@ class WindowLocator:
             bounds = self._api.frame_bounds(handle)
         except PlatformError:
             return None
-        if bounds.width < _MINIMUM_SIZE or bounds.height < _MINIMUM_SIZE:
+        if bounds.is_empty:
             return None
         return WindowInfo(handle, "", bounds)
 
