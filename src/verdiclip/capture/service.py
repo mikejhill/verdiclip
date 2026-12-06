@@ -83,6 +83,8 @@ class CaptureService(QObject):
         self._show_magnifier = show_magnifier
         self._overlays: list[SelectionOverlay] = []
         self._frozen: FrozenScreen | None = None
+        # The windows under a region selection, topmost first
+        self._region_windows: tuple[_FrozenTarget, ...] = ()
         self._last_mode: CaptureMode | None = None
         self._last_area: Rect | None = None
         self._last_title = ""
@@ -140,6 +142,7 @@ class CaptureService(QObject):
     def _select_region(self, prepared: _PreparedCapture) -> None:
         """Show the one frozen frame only after the previous input owner exits."""
         self._frozen = prepared.frozen
+        self._region_windows = prepared.windows
         self._deactivated = False
         app = QApplication.instance()
         if isinstance(app, QApplication):
@@ -238,7 +241,28 @@ class CaptureService(QObject):
 
     def _on_region(self, area: Rect, output: ClickOutput) -> None:
         """Capture the chosen region from the frozen screen."""
-        self._finish_selection(area, CaptureMode.REGION, "Screenshot", output)
+        window_title = self._enclosing_title(area)
+        self._finish_selection(
+            area, CaptureMode.REGION, "Screenshot", output, window_title=window_title
+        )
+
+    def _enclosing_title(self, area: Rect) -> str:
+        """Return the title of the one window that holds all of ``area``.
+
+        The topmost window touching the area must contain it whole; an area
+        that spans windows, or the desktop, has no single window title.
+        """
+        for window in self._region_windows:
+            if window.bounds.intersects(area):
+                bounds = window.bounds
+                inside = (
+                    bounds.left <= area.left
+                    and bounds.top <= area.top
+                    and area.right <= bounds.right
+                    and area.bottom <= bounds.bottom
+                )
+                return window.title if inside else ""
+        return ""
 
     def _on_window(self, area: Rect, title: str, output: ClickOutput) -> None:
         """Capture the clicked window from the frozen screen."""
@@ -266,6 +290,8 @@ class CaptureService(QObject):
         mode: CaptureMode,
         title: str,
         output: ClickOutput = ClickOutput.DEFAULT,
+        *,
+        window_title: str = "",
     ) -> None:
         """Crop the frozen screen and emit the capture."""
         frozen = self._frozen
@@ -277,7 +303,7 @@ class CaptureService(QObject):
         except AppError as err:
             self._fail(err)
             return
-        self._emit(image, mode, area, title, output)
+        self._emit(image, mode, area, title, output, window_title=window_title)
 
     # Internals
 
@@ -408,13 +434,15 @@ class CaptureService(QObject):
         if lost_focus or not owns_grabs or QApplication.activePopupWidget() is not None:
             self._on_cancel()
 
-    def _emit(
+    def _emit(  # noqa: PLR0913 - one capture result, keyword-only extras
         self,
         image: QImage,
         mode: CaptureMode,
         area: Rect,
         title: str,
         output: ClickOutput = ClickOutput.DEFAULT,
+        *,
+        window_title: str = "",
     ) -> bool:
         """Commit repeat history and emit only a still-valid capture result."""
         if self._cancelled_start:
@@ -431,6 +459,7 @@ class CaptureService(QObject):
                 title=title,
                 taken_at=datetime.now().astimezone(),
                 output=output,
+                window_title=window_title,
             )
         )
         return True
@@ -456,6 +485,7 @@ class CaptureService(QObject):
         for overlay in overlays:
             overlay.dismiss()
         self._frozen = None
+        self._region_windows = ()
 
     def _activate_under_cursor(self) -> None:
         """Give keyboard focus to the overlay under the mouse."""

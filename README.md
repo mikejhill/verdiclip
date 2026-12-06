@@ -172,8 +172,8 @@ Saved PNG and JPEG files record a few facts about the screenshot, so photo apps 
 |---|---|---|---|
 | Capture date and time, with your UTC offset | On by default | `2026-12-05 14:03:09 -08:00` | Date taken |
 | VerdiClip version | On by default | `VerdiClip 1.5.0` | Program name |
-| Display scaling, as the image resolution | On by default | 168 DPI at 175% scaling (96 DPI at 100%) | Horizontal / Vertical resolution |
-| Window title | Only if you turn it on | `Q3 plan.docx - Word` | Title |
+| Display scaling, as the image resolution (96 × the scaling: 96 DPI at 100%, 120 at 125%, 144 at 150%, 168 at 175%, 192 at 200%) | On by default | 168 DPI at 175% scaling | Horizontal / Vertical resolution |
+| Window title (window captures, and areas drawn inside one window) | Only if you turn it on | `Q3 plan.docx - Word` | Title |
 | Computer name | Only if you turn it on | `DESKTOP-1A2B3C` | Not shown, though exiftool and similar tools show it (Host Computer) |
 | Author | Only if you type one | Whatever you type | Authors |
 | Copyright | Only if you type one | Whatever you type | Copyright |

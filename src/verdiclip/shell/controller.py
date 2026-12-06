@@ -549,7 +549,10 @@ class AppController(QObject):
             if isinstance(capture, ScrollingCapture)
             else ScreenLayout.scale_at(capture.area.center)
         )
-        return CaptureProvenance.create(capture.title, capture.taken_at, scale)
+        window_title = capture.window_title if isinstance(capture, Capture) else ""
+        return CaptureProvenance.create(
+            capture.title, capture.taken_at, scale, window_title
+        )
 
     def _document_ids(self) -> set[str]:
         return {record.identifier for record in self._workspace.documents}

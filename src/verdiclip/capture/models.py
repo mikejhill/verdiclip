@@ -35,6 +35,9 @@ class Capture:
     title: str
     taken_at: datetime
     output: ClickOutput = ClickOutput.DEFAULT
+    # For an area drawn inside one window, that window's title; ``title``
+    # stays "Screenshot" so file names and tabs don't change
+    window_title: str = ""
 
 
 def _monitor_bounds(x: int, y: int) -> Rect | None:

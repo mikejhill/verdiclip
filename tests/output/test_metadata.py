@@ -209,6 +209,15 @@ class TestWhatIsRecorded:
 
         assert meta.title == ""
 
+    def test_an_area_inside_a_window_records_that_window(self) -> None:
+        """A generic area name gives way to the window the area lay inside."""
+        inside = CaptureProvenance.create("Screenshot", TAKEN, 1.0, "Notepad")
+
+        on = ImageMetadata.build(EVERYTHING, software="V", capture=inside)
+        off = ImageMetadata.build(OutputSettings(), software="V", capture=inside)
+
+        assert (on.title, off.title) == ("Notepad", "")
+
     def test_an_opened_file_gets_no_capture_facts(self) -> None:
         """VerdiClip doesn't know when or where an opened file's pixels came from."""
         meta = ImageMetadata.build(

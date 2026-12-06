@@ -81,6 +81,10 @@ class CaptureFacts(Protocol):
     def scale(self) -> float | None:
         """The display scaling of the captured monitor, 1.0 at 100%."""
 
+    @property
+    def window_title(self) -> str:
+        """For an area inside one window, that window's title; else empty."""
+
 
 @dataclass(frozen=True, slots=True)
 class ImageMetadata:
@@ -112,13 +116,10 @@ class ImageMetadata:
         if not settings.embed_metadata:
             return cls()
         scale = capture.scale if capture is not None else None
-        title = (
-            capture.title
-            if capture is not None
-            and capture.title.strip() not in GENERIC_TITLES
-            and settings.metadata_window_title
-            else ""
-        )
+        title = ""
+        if capture is not None and settings.metadata_window_title:
+            named = capture.window_title.strip() or capture.title.strip()
+            title = "" if named in GENERIC_TITLES else named
         return cls(
             software=software,
             taken_at=capture.created_at if capture is not None else None,

@@ -516,6 +516,47 @@ class TestAfterCapture:
         assert b"<exif:DateTimeOriginal>" in data
         assert (b"<dc:title>" in data) is title
 
+    @pytest.mark.parametrize(
+        ("area", "expected"),
+        [
+            pytest.param(Rect(20, 20, 50, 40), b"Notepad", id="inside-one-window"),
+            pytest.param(Rect(5, 5, 100, 100), None, id="spans-the-desktop"),
+        ],
+    )
+    def test_area_inside_a_window_records_its_title(
+        self,
+        make_app: AppFactory,
+        tmp_path: Path,
+        qtbot: QtBot,
+        area: Rect,
+        expected: bytes | None,
+    ) -> None:
+        """A dragged area inside one window records that window's title.
+
+        The file name and tab keep "Screenshot".
+        """
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(settings.output, metadata_window_title=True),
+            )
+        )
+
+        app.press_hotkey("region")
+        qtbot.waitUntil(lambda: bool(app.controller.capture.overlays))
+        app.controller.capture.overlays[0].region_chosen.emit(area, ClickOutput.DEFAULT)
+
+        saved = next((tmp_path / "out").glob("*.png"))
+        data = saved.read_bytes()
+        assert saved.stem.endswith("_Screenshot")
+        if expected is None:
+            assert b"<dc:title>" not in data
+        else:
+            assert b"<dc:title>" in data
+            assert expected in data
+
     def test_metadata_opt_out_applies_to_open_tabs(
         self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
     ) -> None:
