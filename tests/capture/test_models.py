@@ -136,6 +136,11 @@ class TestEnclosingTitle:
         assert _enclosing_title(Rect(20, 20, 30, 30), (top, self.LEFT)) == ""
         assert _enclosing_title(Rect(20, 20, 5, 5), (top, self.LEFT)) == "Left"
 
+    def test_an_untitled_cover_hides_the_window_below(self) -> None:
+        """A popup or tool window names nothing and blocks the window beneath."""
+        cover = _FrozenTarget("", Rect(10, 10, 50, 50))
+        assert _enclosing_title(Rect(20, 20, 5, 5), (cover, self.LEFT)) == ""
+
     def test_the_desktop_has_no_title(self) -> None:
         """An area outside every window records nothing."""
         assert _enclosing_title(Rect(500, 500, 5, 5), (self.LEFT,)) == ""

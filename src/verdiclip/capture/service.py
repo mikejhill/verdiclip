@@ -6,7 +6,7 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, override
+from typing import Protocol, override, runtime_checkable
 
 from PySide6.QtCore import QEvent, QObject, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
@@ -39,6 +39,14 @@ class WindowSource(Protocol):
         """Return the active window, if any."""
 
 
+@runtime_checkable
+class StackedWindowSource(Protocol):
+    """Also lists the untitled and tool windows that cover others."""
+
+    def stacked_windows(self) -> Sequence[WindowTarget]:
+        """Return every covering window, topmost first; non-targets untitled."""
+
+
 @dataclass(frozen=True, slots=True)
 class _FrozenTarget:
     """Copy discovery values so dismissal cannot change a selection target."""
@@ -57,6 +65,8 @@ class _PreparedCapture:
     title: str = ""
     windows: tuple[_FrozenTarget, ...] = ()
     repeat_area: bool = True
+    # Every window covering the screen, for naming the one an area lies in
+    stacked: tuple[_FrozenTarget, ...] = ()
 
 
 def _enclosing_title(area: Rect, windows: tuple[_FrozenTarget, ...]) -> str:
@@ -64,7 +74,8 @@ def _enclosing_title(area: Rect, windows: tuple[_FrozenTarget, ...]) -> str:
 
     The topmost window overlapping the area must contain it whole; an area
     that spans windows, or the desktop, has no single window title. A window
-    that only touches the area's edge doesn't count.
+    that only touches the area's edge doesn't count. Untitled covers (tool
+    windows, popups) name nothing and hide what lies beneath them.
     """
     for window in windows:
         if window.bounds.intersected(area).is_empty:
@@ -155,12 +166,14 @@ class CaptureService(QObject):
         """Snapshot pixels and copy window targets without changing input owners."""
         frozen = self._screens.freeze()
         windows = self._frozen_targets()
-        return _PreparedCapture(frozen, CaptureMode.REGION, windows=windows)
+        return _PreparedCapture(
+            frozen, CaptureMode.REGION, windows=windows, stacked=self._stacked(windows)
+        )
 
     def _select_region(self, prepared: _PreparedCapture) -> None:
         """Show the one frozen frame only after the previous input owner exits."""
         self._frozen = prepared.frozen
-        self._region_windows = prepared.windows
+        self._region_windows = prepared.stacked
         self._deactivated = False
         app = QApplication.instance()
         if isinstance(app, QApplication):
@@ -235,14 +248,25 @@ class CaptureService(QObject):
             return self._prepare_active_window()
         frozen = self._screens.freeze()
         # A repeated area finds the window it lies inside on today's desktop
-        windows = self._frozen_targets() if mode is CaptureMode.REGION else ()
-        return _PreparedCapture(frozen, mode, area, self._last_title, windows)
+        stacked = (
+            self._stacked(self._frozen_targets()) if mode is CaptureMode.REGION else ()
+        )
+        return _PreparedCapture(frozen, mode, area, self._last_title, stacked=stacked)
 
     def _frozen_targets(self) -> tuple[_FrozenTarget, ...]:
         """Copy the visible windows' titles and bounds, topmost first."""
         return tuple(
             _FrozenTarget(window.title, window.bounds)
             for window in self._windows.visible_windows(exclude=frozenset())
+        )
+
+    def _stacked(self, targets: tuple[_FrozenTarget, ...]) -> tuple[_FrozenTarget, ...]:
+        """Return all covering windows, or just ``targets`` if unknown."""
+        if not isinstance(self._windows, StackedWindowSource):
+            return targets
+        return tuple(
+            _FrozenTarget(window.title, window.bounds)
+            for window in self._windows.stacked_windows()
         )
 
     def _start_prepared(self, prepared: _PreparedCapture | None) -> None:
@@ -255,7 +279,7 @@ class CaptureService(QObject):
         image = prepared.frozen.crop(prepared.area)
         area = prepared.area.rounded().intersected(prepared.frozen.bounds)
         window_title = (
-            _enclosing_title(area, prepared.windows)
+            _enclosing_title(area, prepared.stacked)
             if prepared.mode is CaptureMode.REGION
             else ""
         )

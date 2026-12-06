@@ -557,6 +557,47 @@ class TestAfterCapture:
             assert b"<dc:title>" in data
             assert expected in data
 
+    @pytest.mark.parametrize(
+        ("area", "titled"),
+        [
+            pytest.param(Rect(20, 20, 30, 30), False, id="under-an-untitled-popup"),
+            pytest.param(Rect(200, 150, 30, 30), True, id="clear-of-the-popup"),
+        ],
+    )
+    def test_untitled_windows_hide_the_window_below(
+        self,
+        make_app: AppFactory,
+        tmp_path: Path,
+        qtbot: QtBot,
+        area: Rect,
+        *,
+        titled: bool,
+    ) -> None:
+        """An area on an untitled popup never names the window it covers."""
+        notepad = FakeWindow("Notepad", Rect(10, 10, 300, 200), 1)
+
+        class Stacked(FakeWindows):
+            def stacked_windows(self) -> list[FakeWindow]:
+                return [FakeWindow("", Rect(15, 15, 100, 100), 2), notepad]
+
+        windows = Stacked([notepad])
+        settings = Settings()
+        app = make_app(
+            replace(
+                settings,
+                capture=replace(settings.capture, open_editor=False, save_to_file=True),
+                output=replace(settings.output, metadata_window_title=True),
+            ),
+            windows=windows,
+        )
+
+        app.press_hotkey("region")
+        qtbot.waitUntil(lambda: bool(app.controller.capture.overlays))
+        app.controller.capture.overlays[0].region_chosen.emit(area, ClickOutput.DEFAULT)
+
+        data = next((tmp_path / "out").glob("*.png")).read_bytes()
+        assert (b"<dc:title>" in data) is titled
+
     def test_repeated_area_keeps_its_window_title(
         self, make_app: AppFactory, tmp_path: Path, qtbot: QtBot
     ) -> None:
