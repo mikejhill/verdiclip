@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.0](https://github.com/mikejhill/verdiclip/compare/v1.5.0...v1.6.0) (2026-12-06)
+
+
+### Features
+
+* **output:** record the window title for an area drawn inside one window ([#238](https://github.com/mikejhill/verdiclip/issues/238)) ([9ed3d3e](https://github.com/mikejhill/verdiclip/commit/9ed3d3eb44a11b446ae29a997b45c37ea3d9e24a))
+
 ## [1.5.0](https://github.com/mikejhill/verdiclip/compare/v1.4.3...v1.5.0) (2026-12-05)
 
 
