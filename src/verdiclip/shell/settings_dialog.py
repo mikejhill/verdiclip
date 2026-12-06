@@ -121,7 +121,8 @@ METADATA_TITLE_TIP: Final = (
     "The title of the captured window, such as an email subject, document "
     "name or web page title. Recorded for window captures and for areas "
     "inside a single window; not for full-screen captures or areas that "
-    "span windows. Shows as Title in File Explorer."
+    "span windows. Shows as Title in File Explorer, and is also kept in "
+    "VerdiClip's own WindowTitle field so it survives renaming the Title."
 )
 METADATA_COMPUTER_TIP: Final = (
     "This PC's name as Windows shows it in Settings > System > About. "
