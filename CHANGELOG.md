@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.1](https://github.com/mikejhill/verdiclip/compare/v1.7.0...v1.7.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ui:** wrap long tooltips instead of spanning the screen ([#242](https://github.com/mikejhill/verdiclip/issues/242)) ([30127cc](https://github.com/mikejhill/verdiclip/commit/30127ccad4acd690fbdb3472021564000e94b31a))
+
 ## [1.7.0](https://github.com/mikejhill/verdiclip/compare/v1.6.0...v1.7.0) (2026-12-06)
 
 
