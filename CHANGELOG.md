@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.0](https://github.com/mikejhill/verdiclip/compare/v1.6.0...v1.7.0) (2026-12-06)
+
+
+### Features
+
+* **output:** keep the window title in VerdiClip's own XMP field ([#240](https://github.com/mikejhill/verdiclip/issues/240)) ([de80120](https://github.com/mikejhill/verdiclip/commit/de801204742ff5a712f0b28cae87be52e709b268))
+
 ## [1.6.0](https://github.com/mikejhill/verdiclip/compare/v1.5.0...v1.6.0) (2026-12-06)
 
 
