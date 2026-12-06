@@ -295,6 +295,10 @@ def _iso(moment: datetime) -> str:
     return moment.strftime("%Y-%m-%dT%H:%M:%S") + _utc_offset(moment)
 
 
+XMP_NAMESPACE: Final = "https://github.com/mikejhill/verdiclip/xmp/1.0/"
+"""VerdiClip's own XMP schema; ``verdiclip:WindowTitle`` holds the window title."""
+
+
 class XmpEncoder:
     """Build an XMP packet holding the same facts as the EXIF block."""
 
@@ -314,6 +318,10 @@ class XmpEncoder:
             props.append(
                 "<dc:title><rdf:Alt><rdf:li xml:lang='x-default'>"
                 f"{_xml(meta.title)}</rdf:li></rdf:Alt></dc:title>"
+            )
+            # Our own copy survives the user retitling the file in Explorer
+            props.append(
+                f"<verdiclip:WindowTitle>{_xml(meta.title)}</verdiclip:WindowTitle>"
             )
         if meta.author:
             props.append(
@@ -336,7 +344,8 @@ class XmpEncoder:
             " xmlns:dc='http://purl.org/dc/elements/1.1/'"
             " xmlns:xmp='http://ns.adobe.com/xap/1.0/'"
             " xmlns:photoshop='http://ns.adobe.com/photoshop/1.0/'"
-            " xmlns:exif='http://ns.adobe.com/exif/1.0/'>"
+            " xmlns:exif='http://ns.adobe.com/exif/1.0/'"
+            f" xmlns:verdiclip='{XMP_NAMESPACE}'>"
             f"{body}</rdf:Description></rdf:RDF></x:xmpmeta>"
             "<?xpacket end='w'?>"
         )

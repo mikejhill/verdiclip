@@ -36,6 +36,7 @@ XMP_NS = {
     "xmp": "http://ns.adobe.com/xap/1.0/",
     "photoshop": "http://ns.adobe.com/photoshop/1.0/",
     "exif": "http://ns.adobe.com/exif/1.0/",
+    "verdiclip": "https://github.com/mikejhill/verdiclip/xmp/1.0/",
     "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#",
 }
 EVERYTHING = OutputSettings(
@@ -281,6 +282,7 @@ class TestSavedPng:
         }
         assert xmp == {
             "dc:title": WINDOW,
+            "verdiclip:WindowTitle": WINDOW,
             "dc:creator": "Ada Lovelace",
             "dc:rights": "© 2026 Ada",
             "xmp:CreatorTool": f"VerdiClip {VERSION}",
@@ -339,11 +341,20 @@ class TestSavedPng:
         xmp = xmp_values(XmpEncoder.encode(meta))
 
         assert exif == {0x9C9B: "日本語 <&> “q”", 0x9C9D: "Zoë"}
+        assert xmp["verdiclip:WindowTitle"] == "日本語 <&> “q”"
         assert (xmp["dc:title"], xmp["dc:creator"], xmp["dc:rights"]) == (
             "日本語 <&> “q”",
             "Zoë",
             "©",
         )
+
+    def test_window_title_has_its_own_field(self) -> None:
+        """Only a title gets VerdiClip's own field, under its own namespace."""
+        titled = XmpEncoder.encode(ImageMetadata(title="Q3 plan.docx - Word"))
+        untitled = XmpEncoder.encode(ImageMetadata(author="Ada"))
+
+        assert xmp_values(titled)["verdiclip:WindowTitle"] == "Q3 plan.docx - Word"
+        assert "verdiclip:WindowTitle" not in xmp_values(untitled)
 
     def test_xml_forbidden_characters_are_dropped(self) -> None:
         """Control characters can't make the XMP packet unreadable."""
