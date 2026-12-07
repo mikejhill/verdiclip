@@ -240,8 +240,11 @@ async function publish({github, context, core, report: supplied}) {
     state.watermark = {run_id: run.id, attempt: run.run_attempt, run_number: run.run_number, created_at: run.created_at};
     const body = render(kind, state, outcome, run, active);
     if (issue) {
+      // Earlier versions assigned the owner; drop that legacy assignment, keep any others.
+      const legacy = (issue.assignees || []).map(user => user.login);
       await github.rest.issues.update({...repo, issue_number: issue.number, body, state: active ? 'open' : 'closed',
-        state_reason: active ? 'reopened' : 'completed', labels: labels(issue)});
+        state_reason: active ? 'reopened' : 'completed', labels: labels(issue),
+        ...(legacy.length ? {assignees: legacy.filter(login => login !== OWNER)} : {})});
     } else await github.rest.issues.create({...repo, title: `Mutation testing: ${kind === 'findings' ? 'findings require triage' : 'execution incomplete or failed'}`, body, labels: labels(null)});
     core.info(`${active ? 'Updated/opened' : 'Recovered'} ${kind} tracker`);
   }

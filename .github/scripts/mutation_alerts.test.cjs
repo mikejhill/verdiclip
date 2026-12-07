@@ -117,3 +117,10 @@ test('legacy cached pass creates execution alert rather than a current score fin
  await h.send(r,e);assert.equal(h.issues.length,1);assert.ok(h.issues[0].body.includes(marker('execution')));
  assert.ok(h.issues[0].body.includes('Score/completion not established'));
 });
+test('updating a tracker drops the legacy owner assignment and keeps other assignees',async()=>{
+ const h=harness();await h.send(run(),evidence(run(),60));
+ h.issues[0].assignees=[{login:'mikejhill'},{login:'helper'}];
+ await h.send(run(11),evidence(run(11),65));
+ const update=h.writes.find(w=>w.operation==='update');
+ assert.deepEqual(update.assignees,['helper']);assert.deepEqual(update.labels,['mutation-alert']);
+});
