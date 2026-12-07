@@ -15,8 +15,8 @@ does not establish that every such mutant represents correct behavior.
 ## Durable alerts and triage
 
 The separate [alert publisher](https://github.com/mikejhill/verdiclip/actions/workflows/mutation-alerts.yml)
-maintains at most one findings issue and one execution issue, assigned to
-`mikejhill`. It reopens existing trackers instead of creating duplicates.
+maintains at most one findings issue and one execution issue, labeled
+`mutation-alert` with no assignee or mention. It reopens existing trackers instead of creating duplicates.
 
 - **Findings:** a complete comparable score below the configured floor. Review
   survivor diffs, add assertions for meaningful behavior and document equivalent

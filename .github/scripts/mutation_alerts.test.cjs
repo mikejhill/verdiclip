@@ -20,7 +20,7 @@ function harness(seed=[]) {
 for (const [score,status] of [[71,'findings'],[72,'healthy'],[73,'healthy']]) test(`threshold ${score}`,()=>assert.equal(classify(evidence(run(),score),run()).status,status));
 test('above/equal survivors never create issues',async()=>{const h=harness();await h.send(run(),evidence(run()));await h.send(run(11),evidence(run(11),90));assert.equal(h.writes.length,0);});
 test('findings create/update/recover/reopen without duplicates',async()=>{
- const h=harness();await h.send(run(),evidence(run(),60));assert.equal(h.issues.length,1);assert.deepEqual(h.writes[0].assignees,['mikejhill']);
+ const h=harness();await h.send(run(),evidence(run(),60));assert.equal(h.issues.length,1);assert.deepEqual(h.writes[0].labels,['mutation-alert']);assert.equal(h.writes[0].assignees,undefined);assert.ok(!h.writes[0].body.includes('@'));
  await h.send(run(11),evidence(run(11),65));assert.equal(h.issues.length,1);
  await h.send(run(12),evidence(run(12),72));assert.equal(h.issues[0].state,'closed');
  await h.send(run(13),evidence(run(13),60));assert.equal(h.issues[0].state,'open');assert.equal(h.issues.length,1);
@@ -116,4 +116,11 @@ test('legacy cached pass creates execution alert rather than a current score fin
  const h=harness(),r=run(),e=evidence(r,90,false);e.schema=1;e.policy='verdiclip-mutmut-3.8-full-v1';delete e.verdict_context;
  await h.send(r,e);assert.equal(h.issues.length,1);assert.ok(h.issues[0].body.includes(marker('execution')));
  assert.ok(h.issues[0].body.includes('Score/completion not established'));
+});
+test('updating a tracker drops the legacy owner assignment and keeps other assignees',async()=>{
+ const h=harness();await h.send(run(),evidence(run(),60));
+ h.issues[0].assignees=[{login:'mikejhill'},{login:'helper'}];
+ await h.send(run(11),evidence(run(11),65));
+ const update=h.writes.find(w=>w.operation==='update');
+ assert.deepEqual(update.assignees,['helper']);assert.deepEqual(update.labels,['mutation-alert']);
 });
