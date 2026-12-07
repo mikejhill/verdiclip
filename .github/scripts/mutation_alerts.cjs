@@ -7,7 +7,10 @@ const crypto = require('node:crypto');
 const REPOSITORY = 'mikejhill/verdiclip';
 const POLICY = 'verdiclip-mutmut-3.8-full-v2';
 const LEGACY_POLICY = 'verdiclip-mutmut-3.8-full-v1';
-const ASSIGNEE = 'mikejhill';
+const OWNER = 'mikejhill';
+// A label, not an assignee or mention, so alerts send no email. GitHub creates it on first use.
+const LABEL = 'mutation-alert';
+const labels = issue => [...new Set([...(issue?.labels || []).map(l => typeof l === 'string' ? l : l.name), LABEL])];
 const DETECTED = ['killed', 'timeout', 'caught by type check', 'segfault'];
 const UNDETECTED = ['survived', 'no tests', 'suspicious'];
 const integer = value => Number.isSafeInteger(value) && value >= 0;
@@ -132,7 +135,7 @@ function render(kind, state, outcome, run, active) {
     `Score: ${report.score.toFixed(2)}%; floor: ${report.threshold}%. Fresh: ${report.fresh}; historical verdicts: ${report.historical_verdicts}.\n` :
     'Score/completion not established; partial output is not a passing result.\n';
   return `${marker(kind)}\n<!-- verdiclip-mutation-state:${JSON.stringify(state)} -->\n\n` +
-    `## Mutation ${kind}: ${active ? 'ACTION REQUIRED' : 'RECOVERED'}\n\nOwner: @${ASSIGNEE}\n` +
+    `## Mutation ${kind}: ${active ? 'ACTION REQUIRED' : 'RECOVERED'}\n\n` +
     `Evidence: [run ${run.run_number}, attempt ${run.run_attempt}](${run.html_url})\nCommit: \`${run.head_sha}\`\n` +
     `Outcome: **${outcome.status}**; workflow conclusion: **${run.conclusion}**. ${outcome.reason}.\n\n${evidence}\n` +
     `Download \`mutation-results-${run.run_attempt}\` for logs, survivors and identity receipts.\n\n` +
@@ -165,7 +168,7 @@ async function publish({github, context, core, report: supplied}) {
   if (!integer(run.id) || !run.id || !integer(run.workflow_id) || !run.workflow_id || !integer(run.run_attempt) || !run.run_attempt || !integer(run.run_number) || !run.run_number ||
       !/^[a-f0-9]{40}$/u.test(run.head_sha) || !Number.isFinite(Date.parse(run.created_at)) ||
       run.html_url !== `https://github.com/${REPOSITORY}/actions/runs/${run.id}`) throw new Error('Invalid trusted run identity');
-  const repo = {owner: ASSIGNEE, repo: 'verdiclip'};
+  const repo = {owner: OWNER, repo: 'verdiclip'};
   // A delayed completion event must not publish an obsolete rerun attempt.
   const live = (await github.rest.actions.getWorkflowRun({...repo, run_id: run.id})).data;
   if (live.run_attempt !== run.run_attempt || live.status !== 'completed' || live.head_sha !== run.head_sha || live.conclusion !== run.conclusion) return;
@@ -212,7 +215,7 @@ async function publish({github, context, core, report: supplied}) {
   const outcome = classify(report, run, expectedScoreFailure);
   const issues = await listIssues(github, repo);
   const managed = ['findings', 'execution'].map(kind => {
-    const candidates = issues.filter(issue => ['github-actions[bot]', ASSIGNEE].includes(issue.user?.login) && (issue.body || '').includes(marker(kind)));
+    const candidates = issues.filter(issue => ['github-actions[bot]', OWNER].includes(issue.user?.login) && (issue.body || '').includes(marker(kind)));
     if (candidates.length > 1) throw new Error('Duplicate managed trackers require manual reconciliation');
     const issue = candidates[0];
     const state = parseState(issue, kind);
@@ -238,8 +241,8 @@ async function publish({github, context, core, report: supplied}) {
     const body = render(kind, state, outcome, run, active);
     if (issue) {
       await github.rest.issues.update({...repo, issue_number: issue.number, body, state: active ? 'open' : 'closed',
-        state_reason: active ? 'reopened' : 'completed', assignees: [ASSIGNEE]});
-    } else await github.rest.issues.create({...repo, title: `Mutation testing: ${kind === 'findings' ? 'findings require triage' : 'execution incomplete or failed'}`, body, assignees: [ASSIGNEE]});
+        state_reason: active ? 'reopened' : 'completed', labels: labels(issue)});
+    } else await github.rest.issues.create({...repo, title: `Mutation testing: ${kind === 'findings' ? 'findings require triage' : 'execution incomplete or failed'}`, body, labels: labels(null)});
     core.info(`${active ? 'Updated/opened' : 'Recovered'} ${kind} tracker`);
   }
   await core.summary.addHeading('Asynchronous mutation alerts').addRaw(`Run ${run.id}: ${outcome.status}. ${outcome.reason}.`).write();
