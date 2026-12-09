@@ -164,7 +164,10 @@ jobs:
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
+          TESTPYPI: ${{ inputs.testpypi }}
         run: |
+          # The dry run is TestPyPI only; a tag run publishes to PyPI.
+          [ "$TESTPYPI" != true ] || { echo "::error::run the TestPyPI dry run from main, not a tag"; exit 1; }
           tag=$GITHUB_REF_NAME
           [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::not a release tag: $tag"; exit 1; }
           # Catches mistakes; the tag rulesets are what keep tags to the App's.
