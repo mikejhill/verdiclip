@@ -115,14 +115,16 @@ def test_both_publish_targets_depend_on_gated_build() -> None:
         Path(__file__).resolve().parents[2] / ".github/workflows/release.yml"
     ).read_text()
     release = workflow.split("  release-please:\n", 1)[1].split(
-        "  main-verification:\n", 1
+        "  # The release commit's own", 1
     )[0]
     assert "needs: main-verification" in release
-    gate_job = workflow.split("  main-verification:\n", 1)[1].split("  build:\n", 1)[0]
+    gate_job = workflow.split("  main-verification:\n", 1)[1].split("  target:\n", 1)[0]
     assert "needs: release-please" not in gate_job
+    assert "github.ref_type == 'tag'" in gate_job
     assert "github.event_name == 'push' || inputs.testpypi" in gate_job
     build = workflow.split("  build:\n", 1)[1].split("  publish-pypi:", 1)[0]
-    assert "needs: [release-please, main-verification]" in build
+    assert "needs: [target, main-verification]" in build
+    assert "ref: ${{ github.sha }}" in build
     assert "  ci:\n" not in workflow, (
         "main-verification already proves CI on this commit"
     )
@@ -131,7 +133,9 @@ def test_both_publish_targets_depend_on_gated_build() -> None:
     assert superseded in release
     assert superseded in build
     assert "superseded: ${{ steps.gate.outputs.superseded }}" in gate_job
-    assert "needs: [release-please, build]" in workflow.split("  publish-pypi:", 1)[1]
+    publish = workflow.split("  publish-pypi:", 1)[1].split("  publish-testpypi:", 1)[0]
+    assert "needs: [target, build]" in publish
+    assert "if: github.ref_type == 'tag'" in publish
     assert "needs: build" in workflow.split("  publish-testpypi:", 1)[1]
 
 
@@ -152,37 +156,35 @@ def reply(url: str, rows: list[dict[str, object]], fault: str | None) -> object:
     if "git/ref/heads/main" in url:
         if fault == "malformed":
             return {"object": None}
-        moved = fault in {"moved", "moved-quietly"}
+        moved = fault in {"moved", "moved-dirty"}
         return {"object": {"sha": "b" * 40 if moved else SHA}}
-    if "compare/" in url:
-        assert url.endswith(f"compare/{SHA}...{'b' * 40}")
-        title = "chore: release 9.9.9" if fault == "moved" else "fix: other"
-        return {
-            "status": "ahead",
-            "total_commits": 1,
-            "commits": [{"commit": {"message": f"{title} (#1)\n\nbody"}}],
-        }
     if "code-scanning/analyses?" in url:
-        return [scan("b" * 40, "zizmor"), *clean_scan(SHA), scan("c" * 40, "zizmor")]
+        mine = [scan(SHA, "zizmor", 2)] if fault == "moved-dirty" else []
+        return [scan("b" * 40, "zizmor"), *mine, *clean_scan(SHA)]
     assert "code-scanning/alerts?" in url
     return [{}] if fault == "alerts" else []
 
 
 @pytest.mark.parametrize(
+    "ref", ["refs/heads/main", "refs/tags/v1.2.3"], ids=["main", "tag"]
+)
+@pytest.mark.parametrize(
     "fault",
-    [None, "moved", "moved-quietly", "malformed", "alerts", "pending", "failed"],
+    [None, "moved", "moved-dirty", "malformed", "alerts", "pending", "failed"],
 )
 def test_complete_gate_path(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     tmp_path: Path,
     fault: str | None,
+    ref: str,
 ) -> None:
     """Complete gate path."""
     output = tmp_path / "github_output"
+    tagged = ref.startswith("refs/tags/")
     for key, value in {
         "GITHUB_SHA": SHA,
-        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REF": ref,
         "GITHUB_REPOSITORY": gate.REPOSITORY,
         "GH_TOKEN": "test-token",
         "GITHUB_OUTPUT": str(output),
@@ -206,27 +208,46 @@ def test_complete_gate_path(
     clock = iter([0, 0, 1801])
     monkeypatch.setattr(gate.time, "monotonic", lambda: next(clock))
     monkeypatch.setattr(gate.time, "sleep", lambda _: None)
-    if fault == "moved":
-        # Stands down for the newer push's run: no scan check, no publish
+    moved = fault in {"moved", "moved-dirty"}
+    if moved and not tagged:
+        # Main moved: the newer push's run runs Release Please; no scan check
         gate.main()
         receipt = json.loads(capsys.readouterr().out)
         assert receipt == {"main_sha": SHA, "superseded_by": "b" * 40}
         assert output.read_text(encoding="utf-8") == "superseded=true\n"
         assert not any("code-scanning" in url for url in endpoints)
-    elif fault not in {None, "moved-quietly"}:
+    elif fault not in {None, "moved"}:
         with pytest.raises((ValueError, TimeoutError)):
             gate.main()
         assert not capsys.readouterr().out
         assert not output.exists()
     else:
-        # Commits other than a release merge landing meanwhile don't stop it
         gate.main()
         receipt = json.loads(capsys.readouterr().out)
         assert receipt == {"main_sha": SHA, "verified_runs": [1, 2]}
-        assert len(endpoints) == (4 if fault else 3)
-        # A moved release is judged by its own commit's scan, not main's alerts
+        assert len(endpoints) == 3
+        # A tag main has moved past is judged by its own commit's scan, not
+        # main's alerts
         assert any("code-scanning/analyses" in u for u in endpoints) == bool(fault)
         assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "refs/heads/other",
+        "refs/tags/v1.2",
+        "refs/tags/v01.2.3",
+        "refs/tags/v1.2.3-rc.1",
+    ],
+)
+def test_gate_refuses_other_refs(monkeypatch: pytest.MonkeyPatch, ref: str) -> None:
+    """Only main and strict SemVer release tags are release sources."""
+    monkeypatch.setenv("GITHUB_SHA", SHA)
+    monkeypatch.setenv("GITHUB_REF", ref)
+    monkeypatch.setenv("GITHUB_REPOSITORY", gate.REPOSITORY)
+    with pytest.raises(ValueError, match="identity"):
+        gate.main()
 
 
 @pytest.mark.parametrize("outcome", ["queued", "failure", "skipped"])
@@ -240,43 +261,6 @@ def test_codeql_is_a_required_publication_gate(outcome: str) -> None:
         rows[-1]["conclusion"] = outcome
         with pytest.raises(ValueError, match="did not succeed"):
             assess(rows, SHA)
-
-
-@pytest.mark.parametrize(
-    ("compare", "held"),
-    [
-        (None, True),
-        ({"status": "diverged", "total_commits": 0, "commits": []}, True),
-        ({"status": "ahead", "total_commits": 300, "commits": []}, True),
-        ({"status": "ahead", "total_commits": 1, "commits": ["x"]}, True),
-        (
-            {
-                "status": "ahead",
-                "total_commits": 2,
-                "commits": [
-                    {"commit": {"message": "fix: a"}},
-                    {"commit": {"message": "chore: release 1.2.3 (#9)"}},
-                ],
-            },
-            True,
-        ),
-        (
-            {
-                "status": "ahead",
-                "total_commits": 1,
-                "commits": [{"commit": {"message": "feat: b"}}],
-            },
-            False,
-        ),
-    ],
-    ids=["unreadable", "diverged", "truncated", "malformed", "release", "quiet"],
-)
-def test_only_a_later_release_merge_supersedes(
-    compare: object,
-    held: bool,  # noqa: FBT001 - pytest parameter
-) -> None:
-    """A newer release merge, or any doubt, stands down; other commits don't."""
-    assert gate.releases_between(compare) is held
 
 
 @pytest.mark.parametrize(

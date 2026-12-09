@@ -13,6 +13,10 @@ from urllib.request import Request, urlopen
 
 PAGE_SIZE = 100
 REPOSITORY = "mikejhill/verdiclip"
+# A release tag run verifies its tagged commit; strict SemVer, no pre-releases.
+RELEASE_TAG = re.compile(
+    r"refs/tags/v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)"
+)
 # Only these gate publication. Other main workflows (mutation, release itself,
 # Dependabot graph updates) are asynchronous signals, not release dependencies.
 REQUIRED = {
@@ -77,26 +81,6 @@ def collect(fetch: Callable[[str], object], sha: str) -> list[dict[str, object]]
     raise ValueError("Run inventory exceeds bounded budget")
 
 
-def releases_between(compare: object) -> bool:
-    """Whether commits pushed after this one may hold another release.
-
-    Only a release-please merge would make this run tag the wrong release, so
-    anything else that lands meanwhile doesn't stop this commit's release. An
-    unreadable, truncated or diverged comparison counts as holding one.
-    """
-    if not isinstance(compare, dict) or compare.get("status") != "ahead":
-        return True
-    commits = compare.get("commits")
-    if not isinstance(commits, list) or compare.get("total_commits") != len(commits):
-        return True
-    for commit in commits:
-        detail = commit.get("commit") if isinstance(commit, dict) else None
-        message = detail.get("message") if isinstance(detail, dict) else None
-        if not isinstance(message, str) or message.startswith("chore: release"):
-            return True
-    return False
-
-
 # Each main commit gets one code-scanning analysis per category
 SCAN_CATEGORIES = {"/language:python", "/language:actions", "zizmor"}
 
@@ -133,7 +117,7 @@ def scanned_clean(fetch: Callable[[str], object], sha: str) -> bool:
 
 
 def superseded(sha: str, head: str) -> None:
-    """Report that main moved on, so later release steps skip this commit."""
+    """Report that main moved on, so this run's Release Please step stands down."""
     output = os.environ.get("GITHUB_OUTPUT", "")
     if output != "":
         with Path(output).open("a", encoding="utf-8") as handle:
@@ -144,12 +128,14 @@ def superseded(sha: str, head: str) -> None:
 def main() -> None:
     """Read only GitHub metadata; do not dispatch, retry, approve or publish."""
     sha = os.environ["GITHUB_SHA"]
+    ref = os.environ.get("GITHUB_REF", "")
+    tagged = RELEASE_TAG.fullmatch(ref) is not None
     if (
         os.environ.get("GITHUB_REPOSITORY") != REPOSITORY
-        or os.environ.get("GITHUB_REF") != "refs/heads/main"
+        or (ref != "refs/heads/main" and not tagged)
         or re.fullmatch(r"[a-f0-9]{40}", sha) is None
     ):
-        raise ValueError("Release gate requires exact main source identity")
+        raise ValueError("Release gate requires exact main or release tag identity")
     token = os.environ["GH_TOKEN"]
 
     def fetch(endpoint: str) -> object:
@@ -175,14 +161,17 @@ def main() -> None:
             if not isinstance(head, str) or re.fullmatch(r"[a-f0-9]{40}", head) is None:
                 raise ValueError("Unreadable main branch head")
             if head != sha:
-                # Release this commit unless a newer release merge (with its
-                # own run) landed or its own scan can't be shown clean; then
-                # stand down so the newer push's run releases instead.
-                if releases_between(
-                    fetch(f"compare/{sha}...{head}")
-                ) or not scanned_clean(fetch, sha):
+                if not tagged:
+                    # Release Please reads today's main, so only the newest
+                    # push's run may run it; this one stands down.
                     superseded(sha, head)
                     return
+                # A tag is built from its own commit, whatever main holds now,
+                # so it is judged by that commit's own scan.
+                if not scanned_clean(fetch, sha):
+                    raise ValueError(
+                        "The release commit's code scanning is missing or not clean"
+                    )
             else:
                 alerts = fetch(
                     "code-scanning/alerts?ref=refs%2Fheads%2Fmain&state=open&per_page=1"

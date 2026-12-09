@@ -6,9 +6,16 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
 
 1. Pull requests are squash-merged into `main`; the PR title (checked by CI) becomes the commit message.
 2. On every push to `main`, the **Release** workflow opens or updates a release pull request titled `chore: release X.Y.Z`. It bumps the version in `pyproject.toml` and `uv.lock`, and updates `CHANGELOG.md`. It acts as the owner's release GitHub App (variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` in the `main` environment), so the release pull request's own events start the usual required checks. The App is required: without it the Release job fails with "release App not configured".
-3. Merging the release pull request tags `vX.Y.Z` and creates the GitHub release. The same workflow then:
-   - runs the full CI suite against the release commit,
-   - builds the sdist and wheel once and checks the version matches the tag,
+3. Once the merge commit's own `main` CI and CodeQL runs pass, the **Release**
+   workflow on `main` tags `vX.Y.Z` (as the App) and creates the GitHub release.
+   A run whose commit `main` has already moved past stands down; the newer
+   push's run does this instead. The App's tag push starts the **Release**
+   workflow on the tag, which:
+   - checks that the tag is a SemVer tag on `main` with a GitHub release,
+   - requires the tagged commit's own `main` CI and CodeQL runs to have passed,
+     with no code-scanning findings,
+   - builds the sdist and wheel once from exactly the tagged commit and checks
+     the version matches the tag,
    - creates build-provenance attestations,
    - publishes to PyPI with trusted publishing (no API tokens; PEP 740 attestations included),
    - attaches the distributions to the GitHub release.
@@ -34,7 +41,23 @@ These need an account owner; the workflows cannot do them.
 2. **TestPyPI (optional dry run).** Do the same on [test.pypi.org](https://test.pypi.org/manage/account/publishing/) with environment `testpypi`. Then run **Actions → Release → Run workflow → testpypi** to publish the current `main` there.
 3. **Release App.** Install the owner's release App on the repository, then store its client ID as the repository variable `RELEASE_APP_CLIENT_ID` and its private key as the secret `RELEASE_APP_PRIVATE_KEY` in the `main` environment, whose deployment branches are limited to `main`.
 4. **Protect `main`.** Require the **CI passed** check (it aggregates every CI job) and allow squash merging only, using the PR title as the commit message.
-5. **Optional:** add a required reviewer to the `pypi` environment so publishing waits for an approval.
+5. **`pypi` environment.** Its deployment policy allows tags `v*`; every PyPI
+   publish runs from a tag. To rerun a release, dispatch on its tag:
+   `gh workflow run release.yml --ref vX.Y.Z`. This works only for tags whose
+   `release.yml` has the `tags: ['v*']` trigger; a dispatch on an older tag runs
+   that tag's legacy workflow, so ship a new patch release instead. The
+   `testpypi` environment still serves the dry run from `main`.
+6. **Release tags.** Rulesets keep `v*` tags immutable, and only the release App
+   may create them: a tag run loads `release.yml` from the tagged commit, so a
+   tag anyone else pushed could skip every check.
+7. **Optional:** add a required reviewer to the `pypi` environment so publishing
+   waits for an approval.
+
+Before setting `RELEASE_AUTO_MERGE` to `true`, add a **Release branch writer**
+ruleset that lets only the release App create and update
+`release-please--branches--*`. Auto-merge checks the release pull request's head
+only when it is armed; without the ruleset, a later push by any writer can
+merge.
 
 ## Before merging a release pull request
 

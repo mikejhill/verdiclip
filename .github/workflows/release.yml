@@ -1,13 +1,20 @@
 name: Release
 
 # Every push to main updates a release pull request (version bump + CHANGELOG)
-# computed from Conventional Commits. Merging that pull request tags the
-# release, then the package is built once, verified, attested, and published
-# to PyPI through trusted publishing (no API tokens).
+# computed from Conventional Commits. Merging that pull request makes the release
+# App tag the release. The App's tag push starts a run on the tag, which builds
+# the tagged commit once, verifies, attests, and publishes it to PyPI through
+# trusted publishing (no API tokens).
 
 on:
+  # On main: run Release Please, which tags a merged release PR as the release App.
+  # On a release tag: the App's tag push (or a recovery dispatch,
+  # `gh workflow run release.yml --ref vX.Y.Z`) builds and publishes exactly the
+  # tagged commit, which provenance names.
   push:
     branches: [main]
+    tags: ['v*']
+  # On main with testpypi: build the current main and publish it to TestPyPI only.
   workflow_dispatch:
     inputs:
       testpypi:
@@ -22,7 +29,8 @@ env:
   RELEASE_IDENTITY: app
 
 concurrency:
-  group: release
+  # Main runs share one queue; each tag gets its own.
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -31,7 +39,7 @@ jobs:
     needs: main-verification
     # A newer push to main has its own run, which releases instead
     if: >-
-      github.event_name == 'push' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.main-verification.outputs.superseded != 'true'
     runs-on: ubuntu-latest
     # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
@@ -40,10 +48,15 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-    outputs:
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
     steps:
+      # Every attempt, re-runs included: an older commit's run would write with that
+      # commit's workflow against today's main.
+      - name: Require the current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)
+          [ "$tip" = "$GITHUB_SHA" ] || { echo "::error::main moved to $tip; run the workflow for that commit"; exit 1; }
       # Release identity: the owner's release App, so release PR events start every check.
       - id: app-token
         if: env.RELEASE_IDENTITY == 'app'
@@ -106,11 +119,18 @@ jobs:
           # Use a linear merge method the repository allows.
           method=$(gh api "repos/$repo" --jq 'if .allow_squash_merge then "--squash" elif .allow_rebase_merge then "--rebase" else "" end')
           [ -z "$method" ] && { echo "::warning::Neither squash nor rebase merging is enabled"; exit 0; }
-          gh pr merge "$number" --repo "$repo" --auto "$method"
+          # Arm only for the head this run saw. A writer's later push keeps auto-merge
+          # armed, so the "Release branch writer" ruleset lets only the App write it.
+          head=$(gh api "repos/$repo/pulls/$number" --jq .head.sha)
+          gh pr merge "$number" --repo "$repo" --auto --match-head-commit "$head" "$method"
 
+  # The release commit's own main-push CI and CodeQL results, for every path:
+  # Release Please on main, the tag run, and the TestPyPI dry run.
   main-verification:
     name: Verify exact main checks before publication
-    if: github.event_name == 'push' || inputs.testpypi
+    if: >-
+      github.ref_type == 'tag' ||
+      (github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.testpypi))
     runs-on: ubuntu-latest
     timeout-minutes: 32
     permissions:
@@ -129,29 +149,62 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release_main_gate.py
 
+  target:
+    name: Check the release tag
+    # The App's tag push, or a recovery dispatch on the tag: github.sha is the tag's commit.
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+    steps:
+      - name: Check the release tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$GITHUB_REF_NAME
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error::not a release tag: $tag"; exit 1; }
+          # Catches mistakes; the tag rulesets are what keep tags to the App's.
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          [ "$status" = ahead ] || [ "$status" = identical ] || {
+            echo "::error::tag $tag ($GITHUB_SHA) is not on main"; exit 1; }
+          # Publish only tags Release Please released; its release can trail the tag briefly.
+          for _ in $(seq 1 18); do
+            gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null 2>&1 && break
+            sleep 10
+          done
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json tagName > /dev/null || {
+            echo "::error::no GitHub release for $tag"; exit 1; }
+          { echo "tag=$tag"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
+
   build:
     name: Build distributions
-    needs: [release-please, main-verification]
+    needs: [target, main-verification]
+    # A tag run builds its tag; the TestPyPI dry run builds the current main.
     if: >-
-      always() && needs.main-verification.result == 'success' &&
+      !cancelled() && needs.main-verification.result == 'success' &&
       needs.main-verification.outputs.superseded != 'true' &&
-      (needs.release-please.outputs.release_created == 'true' || inputs.testpypi)
+      ((github.ref_type == 'tag' && needs.target.result == 'success') ||
+       (github.ref == 'refs/heads/main' && inputs.testpypi))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ needs.release-please.outputs.tag_name || github.sha }}
+          ref: ${{ github.sha }}
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
       - name: Build sdist and wheel
         run: uv build
       - name: Check package metadata
         run: uvx twine check --strict dist/*
       - name: Version must match the release tag
-        if: needs.release-please.outputs.tag_name != ''
+        if: github.ref_type == 'tag'
         shell: pwsh
         env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ needs.target.outputs.tag }}
         run: |
           $wheel = (Get-ChildItem dist/*.whl).Name
           $version = $env:TAG.TrimStart('v')
@@ -163,8 +216,8 @@ jobs:
 
   publish-pypi:
     name: Publish to PyPI
-    needs: [release-please, build]
-    if: always() && needs.build.result == 'success' && needs.release-please.outputs.release_created == 'true'
+    needs: [target, build]
+    if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -187,13 +240,15 @@ jobs:
       - name: Attach distributions to the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release-please.outputs.tag_name }}
+          TAG: ${{ needs.target.outputs.tag }}
         run: gh release upload "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --clobber
 
   publish-testpypi:
     name: Publish to TestPyPI
     needs: build
-    if: always() && needs.build.result == 'success' && inputs.testpypi
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      github.ref == 'refs/heads/main' && inputs.testpypi
     runs-on: ubuntu-latest
     environment:
       name: testpypi
