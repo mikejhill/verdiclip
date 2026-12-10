@@ -36,11 +36,7 @@ concurrency:
 jobs:
   release-please:
     name: Version and changelog
-    needs: main-verification
-    # A newer push to main has its own run, which releases instead
-    if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
-      needs.main-verification.outputs.superseded != 'true'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     # Holds RELEASE_APP_PRIVATE_KEY; its branch policy releases it only to runs on main.
     environment: main
@@ -124,31 +120,6 @@ jobs:
           head=$(gh api "repos/$repo/pulls/$number" --jq .head.sha)
           gh pr merge "$number" --repo "$repo" --auto --match-head-commit "$head" "$method"
 
-  # The release commit's own main-push CI and CodeQL results, for every path:
-  # Release Please on main, the tag run, and the TestPyPI dry run.
-  main-verification:
-    name: Verify exact main checks before publication
-    if: >-
-      github.ref_type == 'tag' ||
-      (github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.testpypi))
-    runs-on: ubuntu-latest
-    timeout-minutes: 32
-    permissions:
-      contents: read
-      actions: read
-      security-events: read
-    outputs:
-      superseded: ${{ steps.gate.outputs.superseded }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Require all observed main verification and clear scan findings
-        id: gate
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/release_main_gate.py
-
   target:
     name: Check the release tag
     # The App's tag push, or a recovery dispatch on the tag: github.sha is the tag's commit.
@@ -183,13 +154,27 @@ jobs:
             echo "::error::no GitHub release for $tag"; exit 1; }
           { echo "tag=$tag"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
 
+  # The full CI suite on exactly the commit being built: the tag's, or the
+  # current main for the TestPyPI dry run.
+  ci:
+    name: CI
+    needs: target
+    if: >-
+      !cancelled() &&
+      ((github.ref_type == 'tag' && needs.target.result == 'success') ||
+       (github.ref == 'refs/heads/main' && inputs.testpypi))
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] -- portable local reuse
+    permissions:
+      contents: read
+      security-events: write
+      pull-requests: write
+
   build:
     name: Build distributions
-    needs: [target, main-verification]
+    needs: [target, ci]
     # A tag run builds its tag; the TestPyPI dry run builds the current main.
     if: >-
-      !cancelled() && needs.main-verification.result == 'success' &&
-      needs.main-verification.outputs.superseded != 'true' &&
+      !cancelled() && needs.ci.result == 'success' &&
       ((github.ref_type == 'tag' && needs.target.result == 'success') ||
        (github.ref == 'refs/heads/main' && inputs.testpypi))
     runs-on: windows-latest
