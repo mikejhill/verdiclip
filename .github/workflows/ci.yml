@@ -280,6 +280,9 @@ jobs:
         run: uv build
       - name: Check package metadata
         run: uvx twine check --strict dist/*
+      # PyPI will require pax sdists; GNU headers slipped into 1.7.2 unnoticed.
+      - name: Sdist must be pax format
+        run: uv run --no-project python scripts/check_sdist_format.py dist
       - name: Install the wheel in a clean environment and run it
         shell: pwsh
         run: |
