@@ -35,11 +35,17 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
       Once the evidence is done, re-enable the workflow and resume: with no
       tag, rerun the cancelled `main` run if its commit is still the tip of
       `main`, otherwise merge another pull request (as a person or the App;
-      a `GITHUB_TOKEN` merge starts no run). With the tag and GitHub release
-      but nothing on PyPI, run `gh workflow run release.yml --ref vX.Y.Z`.
-      Anything already on PyPI needs a follow-up release to change.
+      a `GITHUB_TOKEN` merge starts no run). With the tag but no GitHub
+      release, rerun that `main` run if its commit is still the tip (Release
+      Please keeps the tag and creates the draft), then run
+      `gh workflow run release.yml --ref vX.Y.Z`, since no new tag push
+      follows. With the draft release but the tag run unfinished (files on
+      PyPI or not), rerun its failed or cancelled jobs, or run
+      `gh workflow run release.yml --ref vX.Y.Z`: identical files are
+      skipped. Files on PyPI cannot change; a wrong one needs a follow-up
+      release.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
-   GitHub release. The App's tag push starts the **Release** workflow on the
+   GitHub release as a draft. The App's tag push starts the **Release** workflow on the
    tag, which:
    - checks that the tag is a SemVer tag on `main` with a GitHub release,
    - runs the full CI suite against exactly the tagged commit,
@@ -47,7 +53,9 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
      the version matches the tag,
    - creates build-provenance attestations,
    - publishes to PyPI with trusted publishing (no API tokens; PEP 740 attestations included),
-   - attaches the distributions to the GitHub release.
+   - checks that PyPI serves exactly these files, then attaches them to the
+     GitHub release (a rerun skips identical files and stops on different ones),
+   - publishes the draft release last, so a public release always has its files.
 
 Running copies pick the release up from PyPI by themselves: VerdiClip checks a minute after it starts and every 6 hours, and installs a newer release when no image is open, whether it runs from `uv tool`, pip, uvx, or a checkout on `main` (UX-TRY-11, UX-TRY-12). A checkout pulls `main`, so it also gets anything merged after the release.
 
