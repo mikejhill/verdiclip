@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.2](https://github.com/mikejhill/verdiclip/compare/v1.7.1...v1.7.2) (2026-12-18)
+
+
+### Documentation
+
+* describe release auto-merge and the actor-policy rule ([#252](https://github.com/mikejhill/verdiclip/issues/252)) ([6f7b7ce](https://github.com/mikejhill/verdiclip/commit/6f7b7cebf2eeba6d76bb6b697a8fb12576b9c4a4))
+
 ## [1.7.1](https://github.com/mikejhill/verdiclip/compare/v1.7.0...v1.7.1) (2026-12-06)
 
 
