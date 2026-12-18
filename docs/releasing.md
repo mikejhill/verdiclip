@@ -39,7 +39,7 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
       but nothing on PyPI, run `gh workflow run release.yml --ref vX.Y.Z`.
       Anything already on PyPI needs a follow-up release to change.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
-   GitHub release. The App's tag push starts the **Release** workflow on the
+   GitHub release as a draft. The App's tag push starts the **Release** workflow on the
    tag, which:
    - checks that the tag is a SemVer tag on `main` with a GitHub release,
    - runs the full CI suite against exactly the tagged commit,
@@ -47,7 +47,9 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
      the version matches the tag,
    - creates build-provenance attestations,
    - publishes to PyPI with trusted publishing (no API tokens; PEP 740 attestations included),
-   - attaches the distributions to the GitHub release.
+   - checks that PyPI serves exactly these files, then attaches them to the
+     GitHub release (a rerun skips identical files and stops on different ones),
+   - publishes the draft release last, so a public release always has its files.
 
 Running copies pick the release up from PyPI by themselves: VerdiClip checks a minute after it starts and every 6 hours, and installs a newer release when no image is open, whether it runs from `uv tool`, pip, uvx, or a checkout on `main` (UX-TRY-11, UX-TRY-12). A checkout pulls `main`, so it also gets anything merged after the release.
 
