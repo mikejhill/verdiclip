@@ -198,10 +198,12 @@ jobs:
             for id in $(jq -r --arg n "$name" '.[] | select(.name == $n and .state != "uploaded") | .id' <<< "$assets"); do
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/assets/$id"
             done
-            have=$(jq -r --arg n "$name" '.[] | select(.name == $n and .state == "uploaded") | .digest // empty' <<< "$assets")
+            have=$(jq -r --arg n "$name" '.[] | select(.name == $n and .state == "uploaded") | .digest // "missing"' <<< "$assets")
             want="sha256:$(sha256sum "$f" | cut -d' ' -f1)"
             if [ -z "$have" ]; then
               gh release upload "$TAG" "$f" --repo "$GITHUB_REPOSITORY"
+            elif [[ "$name" == *.attestation ]]; then
+              : # the PyPI action signs these per run, so a rerun's copy always differs; keep the first
             elif [ "$have" != "$want" ]; then
               echo "::error::$name differs from the attached asset; ship a new patch release"; exit 1
             fi

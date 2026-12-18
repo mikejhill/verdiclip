@@ -35,9 +35,15 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
       Once the evidence is done, re-enable the workflow and resume: with no
       tag, rerun the cancelled `main` run if its commit is still the tip of
       `main`, otherwise merge another pull request (as a person or the App;
-      a `GITHUB_TOKEN` merge starts no run). With the tag and GitHub release
-      but nothing on PyPI, run `gh workflow run release.yml --ref vX.Y.Z`.
-      Anything already on PyPI needs a follow-up release to change.
+      a `GITHUB_TOKEN` merge starts no run). With the tag but no GitHub
+      release, rerun that `main` run if its commit is still the tip (Release
+      Please keeps the tag and creates the draft), then run
+      `gh workflow run release.yml --ref vX.Y.Z`, since no new tag push
+      follows. With the draft release but the tag run unfinished (files on
+      PyPI or not), rerun its failed or cancelled jobs, or run
+      `gh workflow run release.yml --ref vX.Y.Z`: identical files are
+      skipped. Files on PyPI cannot change; a wrong one needs a follow-up
+      release.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release as a draft. The App's tag push starts the **Release** workflow on the
    tag, which:
