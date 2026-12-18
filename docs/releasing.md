@@ -9,17 +9,21 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
    With repository variable `RELEASE_AUTO_MERGE` set to `true`, the same run
    tries to arm squash auto-merge on the release pull request at the head it
    just checked, so GitHub merges it once the required checks pass. A run
-   fails on a release pull request it cannot validate, and a failed arming does
-   not fail the run, so check that auto-merge shows as enabled on the pull
-   request. The repository setting *Allow auto-merge* must be on for arming to
-   work. To hold a release:
+   never arms a release pull request it cannot validate, and a failed arming
+   does not fail the run, so check the run summary and that auto-merge shows
+   as enabled on the pull request. The repository setting *Allow auto-merge*
+   must be on for arming to work. To hold a release, ideally before pushing
+   anything to `main` while evidence is outstanding:
    1. Set `RELEASE_AUTO_MERGE` to `false`, so later pushes to `main` do not arm
       the pull request.
-   2. Disable auto-merge on the pull request; the variable does not disarm a
+   2. Cancel every queued or in-progress **Release** run on `main`. Do not wait
+      for them: a run read the variable when it started, and if the pull
+      request's checks have already passed, arming merges it at once.
+   3. Disable auto-merge on the pull request; the variable does not disarm a
       pull request that is already armed.
-   3. Wait for, or cancel, any **Release** run on `main` still in progress: it
-      read the variable when it started and can arm the pull request again.
-   4. Confirm the pull request still shows auto-merge as disabled.
+   4. Confirm the pull request is still open with auto-merge disabled. If it
+      merged first, the tag already exists: cancel the tag's **Release** run
+      before it publishes to PyPI, or ship a follow-up release.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release. The App's tag push starts the **Release** workflow on the
    tag, which:
