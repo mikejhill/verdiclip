@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.7.3](https://github.com/mikejhill/verdiclip/compare/v1.7.2...v1.7.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **build:** build pax-format sdists again ([#255](https://github.com/mikejhill/verdiclip/issues/255)) ([3c462ef](https://github.com/mikejhill/verdiclip/commit/3c462ef36316b77f246047996e05389c106b3fe9))
+
 ## [1.7.2](https://github.com/mikejhill/verdiclip/compare/v1.7.1...v1.7.2) (2026-12-18)
 
 
