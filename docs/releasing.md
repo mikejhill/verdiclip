@@ -7,11 +7,15 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
 1. Pull requests are squash-merged into `main`; the PR title (checked by CI) becomes the commit message.
 2. On every push to `main`, the **Release** workflow opens or updates a release pull request titled `chore: release X.Y.Z`. It bumps the version in `pyproject.toml` and `uv.lock`, and updates `CHANGELOG.md`. It acts as the owner's release GitHub App (variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` in the `main` environment), so the release pull request's own events start the usual required checks. The App is required: without it the Release job fails with "release App not configured".
    With repository variable `RELEASE_AUTO_MERGE` set to `true`, the same run
-   arms squash auto-merge on the release pull request at the head it just
-   checked, so GitHub merges it once the required checks pass and no one has to
-   merge by hand. Each push to `main` updates the pull request and re-arms it at
-   the new head. Set the variable to `false`, or disable auto-merge on the pull
-   request, to hold a release.
+   tries to arm squash auto-merge on the release pull request at the head it
+   just checked, so GitHub merges it once the required checks pass. A run skips
+   a release pull request it cannot validate, and a failed arming does not fail
+   the run, so check that auto-merge shows as enabled on the pull request. To
+   hold a release, do both: set `RELEASE_AUTO_MERGE` to `false` (otherwise the
+   next push to `main` arms it again) and disable auto-merge on the pull request
+   (the variable does not disarm a pull request that is already armed). Confirm
+   the pull request shows auto-merge as disabled. The repository setting *Allow
+   auto-merge* must be on for arming to work.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release. The App's tag push starts the **Release** workflow on the
    tag, which:
@@ -55,10 +59,12 @@ These need an account owner; the workflows cannot do them.
    tag anyone else pushed could skip every check.
 7. **Optional:** add a required reviewer to the `pypi` environment so publishing
    waits for an approval.
-8. **No actor policies.** Do not add an Actions policy (*Settings → Actions →
-   Policies*) that limits who may start `release.yml`: GitHub can refuse the
-   release App's runs at startup even when the App is listed, and releases
-   then stall.
+8. **No actor policies.** Do not limit who may start `release.yml` with an
+   Actions policy (*Settings → Actions → Policies*). In another of the owner's
+   repositories such a policy listed the release App and still refused every
+   App-started Release run at startup ("Actor is not allowed to trigger Actions
+   workflows"), so releases stalled. The tag rulesets and environment policies
+   above already limit releases; remove any such policy once they are in place.
 
 Before setting `RELEASE_AUTO_MERGE` to `true`, add a **Release branch writer**
 ruleset that lets only the release App create and update
@@ -68,10 +74,11 @@ merge.
 
 ## Before merging a release pull request
 
-With auto-merge on, the required checks are the release gate and the release
-pull request merges without waiting for the steps below. When a change needs
-them (for example a physical smoke check), disable auto-merge on that release
-pull request first, then work through them.
+With auto-merge on, the release pull request merges as soon as its required
+checks pass, without waiting for the steps below. Green checks can include a
+skipped capture test, so whenever review or capture evidence that
+[CONTRIBUTING.md](../CONTRIBUTING.md) requires is still outstanding, hold the
+release as described above before working through the steps.
 
 Automated repository checks are the normal release gate. Physical-machine smoke
 checks are ad hoc, required only for critical behavior that the relevant automated
