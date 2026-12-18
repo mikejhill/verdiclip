@@ -6,6 +6,12 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
 
 1. Pull requests are squash-merged into `main`; the PR title (checked by CI) becomes the commit message.
 2. On every push to `main`, the **Release** workflow opens or updates a release pull request titled `chore: release X.Y.Z`. It bumps the version in `pyproject.toml` and `uv.lock`, and updates `CHANGELOG.md`. It acts as the owner's release GitHub App (variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` in the `main` environment), so the release pull request's own events start the usual required checks. The App is required: without it the Release job fails with "release App not configured".
+   With repository variable `RELEASE_AUTO_MERGE` set to `true`, the same run
+   arms squash auto-merge on the release pull request at the head it just
+   checked, so GitHub merges it once the required checks pass and no one has to
+   merge by hand. Each push to `main` updates the pull request and re-arms it at
+   the new head. Set the variable to `false`, or disable auto-merge on the pull
+   request, to hold a release.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release. The App's tag push starts the **Release** workflow on the
    tag, which:
@@ -49,6 +55,10 @@ These need an account owner; the workflows cannot do them.
    tag anyone else pushed could skip every check.
 7. **Optional:** add a required reviewer to the `pypi` environment so publishing
    waits for an approval.
+8. **No actor policies.** Do not add an Actions policy (*Settings → Actions →
+   Policies*) that limits who may start `release.yml`: GitHub can refuse the
+   release App's runs at startup even when the App is listed, and releases
+   then stall.
 
 Before setting `RELEASE_AUTO_MERGE` to `true`, add a **Release branch writer**
 ruleset that lets only the release App create and update
@@ -57,6 +67,11 @@ only when it is armed; without the ruleset, a later push by any writer can
 merge.
 
 ## Before merging a release pull request
+
+With auto-merge on, the required checks are the release gate and the release
+pull request merges without waiting for the steps below. When a change needs
+them (for example a physical smoke check), disable auto-merge on that release
+pull request first, then work through them.
 
 Automated repository checks are the normal release gate. Physical-machine smoke
 checks are ad hoc, required only for critical behavior that the relevant automated
