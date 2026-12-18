@@ -28,8 +28,12 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
       **Release** workflow first, cancel every unfinished **Release** run on
       `main` and on tags and wait for them to complete, then check what
       escaped: the `vX.Y.Z` tag, the GitHub release, and the PyPI version.
-      Re-enable the workflow once the evidence is done; anything already on
-      PyPI needs a follow-up release.
+      Once the evidence is done, re-enable the workflow and resume: with no
+      tag, rerun the cancelled `main` run if its commit is still the tip of
+      `main`, otherwise merge another pull request (as a person or the App;
+      a `GITHUB_TOKEN` merge starts no run). With the tag and GitHub release
+      but nothing on PyPI, run `gh workflow run release.yml --ref vX.Y.Z`.
+      Anything already on PyPI needs a follow-up release to change.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release. The App's tag push starts the **Release** workflow on the
    tag, which:
