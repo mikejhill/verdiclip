@@ -8,14 +8,18 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
 2. On every push to `main`, the **Release** workflow opens or updates a release pull request titled `chore: release X.Y.Z`. It bumps the version in `pyproject.toml` and `uv.lock`, and updates `CHANGELOG.md`. It acts as the owner's release GitHub App (variable `RELEASE_APP_CLIENT_ID`, secret `RELEASE_APP_PRIVATE_KEY` in the `main` environment), so the release pull request's own events start the usual required checks. The App is required: without it the Release job fails with "release App not configured".
    With repository variable `RELEASE_AUTO_MERGE` set to `true`, the same run
    tries to arm squash auto-merge on the release pull request at the head it
-   just checked, so GitHub merges it once the required checks pass. A run skips
-   a release pull request it cannot validate, and a failed arming does not fail
-   the run, so check that auto-merge shows as enabled on the pull request. To
-   hold a release, do both: set `RELEASE_AUTO_MERGE` to `false` (otherwise the
-   next push to `main` arms it again) and disable auto-merge on the pull request
-   (the variable does not disarm a pull request that is already armed). Confirm
-   the pull request shows auto-merge as disabled. The repository setting *Allow
-   auto-merge* must be on for arming to work.
+   just checked, so GitHub merges it once the required checks pass. A run
+   fails on a release pull request it cannot validate, and a failed arming does
+   not fail the run, so check that auto-merge shows as enabled on the pull
+   request. The repository setting *Allow auto-merge* must be on for arming to
+   work. To hold a release:
+   1. Set `RELEASE_AUTO_MERGE` to `false`, so later pushes to `main` do not arm
+      the pull request.
+   2. Disable auto-merge on the pull request; the variable does not disarm a
+      pull request that is already armed.
+   3. Wait for, or cancel, any **Release** run on `main` still in progress: it
+      read the variable when it started and can arm the pull request again.
+   4. Confirm the pull request still shows auto-merge as disabled.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release. The App's tag push starts the **Release** workflow on the
    tag, which:
