@@ -14,21 +14,22 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
    as enabled on the pull request. The repository setting *Allow auto-merge*
    must be on for arming to work. To hold a release, ideally before pushing
    anything to `main` while evidence is outstanding:
-   1. Set `RELEASE_AUTO_MERGE` to `false`, so later pushes to `main` do not arm
-      the pull request.
-   2. Cancel every unfinished **Release** run on `main` (queued, waiting,
-      pending, or in progress), then wait until each shows as completed.
-      Cancelling takes effect asynchronously, and a run read the variable when
-      it started: if the pull request's checks have already passed, its arming
-      merges the pull request at once.
-   3. Disable auto-merge on the pull request; the variable does not disarm a
-      pull request that is already armed.
-   4. Confirm the pull request is still open with auto-merge disabled. If it
-      merged first, check for the `vX.Y.Z` tag. Without it, the `main` run
-      that creates it was cancelled or has not run, and the next push to
-      `main` would release: disable the **Release** workflow until the
-      evidence is done. With it, cancel the tag's **Release** run before it
-      publishes to PyPI, or ship a follow-up release.
+   1. Set `RELEASE_AUTO_MERGE` to `false`, so later runs do not arm the pull
+      request.
+   2. Disable auto-merge on the pull request at once; the variable does not
+      disarm a pull request that is already armed.
+   3. Cancel every unfinished **Release** run on `main` (queued, waiting,
+      pending, or in progress), then wait until each shows as completed. A run
+      read the variable when it started and can arm the pull request again
+      before its cancellation takes effect.
+   4. Check the pull request again: it must be open with auto-merge disabled;
+      if it was armed again, repeat steps 2 and 3. If it merged, the merge
+      started its own **Release** run, which tags and releases. Disable the
+      **Release** workflow first, cancel every unfinished **Release** run on
+      `main` and on tags and wait for them to complete, then check what
+      escaped: the `vX.Y.Z` tag, the GitHub release, and the PyPI version.
+      Re-enable the workflow once the evidence is done; anything already on
+      PyPI needs a follow-up release.
 3. Merging the release pull request tags `vX.Y.Z` (as the App) and creates the
    GitHub release. The App's tag push starts the **Release** workflow on the
    tag, which:
