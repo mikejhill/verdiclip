@@ -28,6 +28,10 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
       **Release** workflow first, cancel every unfinished **Release** run on
       `main` and on tags and wait for them to complete, then check what
       escaped: the `vX.Y.Z` tag, the GitHub release, and the PyPI version.
+      Until the tag exists, merge nothing that changes `.github/workflows/`
+      (Dependabot Actions bumps included): Release Please tags the older
+      release commit, and GitHub refuses a release whose workflow files differ
+      from `main` without Workflows write, which the App does not have.
       Once the evidence is done, re-enable the workflow and resume: with no
       tag, rerun the cancelled `main` run if its commit is still the tip of
       `main`, otherwise merge another pull request (as a person or the App;
