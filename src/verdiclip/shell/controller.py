@@ -530,6 +530,7 @@ class AppController(QObject):
             title=title,
             source_path=saved,
             confirm_close=self._settings.editor.confirm_unsaved_close,
+            keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
             provenance=provenance,
         )
         before = self._document_ids()
@@ -614,6 +615,7 @@ class AppController(QObject):
                 title=capture.title,
                 source_path=saved,
                 confirm_close=self._settings.editor.confirm_unsaved_close,
+                keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
                 provenance=provenance,
             )
             try:
@@ -679,6 +681,7 @@ class AppController(QObject):
             title=title,
             source_path=source,
             confirm_close=self._settings.editor.confirm_unsaved_close,
+            keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
         )
         return self._open_document(image, options, delivered=delivered)
 
@@ -754,6 +757,7 @@ class AppController(QObject):
             title=path.stem,
             source_path=path,
             confirm_close=self._settings.editor.confirm_unsaved_close,
+            keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
             created_at=self._file_time(path),
         )
         return self._open_document(image, options, delivered=True, target=target)
@@ -874,6 +878,9 @@ class AppController(QObject):
         previous, self._settings = self._settings, settings
         for editor in self._editors:
             editor.set_confirm_close(confirm=settings.editor.confirm_unsaved_close)
+            editor.set_keep_open_when_empty(
+                keep=settings.editor.keep_window_open_when_empty
+            )
         # Open tabs save with the new settings, so a metadata opt-out applies
         for record in self._workspace.documents:
             record.delivery.use(settings.output)

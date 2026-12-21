@@ -29,6 +29,7 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
+    QLabel,
     QMenu,
     QMessageBox,
     QSystemTrayIcon,
@@ -1614,6 +1615,75 @@ class TestClosePrompt:
         editor.close()
 
         assert asked == []
+
+
+class TestKeepEmptyWindow:
+    """Closing the last tab can leave its window open, empty (UX-TAB-07)."""
+
+    def _open(self, app: App, tmp_path: Path, name: str) -> EditorWindow:
+        picture = tmp_path / f"{name}.png"
+        QImage(20, 20, QImage.Format.Format_RGB32).save(str(picture))
+        editor = app.controller.open_image(picture)
+        assert editor is not None
+        return editor
+
+    def test_default_closes_the_window_with_its_last_tab(
+        self, make_app: AppFactory, tmp_path: Path
+    ) -> None:
+        """UX-TAB-07: by default the window closes with its last tab."""
+        app = make_app()
+        assert app.controller.settings.editor.keep_window_open_when_empty is False
+        editor = self._open(app, tmp_path, "one")
+
+        assert editor.close_tab()
+
+        assert not editor.isVisible()
+        assert app.controller.editors == ()
+
+    def test_setting_keeps_an_empty_window_that_takes_the_next_image(
+        self, make_app: AppFactory, qtbot: QtBot, tmp_path: Path
+    ) -> None:
+        """UX-TAB-07: the window stays, empty, and the next image opens in it."""
+        app = make_app()
+        current = app.controller.settings
+        app.controller.apply_settings(
+            replace(
+                current,
+                editor=replace(current.editor, keep_window_open_when_empty=True),
+            )
+        )
+        editor = self._open(app, tmp_path, "one")
+        qtbot.waitExposed(editor)
+
+        assert editor.close_tab()
+
+        assert editor.isVisible()
+        assert editor.pages == ()
+        assert editor.windowTitle() == "VerdiClip"
+        placeholder = next(
+            label
+            for label in editor.findChildren(QLabel)
+            if label.accessibleName() == "No image open"
+        )
+        assert placeholder.isVisible()
+        assert not editor.action("save").isEnabled()
+        assert not editor.action("undo").isEnabled()
+        assert editor.action("open").isEnabled()
+        assert editor.action("settings").isEnabled()
+
+        again = self._open(app, tmp_path, "two")
+
+        assert again is editor
+        assert len(editor.pages) == 1
+        assert editor.action("save").isEnabled()
+        assert editor.windowTitle().startswith("two")
+        assert not placeholder.isVisible()
+
+        assert editor.close_tab()
+        assert editor.close_tab()  # Ctrl+W with no tabs closes the window
+
+        assert not editor.isVisible()
+        assert app.controller.editors == ()
 
 
 class TestRememberedStyles:

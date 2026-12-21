@@ -481,6 +481,43 @@ def test_last_tab_close_disposes_only_approved_work(
     assert not workspace.windows
 
 
+def keep_empty(window: EditorWindow) -> EditorWindow:
+    """Opt a host into staying open after its last tab closes."""
+    window.set_keep_open_when_empty(keep=True)
+    assert window.keep_open_when_empty
+    return window
+
+
+def test_kept_window_survives_unprompted_close_and_closes_when_empty(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
+) -> None:
+    """``ctl close`` leaves a kept window empty; closing it then disposes nothing."""
+    window = keep_empty(open_document(workspace, sample_image, tmp_path))
+    assert window.close_page_unprompted(window.pages[0])
+    assert workspace.windows == (window,)
+    assert window.current_page is None
+    assert not workspace.has_work
+    assert not window.action("tool_rectangle").isEnabled()
+    assert window.close_tab()  # Ctrl+W with no tabs closes the window
+    assert not workspace.windows
+
+
+def test_detached_window_inherits_keep_open_preference(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
+) -> None:
+    """A window made by moving a tab out keeps the source's preference."""
+    window = keep_empty(open_document(workspace, sample_image, tmp_path))
+    open_document(workspace, sample_image, tmp_path, title="B")
+    assert workspace.move(window, window.pages[1])
+    detached = next(host for host in workspace.windows if host is not window)
+    assert detached.keep_open_when_empty
+    assert detached.close_tab()
+    assert detached in workspace.windows
+    assert detached.windowTitle() == "VerdiClip"
+    detached.set_application_label("Preview")
+    assert detached.windowTitle() == "Preview"
+
+
 def test_reorder_uses_page_identity_and_close_keeps_neighbor(
     workspace: Workspace, sample_image: QImage, tmp_path: Path
 ) -> None:

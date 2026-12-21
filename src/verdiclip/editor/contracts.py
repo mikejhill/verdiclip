@@ -23,6 +23,8 @@ class EditorOptions:
     title: str = ""
     source_path: Path | None = None
     confirm_close: bool = True
+    # Keep the window open, empty, after its last tab closes
+    keep_open_when_empty: bool = False
     provenance: CaptureProvenance | None = None
     # When the image was made, for files without capture provenance
     created_at: datetime | None = None
