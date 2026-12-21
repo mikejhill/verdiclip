@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QStackedWidget,
     QTabWidget,
     QToolBar,
     QToolButton,
@@ -96,6 +97,19 @@ IMAGE_ACTIONS: Final = (
     "flip_vertical",
     "resize",
 )
+# Commands that work with no image open; every other action needs a document
+EMPTY_WINDOW_ACTIONS: Final = frozenset(
+    {
+        "open",
+        "settings",
+        "close",
+        "help",
+        "about",
+    }
+)
+EMPTY_HINT: Final = (
+    "No image open. Capture a screenshot, open an image (Ctrl+O), or drop one here."
+)
 IMAGE_FILTER: Final = "Images (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp)"
 
 
@@ -120,6 +134,7 @@ class EditorWindow(QMainWindow):
         options = options or EditorOptions()
         self._workspace = workspace
         self._confirm_close = options.confirm_close
+        self._keep_open_when_empty = options.keep_open_when_empty
         self._default_delivery = delivery
         self._page_ref: DocumentPage | None = None
         self._closing = False
@@ -131,6 +146,11 @@ class EditorWindow(QMainWindow):
         self._tabs.setTabBar(self._tab_bar)
         self._tabs.setDocumentMode(True)
         self._tabs.setAccessibleName("Open captures")
+        self._empty = QLabel(EMPTY_HINT)
+        self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._empty.setWordWrap(True)
+        self._empty.setAccessibleName("No image open")
+        self._center = QStackedWidget(self)
         self._icons = IconFactory(self.palette().windowText().color())
         self._style_bar = StyleBar(self)
         self._tool_actions: dict[ToolId, QAction] = {}
@@ -174,6 +194,11 @@ class EditorWindow(QMainWindow):
     def confirm_close(self) -> bool:
         """Return the current close-confirmation preference for new hosts."""
         return self._confirm_close
+
+    @property
+    def keep_open_when_empty(self) -> bool:
+        """Return whether closing the last tab leaves this window open."""
+        return self._keep_open_when_empty
 
     def begin_close_plan(self) -> None:
         """Reserve this host while a global close plan collects decisions."""
@@ -386,6 +411,8 @@ class EditorWindow(QMainWindow):
         page.canvas.enter_unhandled.disconnect(self._on_enter)
         page.canvas.editors.set_format_listener(None)
         self._tabs.removeTab(index)
+        if not self._tabs.count():
+            self._page_ref = None
         page.setParent(self._workspace.parking)
         self._page_changed()
         return index
@@ -433,8 +460,7 @@ class EditorWindow(QMainWindow):
                 button = cast(QWidget | None, self._tab_bar.tabButton(index, side))
                 if button is not None:
                     button.setAccessibleName(f"Close {page.record.label}")
-        if self._tabs.count():
-            self._refresh_chrome()
+        self._refresh_chrome()
 
     def close_tab(self, index: int = -1) -> bool:
         """Close one tab with a document-specific save/discard/cancel decision."""
@@ -443,7 +469,8 @@ class EditorWindow(QMainWindow):
         if index < 0:
             index = self._tabs.currentIndex()
         if index < 0:
-            return True
+            # Ctrl+W in a window kept open with no tabs closes the window
+            return self.close() if not self.pages else True
         page = self._page_at(index)
         self._closing = True
         page.record.jobs.freeze()
@@ -457,7 +484,7 @@ class EditorWindow(QMainWindow):
         finally:
             self._closing = False
             page.record.jobs.unfreeze()
-        if not self.pages:
+        if not self.pages and not self._keep_open_when_empty:
             self.close()
         return True
 
@@ -488,7 +515,7 @@ class EditorWindow(QMainWindow):
         finally:
             self._closing = False
             record.jobs.unfreeze()
-        if not self.pages:
+        if not self.pages and not self._keep_open_when_empty:
             self.close()
         return True
 
@@ -554,6 +581,10 @@ class EditorWindow(QMainWindow):
     def set_confirm_close(self, *, confirm: bool) -> None:
         """Turn the unsaved-changes prompt on or off."""
         self._confirm_close = confirm
+
+    def set_keep_open_when_empty(self, *, keep: bool) -> None:
+        """Choose whether closing the last tab leaves the window open."""
+        self._keep_open_when_empty = keep
 
     def flattened(self) -> QImage:
         """Return the cropped image with annotations, as exported."""
@@ -656,7 +687,9 @@ class EditorWindow(QMainWindow):
         """Assemble the window."""
         self.setWindowIcon(self._icons.brand())
         self.setAcceptDrops(True)
-        self.setCentralWidget(self._tabs)
+        self._center.addWidget(self._tabs)
+        self._center.addWidget(self._empty)
+        self.setCentralWidget(self._center)
         self._build_actions()
         self._build_menus()
         self._build_toolbars()
@@ -1300,7 +1333,12 @@ class EditorWindow(QMainWindow):
 
     def _refresh_chrome(self) -> None:
         """Update title, undo/redo state, and size label."""
+        self._show_document_chrome(shown=self._page_ref is not None)
         if self._page_ref is None:
+            self.setWindowTitle(self._application_label)
+            self._hint.setText(EMPTY_HINT)
+            for label in (self._position, self._size, self._zoom):
+                label.setText("")
             return
         history = self._session.history
         tool = self._current_tool_id()
@@ -1317,6 +1355,15 @@ class EditorWindow(QMainWindow):
         self._size.setText(f"{int(crop.width)} × {int(crop.height)} px")  # noqa: RUF001
         self._refresh_zoom()
         self._sync_style_bar()
+
+    def _show_document_chrome(self, *, shown: bool) -> None:
+        """Enable document commands only while a tab is open."""
+        self._center.setCurrentWidget(self._tabs if shown else self._empty)
+        for name, action in self._actions.items():
+            if name not in EMPTY_WINDOW_ACTIONS:
+                action.setEnabled(shown)
+        self._style_bar.setEnabled(shown)
+        self._zoom.setEnabled(shown)
 
     def _refresh_zoom(self) -> None:
         """Show the zoom percentage."""

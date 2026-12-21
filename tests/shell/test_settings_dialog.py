@@ -389,6 +389,22 @@ class TestSettingsDialog:
         assert default_on
         assert dialog.result_settings().editor.confirm_unsaved_close is False
 
+    def test_keep_empty_window_is_off_by_default_and_can_be_turned_on(
+        self, dialog: SettingsDialog
+    ) -> None:
+        """UX-TAB-07: Settings → Editor → Closing offers keeping empty windows."""
+        box = next(
+            b
+            for b in dialog.findChildren(QCheckBox)
+            if b.text().startswith("Keep the editor window open")
+        )
+        default_off = not box.isChecked()
+
+        box.setChecked(True)
+
+        assert default_off
+        assert dialog.result_settings().editor.keep_window_open_when_empty is True
+
     def test_make_default_turns_on_open_with(
         self, dialog: SettingsDialog, qtbot: QtBot
     ) -> None:

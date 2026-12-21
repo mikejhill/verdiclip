@@ -298,6 +298,7 @@ settings_values = st.builds(
         font_family=text,
         font_size=st.integers(1, 200),
         confirm_unsaved_close=st.booleans(),
+        keep_window_open_when_empty=st.booleans(),
     ),
     appearance=st.builds(AppearanceSettings, st.sampled_from(Theme)),
     startup=st.builds(StartupSettings, st.booleans()),

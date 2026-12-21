@@ -82,7 +82,10 @@ class TabTransfer:
             self.target = EditorWindow(
                 None,
                 self.page.record.delivery,
-                EditorOptions(confirm_close=self.source.confirm_close),
+                EditorOptions(
+                    confirm_close=self.source.confirm_close,
+                    keep_open_when_empty=self.source.keep_open_when_empty,
+                ),
                 workspace=self.owner,
             )
             self.target.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

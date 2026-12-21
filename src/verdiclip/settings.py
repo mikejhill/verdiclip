@@ -131,6 +131,8 @@ class EditorSettings:
     font_family: str = "Segoe UI"
     font_size: int = 18
     confirm_unsaved_close: bool = True
+    # Off: closing the last tab closes its window too
+    keep_window_open_when_empty: bool = False
 
     @property
     def style_defaults(self) -> tuple[Color, float, str, int]:
