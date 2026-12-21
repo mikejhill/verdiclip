@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/mikejhill/verdiclip/compare/v1.7.3...v1.8.0) (2026-12-21)
+
+
+### Features
+
+* **editor:** option to keep the window open after its last tab closes ([#257](https://github.com/mikejhill/verdiclip/issues/257)) ([cc4042c](https://github.com/mikejhill/verdiclip/commit/cc4042ca4637b3941b5659a47ded59b6fcfb9004))
+
 ## [1.7.3](https://github.com/mikejhill/verdiclip/compare/v1.7.2...v1.7.3) (2026-12-18)
 
 
