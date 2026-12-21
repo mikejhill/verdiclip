@@ -217,11 +217,9 @@ class Workspace(QObject):
                     )
                 return host
 
-        def accepts(host: window_types.EditorWindow) -> bool:
-            return host.accepts_capture if select_new else host.eligible
-
-        if target is None or target not in self._windows or not accepts(target):
-            target = next((window for window in self._windows if accepts(window)), None)
+        target, new_window = self._admission_target(
+            target, new_window=new_window, select_new=select_new
+        )
         record = DocumentRecord(
             session,
             delivery,
@@ -254,6 +252,26 @@ class Workspace(QObject):
             self._retire_failed_admission(target, created=created_host)
             raise
         return target
+
+    def _admission_target(
+        self,
+        target: window_types.EditorWindow | None,
+        *,
+        new_window: bool,
+        select_new: bool,
+    ) -> tuple[window_types.EditorWindow | None, bool]:
+        """Pick the host for incoming work, and whether a new one is needed."""
+
+        def accepts(host: window_types.EditorWindow) -> bool:
+            return host.accepts_capture if select_new else host.eligible
+
+        if new_window:
+            # A window kept open with no tabs is the new window it would create
+            empty = next((w for w in self._windows if not w.pages and accepts(w)), None)
+            return (target, True) if empty is None else (empty, False)
+        if target is None or target not in self._windows or not accepts(target):
+            target = next((window for window in self._windows if accepts(window)), None)
+        return target, False
 
     def _retire_failed_admission(
         self, target: window_types.EditorWindow, *, created: bool

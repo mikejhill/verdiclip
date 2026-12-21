@@ -105,9 +105,6 @@ EMPTY_WINDOW_ACTIONS: Final = frozenset(
         "close",
         "help",
         "about",
-        "next_tab",
-        "previous_tab",
-        *(f"tab_{number}" for number in range(1, 10)),
     }
 )
 EMPTY_HINT: Final = (

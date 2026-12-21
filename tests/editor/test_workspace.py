@@ -518,6 +518,23 @@ def test_detached_window_inherits_keep_open_preference(
     assert detached.windowTitle() == "Preview"
 
 
+def test_new_window_capture_reuses_a_kept_empty_window(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
+) -> None:
+    """New-window admission fills an empty kept window instead of adding one."""
+    window = keep_empty(open_document(workspace, sample_image, tmp_path))
+    assert window.close_tab()
+    assert not window.action("next_tab").isEnabled()
+    assert not window.action("tab_1").isEnabled()
+    again = open_document(workspace, sample_image, tmp_path, title="B", new=True)
+    assert again is window
+    assert workspace.windows == (window,)
+    assert window.action("next_tab").isEnabled()
+    third = open_document(workspace, sample_image, tmp_path, title="C", new=True)
+    assert third is not window
+    assert len(workspace.windows) == 2
+
+
 def test_reorder_uses_page_identity_and_close_keeps_neighbor(
     workspace: Workspace, sample_image: QImage, tmp_path: Path
 ) -> None:
