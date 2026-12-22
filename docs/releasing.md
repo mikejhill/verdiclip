@@ -63,7 +63,7 @@ From 1.0.0 on, breaking changes bump the major version.
 
 | Commit | Example | Next version from 1.4.2 |
 | --- | --- | --- |
-| `fix:` / `perf:` | `fix: keep crop inside the image` | 1.4.3 |
+| `fix:` / `perf:` / `revert:` | `fix: keep crop inside the image` | 1.4.3 |
 | `feat:` | `feat: add blur obfuscation` | 1.5.0 |
 | `feat!:` / `BREAKING CHANGE:` | `feat!: new settings schema` | 2.0.0 |
 | others | `docs:`, `ci:`, `chore:`, `test:` … | no release |
