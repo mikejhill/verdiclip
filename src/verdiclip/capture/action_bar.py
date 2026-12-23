@@ -98,10 +98,14 @@ class ActionBar(QFrame):
         if column:
             across = 1 if tall <= self._host.height() else 2
         self._buttons = [_BarButton(action, self) for action in actions]
-        for index, button in enumerate(self._buttons):
-            self._grid.addWidget(button, index // across, index % across)
-            button.show()
-        self._grid.activate()
+        while True:
+            for index, button in enumerate(self._buttons):
+                self._grid.addWidget(button, index // across, index % across)
+                button.show()
+            self._grid.activate()
+            if across == 1 or self.sizeHint().width() <= self._host.width():
+                break
+            across -= 1  # A narrow monitor: wrap instead of losing Capture
         self.resize(self.sizeHint())
 
     def place(self, beside: QRect, within: QRect) -> None:

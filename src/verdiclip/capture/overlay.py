@@ -11,7 +11,17 @@ import math
 from collections.abc import Callable, Sequence
 from typing import ClassVar, Final, Protocol, override
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QElapsedTimer,
+    QEvent,
+    QObject,
+    QPoint,
+    QPointF,
+    QRectF,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
@@ -382,6 +392,7 @@ class SelectionOverlay(QWidget):
         self._shown: tuple[object, ...] | None = None
         self._finishing = False
         self._finger_id: int | None = None  # The finger in control
+        self._finger_time = QElapsedTimer()
         self._on_bar = False
         self._more = False  # The buttons list the Settings → Modifiers actions
         self._bar_state: object = None
@@ -903,6 +914,7 @@ class SelectionOverlay(QWidget):
         touch = self._shared.touch
         if self._on_bar or touch.down:
             return
+        self._finger_time.start()
         self._shared.begin_touch(self._geometry)
         touch.press(self._touched_at(point), self._geometry.scale, self._frozen.bounds)
         self._shared.changed.emit()
@@ -930,7 +942,8 @@ class SelectionOverlay(QWidget):
         else:
             tapped = touch.is_tap(at)
             touch.abandon()
-        if tapped:
+        hold = QGuiApplication.styleHints().mousePressAndHoldInterval()
+        if tapped and self._finger_time.elapsed() < hold:
             before = touch.picked
             if (
                 before is not None

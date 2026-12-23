@@ -6,7 +6,13 @@ from unittest.mock import Mock
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QCursor, QMouseEvent, QPointingDevice, QTouchEvent
+from PySide6.QtGui import (
+    QCursor,
+    QGuiApplication,
+    QMouseEvent,
+    QPointingDevice,
+    QTouchEvent,
+)
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QPushButton
 from pytestqt.qtbot import QtBot
@@ -256,6 +262,27 @@ def test_hold_does_not_cancel(
     assert finger.overlay.isVisible()
 
 
+@pytest.mark.parametrize("at", [(200, 200), (500, 80), (20, 20)])
+def test_lifting_after_a_hold_leaves_the_selection(
+    finger: Finger,
+    outcomes: list[str],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+    at: Spot,
+) -> None:
+    """UX-TCH-03: a hold is not a second tap, nor a tap on something else."""
+    finger.tap((200, 200))
+    before = finger.overlay.shared.touch.picked
+    hints = Mock(mousePressAndHoldInterval=lambda: 30)
+    monkeypatch.setattr(QGuiApplication, "styleHints", lambda: hints)
+    finger.down(at)
+    qtbot.wait(50)
+    finger.up(at)
+    settle(qtbot)
+    assert outcomes == []
+    assert finger.overlay.shared.touch.picked == before
+
+
 def test_second_finger_changes_nothing(finger: Finger) -> None:
     """UX-TCH-03: the first finger keeps control of the area."""
     finger.down((300, 200))
@@ -419,6 +446,15 @@ def test_long_list_fits_a_short_monitor(finger: Finger, qtbot: QtBot) -> None:
     bar = finger.overlay.action_bar
     assert finger.overlay.rect().contains(bar.geometry())
     assert len({b.x() for b in bar.buttons}) == 2
+
+
+def test_buttons_wrap_on_a_narrow_monitor(finger: Finger) -> None:
+    """UX-TCH-04: every button stays on a 280 px wide (portrait, scaled) monitor."""
+    finger.overlay.resize(280, 640)
+    finger.tap((200, 200))
+    bar = finger.overlay.action_bar
+    assert finger.overlay.rect().contains(bar.geometry())
+    assert all(bar.rect().contains(b.geometry()) for b in bar.buttons)
 
 
 def test_lost_contact_keeps_the_selection(finger: Finger) -> None:
