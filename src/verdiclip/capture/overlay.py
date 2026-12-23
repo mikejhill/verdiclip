@@ -1,20 +1,22 @@
 """Full-screen overlays for universal capture, one per monitor.
 
 Drag for a region, click for a window; held modifiers choose a scrolling
-capture or where the image goes (see ``ClickGestures``).
+capture or where the image goes (see ``ClickGestures``). A finger selects
+first and confirms with on-screen buttons (see ``TouchSelection``).
 """
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from typing import Final, Protocol, override
+from typing import ClassVar, Final, Protocol, override
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QCloseEvent,
     QColor,
     QCursor,
+    QEventPoint,
     QFont,
     QGuiApplication,
     QImage,
@@ -25,9 +27,11 @@ from PySide6.QtGui import (
     QPen,
     QScreen,
     QShowEvent,
+    QTouchEvent,
 )
 from PySide6.QtWidgets import QWidget
 
+from verdiclip.capture.action_bar import ActionBar, BarAction
 from verdiclip.capture.gestures import (
     ClickAction,
     ClickGestures,
@@ -44,6 +48,13 @@ from verdiclip.capture.pointer import (
     system_pointer,
     to_logical,
 )
+from verdiclip.capture.touch import (
+    HANDLE_REACH,
+    HANDLES,
+    TouchSelection,
+    from_finger,
+    touch_actions,
+)
 from verdiclip.geometry import Point, Rect
 
 DRAG_THRESHOLD: Final = 3.0
@@ -52,6 +63,11 @@ _MAX_STEPS: Final = 64  # Arrow steps whose late echoes are still recognized
 MAGNIFIER_SOURCE_PX: Final = 31  # Odd, so the cursor pixel sits dead center
 MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
+READOUT_HEIGHT: Final = 20
+TOUCH_HANDLE_PX: Final = 14
+# Windows repeats a tap as a mouse click just after the finger lifts. Closing
+# the overlay any sooner would let that click land on whatever is beneath it.
+TOUCH_SETTLE_MS: Final = 60
 DIM: Final = QColor(0, 0, 0, 110)
 ACCENT: Final = QColor(0, 120, 215)
 RETICLE: Final = QColor(255, 0, 0, 140)
@@ -107,6 +123,30 @@ class SharedSelection(QObject):
         self._modifiers = Qt.KeyboardModifier.NoModifier
         self._steps: list[tuple[Point, Point]] = []  # Arrow targets, Qt echoes
         self._still_on: Callable[[], bool] | None = None
+        self._touch = TouchSelection()
+        self._touched: ScreenGeometry | None = None
+
+    @property
+    def touch(self) -> TouchSelection:
+        """Return what a finger has selected."""
+        return self._touch
+
+    @property
+    def touched(self) -> ScreenGeometry | None:
+        """Return the monitor last touched, where the touch buttons show."""
+        return self._touched
+
+    def begin_touch(self, screen: ScreenGeometry) -> None:
+        """Let a finger on ``screen`` take over from an unfinished mouse press."""
+        self._touched = screen
+        self._anchor = None
+        self._dragging = False
+
+    def end_touch(self) -> None:
+        """Drop the touch selection: the mouse took over."""
+        self._touch = TouchSelection()
+        self._touched = None
+        self.changed.emit()
 
     @property
     def modifiers(self) -> Qt.KeyboardModifier:
@@ -302,6 +342,9 @@ class SelectionOverlay(QWidget):
     or a click on any of them acts at the pointer wherever it is.
     """
 
+    # Whether a finger can draw an area, or only tap a point
+    draws_areas: ClassVar[bool] = True
+
     region_chosen = Signal(object, object)  # Rect (physical), ClickOutput
     window_chosen = Signal(object, str, object)  # Rect (physical), title, ClickOutput
     # Point (physical), window title, whether to start from the top, ClickOutput
@@ -338,6 +381,12 @@ class SelectionOverlay(QWidget):
         self._qt_pointer = QtPointer(lambda: shared.screens)
         self._shown: tuple[object, ...] | None = None
         self._finishing = False
+        self._finger_id: int | None = None  # The finger in control
+        self._on_bar = False
+        self._more = False  # The buttons list the Settings → Modifiers actions
+        self._bar_state: object = None
+        self._bar = ActionBar(self)
+        self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
@@ -370,6 +419,11 @@ class SelectionOverlay(QWidget):
         return self._geometry
 
     @property
+    def action_bar(self) -> ActionBar:
+        """Return the touch buttons."""
+        return self._bar
+
+    @property
     def shared(self) -> SharedSelection:
         """Return the selection this overlay shares with the other monitors."""
         return self._shared
@@ -397,6 +451,9 @@ class SelectionOverlay(QWidget):
         try:
             painter.drawImage(QPointF(0, 0), self._image)
             painter.fillRect(self.rect(), DIM)
+            if self._shared.touch.active:
+                self._paint_touch(painter)
+                return
             self._paint_target(painter)
             self._paint_crosshair(painter)
             cursor = self._local_cursor()
@@ -411,11 +468,7 @@ class SelectionOverlay(QWidget):
         selection = self.selection()
         if selection is not None:
             area = self._shared.area()
-            size = (
-                f"{int(area.width)} × {int(area.height)}"  # noqa: RUF001
-                if area is not None and here
-                else ""
-            )
+            size = _size_label(area) if area is not None and here else ""
             hint = self.action().describe(dragging=True) if here else ""
             self._reveal(painter, selection, _join(size, hint))
             return
@@ -425,6 +478,59 @@ class SelectionOverlay(QWidget):
             # window reaches onto light up their part of it
             label = _join(window.title, self.action().describe()) if here else ""
             self._reveal(painter, self._geometry.local_rect(window.bounds), label)
+
+    def _paint_touch(self, painter: QPainter) -> None:
+        """Show what Capture would take, and what a finger is covering."""
+        touch = self._shared.touch
+        picked = touch.picked
+        if picked is not None:
+            area = picked.area
+            title = ""
+            if area is None:
+                window = self._window_at(picked.at)
+                title = window.title if window is not None else "Whole screen"
+                screen = self._shared.screen_at(picked.at) or self._geometry
+                area = window.bounds if window is not None else screen.physical
+            else:
+                title = _size_label(area)
+            here = area.intersected(self._geometry.physical)
+            if not here.is_empty:
+                label = title if self._shows_bar() else ""
+                self._reveal(painter, self._geometry.local_rect(here), label)
+            if picked.area is not None:
+                self._paint_handles(painter, picked.area)
+        if touch.finger is not None and touch.focus is not None:
+            self._paint_readout(painter, touch.finger, touch.focus)
+
+    def _paint_handles(self, painter: QPainter, area: Rect) -> None:
+        """Draw the handles of a drawn area that are on this monitor."""
+        painter.setPen(QPen(ACCENT, 2))
+        painter.setBrush(Qt.GlobalColor.white)
+        size = TOUCH_HANDLE_PX
+        for handle in HANDLES:
+            at = self._geometry.to_local(handle.on(area))
+            painter.drawRect(QRectF(at.x - size / 2, at.y - size / 2, size, size))
+
+    def _paint_readout(self, painter: QPainter, finger: Point, focus: Point) -> None:
+        """Show the point being placed in the corner farthest from the finger."""
+        if self._shared.touched != self._geometry:
+            return
+        at = self._geometry.to_local(finger)
+        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
+        margin = MAGNIFIER_OFFSET
+        x = margin if at.x > self.width() / 2 else self.width() - size - margin
+        height = READOUT_HEIGHT + (size + READOUT_HEIGHT if self._show_magnifier else 0)
+        y = margin if at.y > self.height() / 2 else self.height() - height - margin
+        if self._show_magnifier:
+            self._paint_loupe(painter, self._geometry.to_local(focus), x, y)
+        picked = self._shared.touch.picked
+        if picked is not None and picked.area is not None:
+            box = QRectF(x, y + height - READOUT_HEIGHT, size, READOUT_HEIGHT)
+            painter.fillRect(box, QColor(20, 20, 20, 220))
+            painter.setPen(Qt.GlobalColor.white)
+            painter.drawText(
+                box, int(Qt.AlignmentFlag.AlignCenter.value), _size_label(picked.area)
+            )
 
     def _reveal(self, painter: QPainter, area: Rect, label: str) -> None:
         """Undim ``area``, outline it, and show ``label`` (if any) beside it."""
@@ -468,18 +574,23 @@ class SelectionOverlay(QWidget):
 
     def _paint_magnifier(self, painter: QPainter, cursor: Point) -> None:
         """Draw a 4x loupe of the pixels around the cursor (UX-CAP-06)."""
+        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
+        x = round(cursor.x) + MAGNIFIER_OFFSET
+        y = round(cursor.y) + MAGNIFIER_OFFSET
+        if x + size > self.width():
+            x = round(cursor.x) - MAGNIFIER_OFFSET - size
+        if y + size + READOUT_HEIGHT > self.height():
+            y = round(cursor.y) - MAGNIFIER_OFFSET - size - READOUT_HEIGHT
+        self._paint_loupe(painter, cursor, x, y)
+
+    def _paint_loupe(self, painter: QPainter, cursor: Point, x: int, y: int) -> None:
+        """Draw the loupe for ``cursor`` with its corner at ``x``, ``y``."""
         px, py = self._cursor_pixel(cursor)
         half = MAGNIFIER_SOURCE_PX // 2
         patch = self._patch(
             Rect(px - half, py - half, MAGNIFIER_SOURCE_PX, MAGNIFIER_SOURCE_PX)
         )
         size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
-        x = round(cursor.x) + MAGNIFIER_OFFSET
-        y = round(cursor.y) + MAGNIFIER_OFFSET
-        if x + size > self.width():
-            x = round(cursor.x) - MAGNIFIER_OFFSET - size
-        if y + size + 20 > self.height():
-            y = round(cursor.y) - MAGNIFIER_OFFSET - size - 20
         target = QRectF(x, y, size, size)
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, on=False)
@@ -491,7 +602,7 @@ class SelectionOverlay(QWidget):
         painter.drawRect(target.adjusted(-2, -2, 2, 2))
         painter.setPen(QPen(Qt.GlobalColor.white, 2))
         painter.drawRect(target)
-        coords = QRectF(x, y + size, size, 20)
+        coords = QRectF(x, y + size, size, READOUT_HEIGHT)
         painter.fillRect(coords, QColor(20, 20, 20, 220))
         painter.setPen(Qt.GlobalColor.white)
         painter.drawText(coords, int(Qt.AlignmentFlag.AlignCenter.value), f"{px}, {py}")
@@ -555,13 +666,18 @@ class SelectionOverlay(QWidget):
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Start a selection on left press; cancel on right press.
 
-        A left press while an ``Enter`` selection is open finishes it there.
+        A left press while an ``Enter`` selection is open finishes it there,
+        and a press after a touch starts over with the mouse.
         """
+        if from_finger(event):
+            return  # A hold arrives as a right-click, which must not cancel
         if event.button() == Qt.MouseButton.RightButton:
             self.cancelled.emit()
             return
         if event.button() != Qt.MouseButton.LeftButton:
             return
+        if self._shared.touch.active:
+            self._shared.end_touch()
         at = self._physical(event)
         self._shared.set_modifiers(event.modifiers())
         if self._shared.pressed:
@@ -571,7 +687,17 @@ class SelectionOverlay(QWidget):
 
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        """Track the pointer, here or (while pressed) over another monitor."""
+        """Track the pointer, here or (while pressed) over another monitor.
+
+        A touch selection waits for its buttons, so passing over it with the
+        mouse leaves it alone.
+        """
+        if from_finger(event) or self._shared.touch.picked is not None:
+            return
+        if self._shared.touch.active:
+            if self._shared.touch.down:
+                return
+            self._shared.end_touch()
         self._shared.set_modifiers(event.modifiers())
         self._shared.move_to(self._physical(event))
 
@@ -583,6 +709,8 @@ class SelectionOverlay(QWidget):
         Ctrl+click is a scrolling capture of the panel under the pointer from
         the current position down, and Ctrl+Alt+click of the whole pane.
         """
+        if from_finger(event):
+            return
         if event.button() != Qt.MouseButton.LeftButton or not self._shared.pressed:
             return
         self._finish(self._physical(event), event.modifiers())
@@ -592,12 +720,15 @@ class SelectionOverlay(QWidget):
     ) -> None:
         """End the press at ``at``: report a region, a window, or that monitor."""
         action = resolve_action(self._gestures, modifiers)
-        output: ClickOutput = action.output
         area = self._shared.release(at)
-        if area is not None:
-            if area.width >= DRAG_THRESHOLD and area.height >= DRAG_THRESHOLD:
-                self.region_chosen.emit(area, output)
-            return
+        if area is None:
+            self._choose_at(at, action)
+        elif area.width >= DRAG_THRESHOLD and area.height >= DRAG_THRESHOLD:
+            self.region_chosen.emit(area, action.output)
+
+    def _choose_at(self, at: Point, action: ClickAction) -> None:
+        """Report what a click at ``at`` captures."""
+        output: ClickOutput = action.output
         window = self._window_at(at)
         if action.target.scrolls:
             title = window.title if window is not None else ""
@@ -624,6 +755,8 @@ class SelectionOverlay(QWidget):
         if event.key() in {Qt.Key.Key_Return, Qt.Key.Key_Enter}:
             self._enter()
             return
+        if self._shared.touch.picked is not None:
+            return  # The arrow keys steer the cursor, which touch does not use
         distance = 10 if event.modifiers() & Qt.KeyboardModifier.ControlModifier else 1
         moves = {
             Qt.Key.Key_Left: Point(-distance, 0),
@@ -690,6 +823,9 @@ class SelectionOverlay(QWidget):
 
         Works from whichever overlay has focus, wherever the pointer is.
         """
+        if self._shared.touch.picked is not None:
+            self.confirm()
+            return
         pointer = self._shared.pointer
         if pointer is None:
             return
@@ -725,13 +861,181 @@ class SelectionOverlay(QWidget):
     def leaveEvent(self, event: QEvent) -> None:
         """Hide the crosshair when the cursor moves to another monitor."""
         del event
-        if not self._shared.pressed:
+        if not self._shared.pressed and not self._shared.touch.active:
             self.sync_cursor()
+
+    # Touch: select, adjust, confirm
+
+    @override
+    def event(self, event: QEvent) -> bool:
+        """Take touches directly; the mouse events Windows adds are repeats."""
+        if isinstance(event, QTouchEvent):
+            self._on_touch(event)
+            event.accept()
+            return True
+        return super().event(event)
+
+    def _on_touch(self, event: QTouchEvent) -> None:
+        """Follow the first finger down; others do nothing."""
+        points = event.points()
+        if event.type() == QEvent.Type.TouchBegin and points:
+            self._finger_id = points[0].id()
+        point = next((p for p in points if p.id() == self._finger_id), None)
+        if event.type() == QEvent.Type.TouchCancel:
+            self._finger_id = None
+            self._on_bar = False
+            self._bar.finger_up(QPoint(-1, -1))
+            self._shared.touch.abandon()
+            self._shared.changed.emit()
+        elif point is None:
+            return
+        elif point.state() == QEventPoint.State.Pressed:
+            self._finger_down(point)
+        elif point.state() == QEventPoint.State.Released:
+            self._finger_id = None
+            self._finger_up(point)
+        elif point.state() == QEventPoint.State.Updated:
+            self._finger_moved(point)
+
+    def _finger_down(self, point: QEventPoint) -> None:
+        """Press a button, take hold of the selection, or start a new one."""
+        self._on_bar = self._bar.finger_down(point.position().toPoint())
+        touch = self._shared.touch
+        if self._on_bar or touch.down:
+            return
+        self._shared.begin_touch(self._geometry)
+        touch.press(self._touched_at(point), self._geometry.scale, self._frozen.bounds)
+        self._shared.changed.emit()
+
+    def _finger_moved(self, point: QEventPoint) -> None:
+        """Drag the selection, or slide off a button to spare it."""
+        if self._on_bar:
+            self._bar.finger_moved(point.position().toPoint())
+        elif self.draws_areas:
+            self._shared.touch.move(self._touched_at(point))
+            self._shared.changed.emit()
+
+    def _finger_up(self, point: QEventPoint) -> None:
+        """Press the button, keep the area, or select what was tapped."""
+        if self._on_bar:
+            self._on_bar = False
+            button = self._bar.finger_up(point.position().toPoint())
+            if button is not None:
+                QTimer.singleShot(TOUCH_SETTLE_MS, button, button.click)
+            return
+        at = self._touched_at(point)
+        touch = self._shared.touch
+        if self.draws_areas:
+            tapped = touch.release(at)
+        else:
+            tapped = touch.is_tap(at)
+            touch.abandon()
+        if tapped:
+            before = touch.picked
+            if (
+                before is not None
+                and before.area is None
+                and self._again(before.at, at)
+            ):
+                QTimer.singleShot(TOUCH_SETTLE_MS, self, self.confirm)
+            else:
+                touch.pick(at)
+        self._more = False
+        self._shared.changed.emit()
+
+    def _again(self, before: Point, at: Point) -> bool:
+        """Return True if a tap at ``at`` repeats the one at ``before``."""
+        window = self._window_at(at)
+        if window is not self._window_at(before):
+            return False
+        return window is not None or self._shared.screen_at(
+            at
+        ) == self._shared.screen_at(before)
+
+    def _touched_at(self, point: QEventPoint) -> Point:
+        """Return a finger's position in physical desktop pixels."""
+        pos = point.globalPosition()
+        return self._shared.to_physical(Point(pos.x(), pos.y()))
+
+    def confirm(self, action: ClickAction | None = None) -> None:
+        """Capture the touch selection, by default as a plain click would."""
+        picked = self._shared.touch.picked
+        if picked is None or self._finishing:
+            return
+        chosen = action if action is not None else self.action()
+        if picked.area is not None:
+            self.region_chosen.emit(picked.area, chosen.output)
+            return
+        self._shared.move_to(picked.at)
+        self._choose_at(picked.at, chosen)
+
+    def touch_buttons(self) -> list[BarAction]:
+        """Return the buttons for the touch selection as it is."""
+        cancel = BarAction("Cancel", self.cancelled.emit)
+        picked = self._shared.touch.picked
+        if picked is None:
+            return [cancel]
+        listed = touch_actions(self._gestures, drawn=picked.area is not None)
+        if self._more:
+            return [
+                BarAction("Back", lambda: self._show_more(on=False)),
+                *(
+                    BarAction(label, lambda action=action: self.confirm(action))
+                    for label, action in listed
+                ),
+            ]
+        more = [BarAction("More", lambda: self._show_more(on=True))] if listed else []
+        return [cancel, *more, BarAction("Capture", self.confirm, primary=True)]
+
+    def _show_more(self, *, on: bool) -> None:
+        """Swap the buttons for the list of other actions, or back."""
+        self._more = on
+        self._update_bar()
+
+    def _shows_bar(self) -> bool:
+        """Return True while the touch buttons belong on this monitor."""
+        touch = self._shared.touch
+        return (
+            touch.active and not touch.down and self._shared.touched == self._geometry
+        )
+
+    def _update_bar(self) -> None:
+        """Show the buttons beside the selection, out of the way of a finger."""
+        if not self._shows_bar():
+            self._bar.hide()
+            self._bar_state = None
+            return
+        picked = self._shared.touch.picked
+        state = (picked, self._more)
+        if state == self._bar_state:
+            return
+        self._bar_state = state
+        self._bar.set_actions(self.touch_buttons(), column=self._more)
+        beside = self.rect()
+        if picked is not None:
+            window = self._window_at(picked.at)
+            area = picked.area or (window.bounds if window is not None else None)
+            here = (area or self._geometry.physical).intersected(
+                self._geometry.physical
+            )
+            if not here.is_empty:
+                local = self._geometry.local_rect(here)
+                beside = QRectF(
+                    local.x, local.y, local.width, local.height
+                ).toAlignedRect()
+                if picked.area is not None:  # Leave its handles reachable
+                    reach = int(HANDLE_REACH)
+                    beside.adjust(-reach, -reach, reach, reach)
+        self._bar.place(beside, self.rect())
+        self._bar.show()
+        self._bar.raise_()
 
     # Internals
 
     def _on_shared_changed(self) -> None:
         """Repaint when what this monitor shows has changed."""
+        self._update_bar()
+        touch = self._shared.touch
         shown = (
             self._local_cursor(),
             self.selection(),
@@ -739,6 +1043,10 @@ class SelectionOverlay(QWidget):
             self._pointer_here() is not None,
             self._shared.area(),
             self._shared.modifiers,
+            touch.active,
+            touch.picked,
+            touch.finger,
+            touch.down,
         )
         if shown != self._shown:
             self._shown = shown
@@ -793,6 +1101,11 @@ def _held(event: QKeyEvent, *, pressed: bool) -> Qt.KeyboardModifier:
     if flag is None:
         return held
     return held | flag if pressed else held & ~flag
+
+
+def _size_label(area: Rect) -> str:
+    """Return the size of ``area`` in physical pixels."""
+    return f"{int(area.width)} × {int(area.height)}"  # noqa: RUF001
 
 
 def _join(*parts: str) -> str:

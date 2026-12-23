@@ -1,0 +1,522 @@
+"""Capturing with a finger: select, adjust, confirm."""
+
+from __future__ import annotations
+
+from unittest.mock import Mock
+
+import pytest
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QCursor, QMouseEvent, QPointingDevice, QTouchEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QPushButton
+from pytestqt.qtbot import QtBot
+from tests.ux.test_app_journeys import AppFactory
+from tests.ux.test_app_journeys import (
+    make_app as make_app,  # noqa: PLC0414 - pytest fixture
+)
+from tests.ux.test_capture_journeys import CaptureOf, FakeDesktop, FakeWindows
+from tests.ux.test_capture_journeys import (
+    desktop as desktop,  # noqa: PLC0414 - pytest fixture
+)
+from tests.ux.test_capture_journeys import (
+    service as service,  # noqa: PLC0414 - pytest fixture
+)
+from tests.ux.test_capture_journeys import (
+    windows as windows,  # noqa: PLC0414 - pytest fixture
+)
+from tests.ux.test_scrolling_journeys import prepare, tall_image
+
+from verdiclip.capture.gestures import ClickOutput
+from verdiclip.capture.models import CaptureMode
+from verdiclip.capture.overlay import TOUCH_SETTLE_MS, SelectionOverlay
+from verdiclip.capture.scrolling import ScrollResult
+from verdiclip.capture.service import CaptureService
+from verdiclip.capture.stop_button import StopButton
+from verdiclip.geometry import Point, Rect
+
+pytestmark = pytest.mark.ux
+
+type Spot = tuple[int, int]
+
+
+class Finger:
+    """Touch an overlay the way Windows reports it.
+
+    Each contact also arrives as mouse events from the touchscreen once the
+    finger lifts, which must change nothing.
+    """
+
+    _device: QPointingDevice | None = None
+
+    def __init__(self, qtbot: QtBot, overlay: SelectionOverlay) -> None:
+        self._qtbot = qtbot
+        self.overlay = overlay
+        if Finger._device is None:
+            Finger._device = QTest.createTouchDevice()
+        self._touchscreen = Finger._device
+
+    def down(self, at: Spot, finger: int = 0) -> None:
+        """Put a finger down."""
+        QTest.touchEvent(self.overlay, self._touchscreen).press(
+            finger, QPoint(*at), self.overlay
+        ).commit()
+
+    def move(self, *path: Spot) -> None:
+        """Slide the finger."""
+        for at in path:
+            QTest.touchEvent(self.overlay, self._touchscreen).move(
+                0, QPoint(*at), self.overlay
+            ).commit()
+
+    def up(self, at: Spot) -> None:
+        """Lift the finger, then repeat it as a click like Windows does."""
+        QTest.touchEvent(self.overlay, self._touchscreen).release(
+            0, QPoint(*at), self.overlay
+        ).commit()
+        self.repeat_as_mouse(at, Qt.MouseButton.LeftButton)
+
+    def repeat_as_mouse(self, at: Spot, button: Qt.MouseButton) -> None:
+        """Send the mouse click Windows makes of a touch."""
+        spot = QPointF(*at)
+        for kind, held in (
+            (QEvent.Type.MouseButtonPress, button),
+            (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+        ):
+            target = self.overlay.childAt(spot.toPoint()) or self.overlay
+            QApplication.sendEvent(
+                target,
+                QMouseEvent(
+                    kind,
+                    QPointF(target.mapFrom(self.overlay, spot.toPoint())),
+                    QPointF(self.overlay.mapToGlobal(spot.toPoint())),
+                    button,
+                    held,
+                    Qt.KeyboardModifier.NoModifier,
+                    self._touchscreen,
+                ),
+            )
+
+    def tap(self, at: Spot, roll: Spot = (0, 0)) -> None:
+        """Tap, with the finger rolling by ``roll``."""
+        end = (at[0] + roll[0], at[1] + roll[1])
+        self.down(at)
+        if roll != (0, 0):
+            self.move(end)
+        self.up(end)
+
+    def drag(self, start: Spot, end: Spot) -> None:
+        """Drag and lift."""
+        self.down(start)
+        self.move(((start[0] + end[0]) // 2, (start[1] + end[1]) // 2), end)
+        self.up(end)
+
+    def labels(self) -> list[str]:
+        """Return the buttons on screen."""
+        bar = self.overlay.action_bar
+        return [b.text() for b in bar.buttons] if bar.isVisible() else []
+
+    def press(self, label: str) -> None:
+        """Tap the button ``label``."""
+        button = self.button(label)
+        spot = button.mapTo(self.overlay, button.rect().center())
+        self.tap((spot.x(), spot.y()))
+
+    def button(self, label: str) -> QPushButton:
+        """Return the visible button ``label``."""
+        return next(b for b in self.overlay.action_bar.buttons if b.text() == label)
+
+    def area(self) -> Rect | None:
+        """Return the drawn area waiting for confirmation."""
+        picked = self.overlay.shared.touch.picked
+        return picked.area if picked is not None else None
+
+
+@pytest.fixture
+def finger(service: CaptureService, qtbot: QtBot) -> Finger:
+    """A finger over an open universal capture, the mouse resting elsewhere."""
+    QCursor.setPos(QPoint(20, 700))
+    service.capture_region()
+    qtbot.waitUntil(lambda: bool(service.overlays))
+    return Finger(qtbot, service.overlays[0])
+
+
+@pytest.fixture
+def outcomes(service: CaptureService) -> list[str]:
+    """What the capture did."""
+    seen: list[str] = []
+    service.captured.connect(lambda _: seen.append("captured"))
+    service.cancelled.connect(lambda: seen.append("cancelled"))
+    service.scroll_requested.connect(lambda *_: seen.append("scroll"))
+    return seen
+
+
+def settle(qtbot: QtBot) -> None:
+    """Outlast the pause between a tap and what it does."""
+    qtbot.wait(TOUCH_SETTLE_MS * 2)
+
+
+@pytest.mark.parametrize("roll", [(0, 0), (6, 1), (6, 5), (-8, 8)])
+def test_tap_selects_the_window_and_waits(
+    finger: Finger, outcomes: list[str], qtbot: QtBot, roll: Spot
+) -> None:
+    """UX-TCH-01: a tap, even a rolling one, selects; nothing is captured yet."""
+    before = finger.overlay.grab().toImage().pixelColor(300, 200)
+
+    finger.tap((200, 200), roll)
+
+    settle(qtbot)
+    assert outcomes == []
+    assert finger.labels() == ["Cancel", "More", "Capture"]
+    shown = finger.overlay.grab().toImage().pixelColor(300, 200)
+    assert shown.lightness() > before.lightness(), "the window should be undimmed"
+
+
+def test_capture_button_takes_the_selected_window(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-01: Capture delivers the window that was tapped."""
+    finger.tap((200, 200))
+
+    with qtbot.waitSignal(service.captured) as signal:
+        finger.press("Capture")
+
+    capture = CaptureOf.signal(signal)
+    assert (capture.mode, capture.title) == (CaptureMode.WINDOW, "Dialog")
+    assert capture.area == Rect(120, 120, 200, 150)
+    assert not service.is_selecting
+
+
+def test_second_tap_on_the_window_captures_it(
+    finger: Finger, service: CaptureService, outcomes: list[str], qtbot: QtBot
+) -> None:
+    """UX-TCH-01: a second tap confirms; a tap on another window reselects."""
+    finger.tap((200, 200))
+    finger.tap((500, 80))
+    settle(qtbot)
+    assert outcomes == []
+
+    with qtbot.waitSignal(service.captured) as signal:
+        finger.tap((520, 90))
+
+    assert CaptureOf.signal(signal).title == "Editor"
+
+
+def test_tap_off_every_window_selects_the_monitor(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-01: with no window under the finger, the monitor is selected."""
+    finger.tap((20, 20))
+    with qtbot.waitSignal(service.captured) as signal:
+        finger.press("Capture")
+    screen = finger.overlay.screen_geometry.physical
+    assert CaptureOf.signal(signal).area == screen
+
+
+def test_dragged_area_waits_and_can_be_adjusted(
+    finger: Finger, service: CaptureService, outcomes: list[str], qtbot: QtBot
+) -> None:
+    """UX-TCH-02: lifting keeps the area; handles and the inside adjust it."""
+    finger.drag((300, 200), (500, 350))
+    settle(qtbot)
+    assert outcomes == []
+    assert finger.area() == Rect(300, 200, 200, 150)
+
+    # 9 px off the corner: the corner keeps that distance from the finger
+    finger.drag((507, 356), (527, 366))
+    assert finger.area() == Rect(300, 200, 220, 160)
+    finger.drag((410, 280), (440, 270))  # Inside: moves
+    assert finger.area() == Rect(330, 190, 220, 160)
+    finger.tap((440, 270), (5, 5))  # A wobbly tap inside moves nothing
+    assert finger.area() == Rect(330, 190, 220, 160)
+
+    with qtbot.waitSignal(service.captured) as signal:
+        finger.press("Capture")
+    capture = CaptureOf.signal(signal)
+    assert capture.mode is CaptureMode.REGION
+    assert (capture.image.width(), capture.image.height()) == (220, 160)
+
+
+def test_drag_outside_starts_over_and_a_sliver_does_not(finger: Finger) -> None:
+    """UX-TCH-02: a new drag replaces the area; one with no height is ignored."""
+    finger.drag((300, 200), (400, 300))
+    finger.drag((500, 400), (600, 400))
+    assert finger.area() == Rect(300, 200, 100, 100)
+    finger.drag((500, 400), (600, 450))
+    assert finger.area() == Rect(500, 400, 100, 50)
+
+
+def test_hold_does_not_cancel(
+    finger: Finger, outcomes: list[str], qtbot: QtBot
+) -> None:
+    """UX-TCH-03: Windows turns a hold into a right-click; it does nothing."""
+    finger.down((200, 200))
+    finger.repeat_as_mouse((200, 200), Qt.MouseButton.RightButton)
+    settle(qtbot)
+    assert outcomes == []
+    assert finger.overlay.isVisible()
+
+
+def test_second_finger_changes_nothing(finger: Finger) -> None:
+    """UX-TCH-03: the first finger keeps control of the area."""
+    finger.down((300, 200))
+    finger.move((400, 300))
+    touch = QTest.touchEvent(finger.overlay, finger._touchscreen)
+    touch.stationary(0).press(1, QPoint(50, 50), finger.overlay).commit()
+    touch = QTest.touchEvent(finger.overlay, finger._touchscreen)
+    touch.stationary(0).move(1, QPoint(90, 90), finger.overlay).commit()
+    assert finger.area() == Rect(300, 200, 100, 100)
+
+
+@pytest.mark.parametrize("picked", [False, True])
+def test_cancel_button_closes_the_overlay(
+    finger: Finger,
+    service: CaptureService,
+    outcomes: list[str],
+    qtbot: QtBot,
+    picked: bool,  # noqa: FBT001 - test case
+) -> None:
+    """UX-TCH-04: Cancel is offered after any touch, with or without a selection."""
+    finger.drag((200, 200), (300, 300 if picked else 200))
+    assert ("Capture" in finger.labels()) is picked
+    with qtbot.waitSignal(service.cancelled):
+        finger.press("Cancel")
+    assert outcomes == ["cancelled"]
+    assert not service.is_selecting
+
+
+def test_sliding_off_a_button_spares_it(
+    finger: Finger, outcomes: list[str], qtbot: QtBot
+) -> None:
+    """UX-TCH-04: a finger that leaves the button before lifting presses nothing."""
+    finger.tap((200, 200))
+    button = finger.button("Cancel")
+    spot = button.mapTo(finger.overlay, button.rect().center())
+    finger.down((spot.x(), spot.y()))
+    finger.move((spot.x() - 200, spot.y()))
+    finger.up((spot.x() - 200, spot.y()))
+    settle(qtbot)
+    assert outcomes == []
+    assert finger.labels() == ["Cancel", "More", "Capture"]
+
+
+def test_more_lists_the_modifier_actions(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-05: every action the modifier keys reach has a button."""
+    finger.drag((300, 200), (400, 300))
+    finger.press("More")
+    qtbot.waitUntil(lambda: "Back" in finger.labels())
+    assert finger.labels() == [
+        "Back",
+        "Clipboard only",
+        "File only",
+        "Clipboard and file",
+    ]
+    finger.press("Back")
+    qtbot.waitUntil(lambda: "Capture" in finger.labels())
+    finger.press("More")
+    qtbot.waitUntil(lambda: "Back" in finger.labels())
+    with qtbot.waitSignal(service.captured) as signal:
+        finger.press("Clipboard only")
+    assert CaptureOf.signal(signal).output is ClickOutput.CLIPBOARD
+
+
+def test_more_starts_a_scrolling_capture(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-05: scrolling is offered for a tapped window."""
+    finger.tap((200, 200))
+    finger.press("More")
+    qtbot.waitUntil(lambda: "Back" in finger.labels())
+    assert "Scroll: from here down" in finger.labels()
+    with qtbot.waitSignal(service.scroll_requested) as signal:
+        finger.press("Scroll: whole pane")
+    assert signal.args == [Point(200, 200), "Dialog", True, ClickOutput.DEFAULT]
+    assert service.by_touch
+
+
+@pytest.mark.parametrize("magnifier", [True, False])
+def test_readout_stays_away_from_the_finger(
+    finger: Finger,
+    magnifier: bool,  # noqa: FBT001 - test case
+) -> None:
+    """UX-TCH-06: the point being placed shows in the far corner while dragging."""
+    overlay = finger.overlay
+    overlay._show_magnifier = magnifier
+    finger.down((60, 60))
+    finger.move((160, 140))
+    image = overlay.grab().toImage()
+    far = (overlay.width() - 28, overlay.height() - 26)
+    finger.move((165, 140))
+    finger.up((165, 140))
+    lifted = overlay.grab().toImage()
+    assert image.pixelColor(*far) != lifted.pixelColor(*far)
+
+
+@pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])
+def test_keyboard_still_works_after_a_touch(
+    finger: Finger, outcomes: list[str], key: Qt.Key
+) -> None:
+    """UX-TCH-07: Enter confirms and Esc cancels a touch selection."""
+    finger.drag((300, 200), (400, 300))
+    QTest.keyClick(finger.overlay, Qt.Key.Key_Left)
+    assert finger.area() == Rect(300, 200, 100, 100)
+    QTest.keyClick(finger.overlay, key)
+    assert outcomes == ["captured" if key is Qt.Key.Key_Return else "cancelled"]
+
+
+def test_mouse_takes_over_after_a_touch(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-07: moving the mouse keeps the selection; pressing it starts over."""
+    finger.drag((300, 200), (400, 300))
+    QTest.mouseMove(finger.overlay, QPoint(30, 30))
+    assert finger.area() == Rect(300, 200, 100, 100)
+    with qtbot.waitSignal(service.captured) as signal:
+        QTest.mouseClick(
+            finger.overlay, Qt.MouseButton.LeftButton, pos=QPoint(200, 200)
+        )
+    assert CaptureOf.signal(signal).title == "Dialog"
+
+
+def test_buttons_work_with_the_mouse(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-07: the buttons take a mouse click too."""
+    finger.tap((200, 200))
+    with qtbot.waitSignal(service.captured):
+        QTest.mouseClick(finger.button("Capture"), Qt.MouseButton.LeftButton)
+
+
+@pytest.mark.parametrize(
+    "bounds",
+    [
+        Rect(0, 0, 800, 800),
+        Rect(0, 500, 300, 300),
+        Rect(700, 0, 100, 60),
+        Rect(100, 100, 50, 50),
+    ],
+)
+def test_buttons_are_large_and_on_screen(
+    finger: Finger, windows: FakeWindows, desktop: FakeDesktop, bounds: Rect
+) -> None:
+    """UX-TCH-04: buttons are at least 48 high and never off the monitor."""
+    del windows, desktop
+    finger.drag(
+        (int(bounds.x), int(bounds.y)), (int(bounds.right) - 1, int(bounds.bottom) - 1)
+    )
+    bar = finger.overlay.action_bar
+    assert finger.overlay.rect().contains(bar.geometry())
+    assert all(b.height() >= 48 and b.width() >= 48 for b in bar.buttons)
+
+
+def test_long_list_fits_a_short_monitor(finger: Finger, qtbot: QtBot) -> None:
+    """UX-TCH-05: the list uses two columns when one would leave the monitor."""
+    finger.overlay.resize(700, 400)
+    finger.tap((200, 200))
+    finger.press("More")
+    qtbot.waitUntil(lambda: "Back" in finger.labels())
+    bar = finger.overlay.action_bar
+    assert finger.overlay.rect().contains(bar.geometry())
+    assert len({b.x() for b in bar.buttons}) == 2
+
+
+def test_lost_contact_keeps_the_selection(finger: Finger) -> None:
+    """UX-TCH-03: when Windows takes the contact away, the last area returns."""
+    finger.drag((300, 200), (400, 300))
+    finger.down((500, 400))
+    finger.move((600, 500))
+    cancel = QTouchEvent(QEvent.Type.TouchCancel, finger._touchscreen)
+    QApplication.sendEvent(finger.overlay, cancel)
+    assert finger.area() == Rect(300, 200, 100, 100)
+    assert finger.labels() == ["Cancel", "More", "Capture"]
+
+
+def test_second_tap_and_enter_scroll_from_the_top(
+    make_app: AppFactory, qtbot: QtBot
+) -> None:
+    """UX-TCH-08: tapping the marked point again, or Enter, means From top."""
+    app = make_app()
+    scrolling = app.controller._scrolling
+    for confirm in ("tap", "enter"):
+        helper = prepare(app)
+        app.controller.capture_scrolling()
+        qtbot.waitUntil(lambda: bool(scrolling.overlays))
+        finger = Finger(qtbot, scrolling.overlays[0])
+        finger.tap((30, 40))
+        finger.overlay.grab()  # Paints the marker
+        if confirm == "tap":
+            finger.tap((32, 41))
+        else:
+            QTest.keyClick(finger.overlay, Qt.Key.Key_Return)
+        start = helper.start
+        assert isinstance(start, Mock)
+        qtbot.waitUntil(lambda start=start: start.called)
+        start.assert_called_once_with(Point(30, 40), from_top=True)
+        helper.finished.emit(ScrollResult(None, "no", 0))
+
+
+@pytest.mark.parametrize(
+    ("button", "from_top"), [("From top", True), ("From here", False)]
+)
+def test_scrolling_chooser_by_touch(
+    make_app: AppFactory,
+    qtbot: QtBot,
+    button: str,
+    from_top: bool,  # noqa: FBT001 - test case
+) -> None:
+    """UX-TCH-08: tap a panel, choose where to start, stop and keep on screen."""
+    app = make_app()
+    helper = prepare(app)
+    scrolling = app.controller._scrolling
+    scrolling._stop_button_factory = lambda: StopButton(exclude=lambda _: True)
+    app.controller.capture_scrolling()
+    qtbot.waitUntil(lambda: bool(scrolling.overlays))
+    finger = Finger(qtbot, scrolling.overlays[0])
+
+    finger.drag((30, 40), (200, 200))  # A drag means nothing here
+    assert finger.labels() == ["Cancel"]
+    finger.tap((30, 40))
+    settle(qtbot)
+    assert finger.labels() == ["Cancel", "From here", "From top"]
+    finger.press(button)
+
+    qtbot.waitUntil(lambda: scrolling.stop_button is not None)
+    assert isinstance(helper.start, Mock)
+    assert isinstance(helper.stop, Mock)
+    helper.start.assert_called_once_with(Point(30, 40), from_top=from_top)
+    stop = scrolling.stop_button
+    assert stop is not None
+    assert not stop.geometry().contains(30, 40)
+    stop.click()
+    helper.stop.assert_called_once()
+    assert scrolling.stop_button is None
+    helper.finished.emit(ScrollResult(tall_image(), "", 2))
+    qtbot.waitUntil(lambda: len(app.controller.workspace.documents) == 1)
+
+
+def test_scrolling_from_the_mouse_has_no_stop_button(
+    make_app: AppFactory, qtbot: QtBot
+) -> None:
+    """UX-TCH-08: mouse users see nothing new, and it never enters the image."""
+    app = make_app()
+    helper = prepare(app)
+    scrolling = app.controller._scrolling
+    start = helper.start
+    assert isinstance(start, Mock)
+    made: list[StopButton] = []
+
+    def factory() -> StopButton:
+        made.append(StopButton(exclude=lambda _: False))
+        return made[-1]
+
+    scrolling._stop_button_factory = factory
+    scrolling.start_at(Point(5, 5), "")
+    qtbot.waitUntil(lambda: start.called)
+    assert made == []
+    helper.finished.emit(ScrollResult(None, "no", 0))
+
+    prepare(app)
+    scrolling.start_at(Point(5, 5), "", by_touch=True)
+    qtbot.waitUntil(lambda: bool(made))
+    assert scrolling.stop_button is None

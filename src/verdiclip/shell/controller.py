@@ -338,7 +338,13 @@ class AppController(QObject):
         self._workspace.cancel_drag()
         # While ctl waits, only its own overlay can hand a panel over
         self._automation.scrolling_started()
-        self._scrolling.start_at(point, title, from_top=from_top, output=output)
+        self._scrolling.start_at(
+            point,
+            title,
+            from_top=from_top,
+            output=output,
+            by_touch=self._capture.by_touch,
+        )
 
     def _ctl_owns_capture(self, *, for_ctl: bool) -> bool:
         """Keep hotkeys and the tray from feeding a waiting ctl capture.

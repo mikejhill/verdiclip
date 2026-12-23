@@ -132,6 +132,7 @@ class CaptureService(QObject):
         self._input_check.timeout.connect(self._check_input_owner)
         self._watching: QApplication | None = None
         self._deactivated = False
+        self._by_touch = False
         # No dialog the app opens may block the overlays' input
         ModalityGuard.ensure()
 
@@ -144,6 +145,11 @@ class CaptureService(QObject):
     def overlays(self) -> tuple[SelectionOverlay, ...]:
         """Return the open overlays (one per monitor)."""
         return tuple(self._overlays)
+
+    @property
+    def by_touch(self) -> bool:
+        """True if a finger made the last selection."""
+        return self._by_touch
 
     def set_show_magnifier(self, *, show: bool) -> None:
         """Enable or disable the magnifier for future selections."""
@@ -523,6 +529,8 @@ class CaptureService(QObject):
             self._watching.removeEventFilter(self)
             self._watching = None
         overlays, self._overlays = self._overlays, []
+        if overlays:
+            self._by_touch = overlays[0].shared.touch.active
         for overlay in overlays:
             overlay.dismiss()
         self._frozen = None
