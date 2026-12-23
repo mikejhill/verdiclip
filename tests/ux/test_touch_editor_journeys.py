@@ -577,9 +577,8 @@ class TestTouchKeyboard:
     @staticmethod
     def _covering(fingers: Fingers, from_y: int) -> Rect:
         """Return a keyboard covering the canvas from viewport row ``from_y``."""
-        top = fingers.viewport.mapToGlobal(QPoint(0, from_y)).y()
-        scale = fingers.canvas.screen().devicePixelRatio()
-        return Rect(0, top * scale, 3000, 2000)
+        left = fingers.viewport.mapToGlobal(QPoint(0, from_y))
+        return _physical(fingers, left, 3000, 2000)
 
     def test_keyboard_beside_the_text_moves_nothing(
         self,
@@ -591,7 +590,7 @@ class TestTouchKeyboard:
         before = fingers.at(box.rect.x, box.rect.y)
         editor = self._type(fingers)
         beside = editor.mapToGlobal(QPoint(editor.width() + 40, 0))
-        covered = Rect(beside.x(), beside.y() - 50, 300, 200)
+        covered = _physical(fingers, beside - QPoint(0, 50), 300, 200)
         monkeypatch.setattr(self.KEYBOARD, lambda _: covered)
         QTest.qWait(2 * KEYBOARD_POLL_MS + 50)
         assert fingers.at(box.rect.x, box.rect.y) == before
@@ -657,6 +656,19 @@ class TestTouchKeyboard:
         fingers.up(fingers.at(350, 20))
         assert not fingers.canvas.editors.is_open
         qtbot.waitUntil(lambda: fingers.at(box.rect.x, box.rect.y) == before)
+
+
+def _physical(fingers: Fingers, corner: QPoint, width: int, height: int) -> Rect:
+    """Return a logical area in physical pixels, as Windows reports it."""
+    screen = fingers.canvas.screen()
+    origin, scale = screen.geometry().topLeft(), screen.devicePixelRatio()
+    offset = corner - origin
+    return Rect(
+        origin.x() + offset.x() * scale,
+        origin.y() + offset.y() * scale,
+        width * scale,
+        height * scale,
+    )
 
 
 def _caret_bottom(editor: QWidget) -> float:

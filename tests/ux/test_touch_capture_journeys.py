@@ -410,6 +410,17 @@ def test_mouse_takes_over_after_a_touch(
     assert CaptureOf.signal(signal).title == "Dialog"
 
 
+def test_a_key_released_unseen_does_not_change_the_capture(
+    finger: Finger, outcomes: list[str], qtbot: QtBot
+) -> None:
+    """UX-TCH-01: Ctrl from the hotkey does not turn Capture into scrolling."""
+    finger.overlay.shared.set_modifiers(Qt.KeyboardModifier.ControlModifier)
+    finger.tap((200, 200))
+    finger.press("Capture")
+    settle(qtbot)
+    assert outcomes == ["captured"]
+
+
 def test_buttons_work_with_the_mouse(
     finger: Finger, service: CaptureService, qtbot: QtBot
 ) -> None:

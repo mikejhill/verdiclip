@@ -28,11 +28,11 @@ class TouchKeyboard:
 
     def __init__(self) -> None:
         self._pane: ComObject | None = None
-        self._failed = sys.platform != "win32"
+        self._warned = False
 
     def area(self) -> Rect | None:
         """Return the physical screen area covered, or None while it is hidden."""
-        if self._failed:
+        if sys.platform != "win32":
             return None
         covered = ctypes.wintypes.RECT()
         try:
@@ -46,8 +46,12 @@ class TouchKeyboard:
                 ctypes.byref(covered),
             )
         except OSError:
-            logger.warning("Cannot locate the touch keyboard", exc_info=True)
-            self._failed = True
+            if self._pane is not None:  # Start afresh next time
+                self._pane.release()
+                self._pane = None
+            if not self._warned:
+                self._warned = True
+                logger.warning("Cannot locate the touch keyboard", exc_info=True)
             return None
         if covered.right <= covered.left or covered.bottom <= covered.top:
             return None

@@ -885,6 +885,8 @@ class SelectionOverlay(QWidget):
     def _on_touch(self, event: QTouchEvent) -> None:
         """Follow the first finger down; others do nothing."""
         points = event.points()
+        # As for the mouse: a key let go before the overlay opened went unseen
+        self._shared.set_modifiers(event.modifiers())
         if event.type() == QEvent.Type.TouchBegin and points:
             self._finger_id = points[0].id()
         point = next((p for p in points if p.id() == self._finger_id), None)

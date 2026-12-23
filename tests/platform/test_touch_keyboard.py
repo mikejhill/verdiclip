@@ -50,13 +50,17 @@ def test_hidden_keyboard_has_none(pane: Mock) -> None:
     assert TouchKeyboard().area() is None
 
 
-def test_failure_is_not_repeated(pane: Mock) -> None:
-    """A Windows without the interface is asked once, not five times a second."""
-    pane.call = Mock(side_effect=OSError("no such interface"))
+def test_failure_is_logged_once_and_retried(
+    pane: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The log does not fill up, and a passing failure does not disable it."""
+    pane.call = Mock(side_effect=OSError("busy"))
     keyboard = TouchKeyboard()
     assert keyboard.area() is None
     assert keyboard.area() is None
-    pane.call.assert_called_once()
+    assert caplog.text.count("Cannot locate") == 1
+    pane.call = _places(0, 700, 1920, 1080)
+    assert keyboard.area() == Rect(0, 700, 1920, 380)
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Other systems only")
@@ -66,8 +70,14 @@ def test_other_systems_have_none() -> None:
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows COM")
-@pytest.mark.usefixtures("qapp")
 def test_windows_answers(caplog: pytest.LogCaptureFixture) -> None:
     """The real interface answers without an error."""
-    TouchKeyboard().area()
+    # Qt's Windows platform does this at startup; the offscreen one does not
+    ole32 = ctypes.WinDLL("ole32")
+    started = ole32.CoInitializeEx(None, 0x2) >= 0
+    try:
+        TouchKeyboard().area()
+    finally:
+        if started:
+            ole32.CoUninitialize()
     assert "Cannot locate" not in caplog.text
