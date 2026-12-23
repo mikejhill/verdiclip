@@ -299,6 +299,15 @@ class TestTwoFingers:
         assert at.y() == pytest.approx(300, abs=2)
         assert fingers.marks == ()
 
+    def test_one_large_movement_zooms(self, fingers: Fingers) -> None:
+        """A pinch zooms even when Windows reports it in a single step."""
+        canvas = fingers.canvas
+        canvas.set_zoom(2.0)
+        fingers.down((350, 300))
+        fingers.down((450, 300), finger=1, held=(350, 300))
+        fingers.move((250, 300), (550, 300))
+        assert canvas.zoom == pytest.approx(2.0 * 300 / 124)
+
     def test_moving_together_pans_without_zooming(self, fingers: Fingers) -> None:
         """Fingers that drift a little apart only pan."""
         canvas = fingers.canvas
@@ -563,7 +572,7 @@ class TestLargeControls:
 class TestTouchKeyboard:
     """UX-TCH-15: the touch keyboard does not cover the typing."""
 
-    KEYBOARD = "verdiclip.editor.canvas.TouchKeyboard.area"
+    KEYBOARD = "verdiclip.platform.touch_keyboard.TouchKeyboard.area"
 
     @staticmethod
     def _covering(fingers: Fingers, from_y: int) -> Rect:
@@ -571,6 +580,21 @@ class TestTouchKeyboard:
         top = fingers.viewport.mapToGlobal(QPoint(0, from_y)).y()
         scale = fingers.canvas.screen().devicePixelRatio()
         return Rect(0, top * scale, 3000, 2000)
+
+    def test_keyboard_beside_the_text_moves_nothing(
+        self,
+        fingers: Fingers,
+        box: RectangleShape,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A floating keyboard, or one on another monitor, covers no text."""
+        before = fingers.at(box.rect.x, box.rect.y)
+        editor = self._type(fingers)
+        beside = editor.mapToGlobal(QPoint(editor.width() + 40, 0))
+        covered = Rect(beside.x(), beside.y() - 50, 300, 200)
+        monkeypatch.setattr(self.KEYBOARD, lambda _: covered)
+        QTest.qWait(2 * KEYBOARD_POLL_MS + 50)
+        assert fingers.at(box.rect.x, box.rect.y) == before
 
     def _type(self, fingers: Fingers) -> QWidget:
         """Double-tap the box and return its text editor."""

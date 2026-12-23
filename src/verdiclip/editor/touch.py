@@ -6,6 +6,7 @@ first finger of a pinch never leaves a mark (see "Touch" in the UX contract).
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
@@ -198,7 +199,8 @@ class CanvasTouch:
             return
         if not pinch.zooming and abs(spread - pinch.spread) >= PINCH_SLOP:
             pinch.zooming = True
-            pinch.spread = spread  # From here, so the image does not jump
+            # Zoom by what lies beyond the slop, so the image does not jump
+            pinch.spread += math.copysign(PINCH_SLOP, spread - pinch.spread)
         zoom = pinch.zoom * (spread / pinch.spread if pinch.zooming else 1.0)
         self._canvas.hold_point(pinch.point, center, zoom)
 

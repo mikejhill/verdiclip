@@ -235,9 +235,9 @@ def test_drag_waits_and_captures_on_confirmation(
     contacts.drag(overlay, (200, 200), (500, 400))
     assert made == []
     assert overlay.action_bar.isVisible()
+    scale = overlay.devicePixelRatioF()
     contacts.tap(overlay, _button(overlay.action_bar, "Capture", overlay))
     qtbot.waitUntil(lambda: len(made) == 1)
-    scale = overlay.devicePixelRatioF()
     assert made[0].by_touch
     assert made[0].area.width == pytest.approx(300 * scale, abs=4 * scale)
 

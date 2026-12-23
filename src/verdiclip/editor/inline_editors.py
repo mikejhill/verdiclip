@@ -568,18 +568,15 @@ class InlineEditors:
         self._canvas.setFocus()
         self._canvas.refresh()
 
-    def typing_area(self) -> tuple[int, int, int] | None:
-        """Return the open editor's top and bottom, and the bottom of its caret.
-
-        All in viewport pixels.
-        """
+    def typing_area(self) -> tuple[QRect, int] | None:
+        """Return the open editor's area and its caret's bottom, in the viewport."""
         widget = self._widget
         if widget is None:
             return None
         caret = widget.inputMethodQuery(Qt.InputMethodQuery.ImCursorRectangle)
         below = caret.bottom() if isinstance(caret, (QRect, QRectF)) else 0
         area = widget.geometry()
-        return area.top(), area.bottom(), area.top() + math.ceil(below)
+        return area, area.top() + math.ceil(below)
 
     def apply_format(self, attr: TextAttr, *, on: bool) -> bool:
         """Format the selected words in the open editor; False if none are selected.

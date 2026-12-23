@@ -5,7 +5,17 @@ from __future__ import annotations
 import math
 from typing import Final, override
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -37,7 +47,7 @@ from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import CursorKind, Pointer, Tool
 from verdiclip.editor.touch import CanvasTouch
 from verdiclip.geometry import Point, Rect
-from verdiclip.platform.touch_keyboard import TouchKeyboard
+from verdiclip.platform.touch_keyboard import touch_keyboard
 from verdiclip.render.renderer import Renderer
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import TOUCH_HANDLE_PX, TOUCH_SETTLE_MS, from_finger
@@ -122,7 +132,6 @@ class CanvasView(QAbstractScrollArea):
             column=False,
         )
         self._on_bar = False
-        self._keyboard = TouchKeyboard()
         self._lift = 0  # How far the image is raised above the touch keyboard
         self._keyboard_timer = QTimer(self)
         self._keyboard_timer.setInterval(KEYBOARD_POLL_MS)
@@ -719,20 +728,35 @@ class CanvasView(QAbstractScrollArea):
             self._editors.reposition()
             self.refresh()
 
-    def _lift_for(self, typing: tuple[int, int, int] | None) -> int:
+    def _lift_for(self, typing: tuple[QRect, int] | None) -> int:
         """Return how far to raise the image for the editor at ``typing``."""
-        covered = self._keyboard.area() if typing is not None else None
+        covered = self._keyboard_area() if typing is not None else None
         if typing is None or covered is None:
             return 0
-        # Qt keeps a monitor's native corner and scales only distances from it
-        screen = self.screen()
-        corner = screen.geometry().y()
-        top = corner + (covered.top - corner) / screen.devicePixelRatio()
-        room = self.viewport().mapFromGlobal(QPoint(0, round(top))).y() - KEYBOARD_GAP
-        above, below, caret = (edge + self._lift for edge in typing)
-        if below - room > above:
-            below = caret  # Too tall to clear it: keep the line being typed
+        area, caret = typing
+        area = area.translated(0, self._lift)  # Where it is without the lift
+        if not covered.intersects(area):
+            return 0  # Floating beside the text, or on another monitor
+        room = covered.top() - KEYBOARD_GAP
+        below = area.bottom()
+        if below - room > area.top():
+            below = caret + self._lift  # Too tall to clear: keep the typed line
         return max(0, below - room)
+
+    def _keyboard_area(self) -> QRect | None:
+        """Return what the touch keyboard covers, in the viewport."""
+        covered = touch_keyboard().area()
+        if covered is None:
+            return None
+        # Qt keeps a monitor's native corner and scales only distances from it
+        corner = self.screen().geometry().topLeft()
+        scale = self.screen().devicePixelRatio()
+        top_left = QPoint(
+            round(corner.x() + (covered.left - corner.x()) / scale),
+            round(corner.y() + (covered.top - corner.y()) / scale),
+        )
+        size = QSize(round(covered.width / scale), round(covered.height / scale))
+        return QRect(self.viewport().mapFromGlobal(top_left), size)
 
     def _place_crop_bar(self) -> None:
         """Offer Apply and Cancel beside a crop frame a finger has drawn."""

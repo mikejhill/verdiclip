@@ -6,6 +6,7 @@ import ctypes
 import ctypes.wintypes
 import logging
 import sys
+from functools import cache
 from typing import Final
 
 from verdiclip.geometry import Rect
@@ -56,3 +57,9 @@ class TouchKeyboard:
             covered.right - covered.left,
             covered.bottom - covered.top,
         )
+
+
+@cache
+def touch_keyboard() -> TouchKeyboard:
+    """Return the app's one lookup, so closing a tab leaves no COM object behind."""
+    return TouchKeyboard()
