@@ -1,4 +1,4 @@
-"""The buttons a touch selection is confirmed or cancelled with.
+"""On-screen buttons that stand in for Enter, Esc and modifier keys.
 
 Plain child widgets, not a menu: an open popup takes the input the capture
 needs and cancels it.
@@ -10,11 +10,11 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, override
 
-from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import QFrame, QGridLayout, QPushButton, QWidget
 
-from verdiclip.capture.touch import from_finger
+from verdiclip.touch.contact import from_finger
 
 BUTTON_HEIGHT: Final = 48
 _BUTTON_WIDTH: Final = 88
@@ -73,6 +73,8 @@ class ActionBar(QFrame):
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self._buttons: list[_BarButton] = []
         self._held: _BarButton | None = None
+        self._column = False
+        self._room = QSize()
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(_GAP, _GAP, _GAP, _GAP)
         self._grid.setSpacing(_GAP)
@@ -93,23 +95,31 @@ class ActionBar(QFrame):
             self._grid.removeWidget(button)
             button.hide()
             button.deleteLater()  # It may be the one being clicked
-        tall = len(actions) * (BUTTON_HEIGHT + _GAP) + _GAP
-        across = len(actions)
-        if column:
-            across = 1 if tall <= self._host.height() else 2
         self._buttons = [_BarButton(action, self) for action in actions]
+        self._column = column
+        self._arrange(self._host.size())
+
+    def _arrange(self, room: QSize) -> None:
+        """Lay the buttons out to fit ``room``."""
+        across = len(self._buttons)
+        if self._column:
+            tall = across * (BUTTON_HEIGHT + _GAP) + _GAP
+            across = 1 if tall <= room.height() else 2
         while True:
             for index, button in enumerate(self._buttons):
                 self._grid.addWidget(button, index // across, index % across)
                 button.show()
             self._grid.activate()
-            if across == 1 or self.sizeHint().width() <= self._host.width():
+            if across == 1 or self.sizeHint().width() <= room.width():
                 break
             across -= 1  # A narrow monitor: wrap instead of losing Capture
+        self._room = room
         self.resize(self.sizeHint())
 
     def place(self, beside: QRect, within: QRect) -> None:
         """Sit below ``beside``, else above it, else inside its bottom edge."""
+        if within.size() != self._room:
+            self._arrange(within.size())
         x = beside.center().x() - self.width() // 2
         x = min(max(x, within.left() + _GAP), within.right() - self.width() - _GAP)
         y = beside.bottom() + _GAP

@@ -34,11 +34,12 @@ from tests.ux.test_scrolling_journeys import prepare, tall_image
 
 from verdiclip.capture.gestures import ClickOutput
 from verdiclip.capture.models import CaptureMode
-from verdiclip.capture.overlay import TOUCH_SETTLE_MS, SelectionOverlay
+from verdiclip.capture.overlay import SelectionOverlay
 from verdiclip.capture.scrolling import ScrollResult
 from verdiclip.capture.service import CaptureService
 from verdiclip.capture.stop_button import StopButton
 from verdiclip.geometry import Point, Rect
+from verdiclip.touch.contact import TOUCH_SETTLE_MS
 
 pytestmark = pytest.mark.ux
 

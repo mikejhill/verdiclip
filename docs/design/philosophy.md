@@ -149,6 +149,7 @@ src/verdiclip/
 │   ├── session.py       EditorSession: document, history, selection, per-tool styles
 │   ├── tools.py         Tool protocol + one class per tool → emits Commands
 │   ├── canvas.py        CanvasView (custom paint, zoom/pan, selection UI)
+│   ├── touch.py         One finger acts with the tool, two pan and zoom
 │   ├── inline_editors.py In-place text, counter, and box-label editors
 │   ├── resize_dialog.py Resize in pixels or percent, aspect ratio linked
 │   ├── style_bar.py     Stroke / fill / width / font controls
@@ -165,7 +166,6 @@ src/verdiclip/
 │   ├── grabber.py       Frozen desktop snapshot (mss, physical pixels)
 │   ├── overlay.py       Universal capture overlay, one per monitor: drag region or click window
 │   ├── touch.py         What a finger has selected, before it is confirmed
-│   ├── action_bar.py    On-screen buttons that confirm or cancel a touch selection
 │   ├── stop_button.py   Floating stop for scrolling captures started by touch
 │   ├── gestures.py      What each modifier combination does when universal capture finishes
 │   ├── modality.py      Keeps app dialogs from blocking the overlay
@@ -174,6 +174,9 @@ src/verdiclip/
 │   ├── scroll_helper.py One killable child process per scrolling capture
 │   ├── scrolling.py     ScrollCapture: scroll top to bottom, settle, collect frames
 │   └── stitch.py        Join frames by row-hash voting; sticky header/footer kept once
+├── touch/             Fingers, shared by the overlay and the editor
+│   ├── contact.py       Tap, hold and target sizes; spots Windows' repeated mouse events
+│   └── action_bar.py    On-screen buttons in place of Enter, Esc and modifiers
 ├── output/
 │   ├── naming.py        FilenamePattern
 │   └── delivery.py      Clipboard / file / print delivery

@@ -84,6 +84,7 @@ class Pointer:
     shift: bool = False
     ctrl: bool = False
     tolerance: float = 4.0
+    touch: bool = False
 
 
 class ToolHost(Protocol):
@@ -114,6 +115,7 @@ class HandleDrag:
         self._session = session
         self._target: Annotation | None = None
         self._role: HandleRole | None = None
+        self._offset = Point(0, 0)
         self._key = ""
 
     @property
@@ -126,11 +128,26 @@ class HandleDrag:
         selected = self._session.selected()
         if len(selected) != 1:
             return None
-        reach = pointer.tolerance * HANDLE_REACH
-        for role, pos in selected[0].handles().items():
-            if pos.distance_to(pointer.pos) <= reach:
-                return selected[0], role
-        return None
+        handles = selected[0].handles()
+        if not handles or (pointer.touch and self._in_middle(selected[0], pointer)):
+            return None
+        role = min(handles, key=lambda r: handles[r].distance_to(pointer.pos))
+        if handles[role].distance_to(pointer.pos) > pointer.tolerance * HANDLE_REACH:
+            return None
+        return selected[0], role
+
+    @staticmethod
+    def _in_middle(target: Annotation, pointer: Pointer) -> bool:
+        """Return True in the middle third of ``target``.
+
+        A finger's reach around the handles would otherwise cover a small shape,
+        leaving nowhere to move it by.
+        """
+        area = target.bounds
+        return (
+            abs(pointer.pos.x - area.center.x) <= area.width / 6
+            and abs(pointer.pos.y - area.center.y) <= area.height / 6
+        )
 
     def begin(self, pointer: Pointer) -> bool:
         """Start dragging if a handle is under the pointer."""
@@ -138,6 +155,9 @@ class HandleDrag:
         if hit is None:
             return False
         self._target, self._role = hit
+        # A finger covers the handle, so it is held where it was touched
+        grabbed = self._target.handles()[self._role]
+        self._offset = grabbed - pointer.pos if pointer.touch else Point(0, 0)
         self._key = GestureKeys.next("handle")
         return True
 
@@ -150,7 +170,7 @@ class HandleDrag:
             self.end()
             return
         moved = self._target.with_handle_moved(
-            self._role, pointer.pos, constrain=pointer.shift
+            self._role, pointer.pos + self._offset, constrain=pointer.shift
         )
         if moved != current:
             self._session.history.execute(
@@ -170,6 +190,8 @@ class Tool(ABC):
     label: ClassVar[str]
     shortcut: ClassVar[str]
     hint: ClassVar[str]
+    # Whether a drag means something; if not, a finger's drag is ignored
+    drags: ClassVar[bool] = True
 
     def __init__(self, session: EditorSession, host: ToolHost) -> None:
         self._session = session
@@ -712,6 +734,7 @@ class CounterTool(Tool):
     label = "Counter"
     shortcut = "N"
     hint = "Click to place the next number; double-click a number to change it"
+    drags = False
 
     @override
     def press(self, pointer: Pointer) -> None:

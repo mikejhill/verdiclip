@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, cast, override
 
-from PySide6.QtCore import QEvent, QMimeData, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -97,6 +97,11 @@ IMAGE_ACTIONS: Final = (
     "flip_vertical",
     "resize",
 )
+# The canvas menu, on an annotation and elsewhere
+MARK_MENU: Final = ("edit_text", "copy", "delete", None, "forward", "backward")
+IMAGE_MENU: Final = ("paste", "select_all", None, "zoom_fit")
+# Rows a finger can hit: about 40 px high
+TOUCH_MENU_SHEET: Final = "QMenu::item { padding: 11px 28px; }"
 # Commands that work with no image open; every other action needs a document
 EMPTY_WINDOW_ACTIONS: Final = frozenset(
     {
@@ -391,6 +396,7 @@ class EditorWindow(QMainWindow):
         page.canvas.cursor_moved.connect(self._show_position)
         page.canvas.escape_unhandled.connect(self._on_escape)
         page.canvas.enter_unhandled.connect(self._on_enter)
+        page.canvas.menu_requested.connect(self._show_canvas_menu)
         page.canvas.editors.set_format_listener(self._on_text_format)
         self._tab_bar.setTabData(inserted, page.record.identifier)
         self._tab_bar.setTabToolTip(inserted, page.record.label)
@@ -409,6 +415,7 @@ class EditorWindow(QMainWindow):
         page.canvas.cursor_moved.disconnect(self._show_position)
         page.canvas.escape_unhandled.disconnect(self._on_escape)
         page.canvas.enter_unhandled.disconnect(self._on_enter)
+        page.canvas.menu_requested.disconnect(self._show_canvas_menu)
         page.canvas.editors.set_format_listener(None)
         self._tabs.removeTab(index)
         if not self._tabs.count():
@@ -943,6 +950,32 @@ class EditorWindow(QMainWindow):
         help_menu.addAction(self._actions["help"])
         help_menu.addSeparator()
         help_menu.addAction(self._actions["about"])
+
+    def canvas_menu(self, *, on_mark: bool, by_touch: bool) -> QMenu:
+        """Return the commands for a mark, or for the image where there is none."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        if by_touch:
+            menu.setStyleSheet(TOUCH_MENU_SHEET)
+        selected = self._session.selected()
+        editable = len(selected) == 1 and isinstance(
+            selected[0], (LabeledBox, TextNote, CounterMarker)
+        )
+        for name in MARK_MENU if on_mark else IMAGE_MENU:
+            if name is None:
+                menu.addSeparator()
+            elif name != "edit_text" or editable:
+                menu.addAction(self._actions[name])
+        return menu
+
+    def _show_canvas_menu(
+        self,
+        on_mark: bool,  # noqa: FBT001 - Qt slot
+        at: QPoint,
+        by_touch: bool,  # noqa: FBT001 - Qt slot
+    ) -> None:
+        """Open the canvas menu without blocking the event loop."""
+        self.canvas_menu(on_mark=on_mark, by_touch=by_touch).popup(at)
 
     def _build_toolbars(self) -> None:
         """Create the grouped tool palette, the icon action bar, and the style bar."""
