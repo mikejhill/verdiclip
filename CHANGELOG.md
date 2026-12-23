@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.9.0](https://github.com/mikejhill/verdiclip/compare/v1.8.0...v1.9.0) (2026-12-23)
+
+
+### Features
+
+* **capture:** select and confirm captures by touch ([#260](https://github.com/mikejhill/verdiclip/issues/260)) ([e832703](https://github.com/mikejhill/verdiclip/commit/e832703241622327cc13128909e52b18f9663ce0))
+
 ## [1.8.0](https://github.com/mikejhill/verdiclip/compare/v1.7.3...v1.8.0) (2026-12-21)
 
 
