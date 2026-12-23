@@ -5,25 +5,41 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, Qt
 from PySide6.QtGui import (
     QContextMenuEvent,
     QGuiApplication,
+    QImage,
     QMouseEvent,
     QPointingDevice,
     QTouchEvent,
 )
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMenu, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFontComboBox,
+    QMenu,
+    QSpinBox,
+    QToolBar,
+    QToolButton,
+    QWidget,
+)
 from pytestqt.qtbot import QtBot
 from tests.ux.conftest import User
 
 from verdiclip.document.annotations import Annotation, RectangleShape
 from verdiclip.document.commands import AddAnnotations
+from verdiclip.document.document import Document
 from verdiclip.document.style import Style
-from verdiclip.editor.canvas import CanvasView
+from verdiclip.editor.canvas import KEYBOARD_POLL_MS, CanvasView
+from verdiclip.editor.contracts import EditorOptions
+from verdiclip.editor.factory import create_editor_window
+from verdiclip.editor.session import EditorSession
 from verdiclip.editor.tools import ToolId
+from verdiclip.editor.window import EditorWindow
 from verdiclip.geometry import Rect
+from verdiclip.output.delivery import ImageDelivery
+from verdiclip.settings import EditorSettings, OutputSettings
 from verdiclip.touch.action_bar import ActionBar
 from verdiclip.touch.contact import TOUCH_SETTLE_MS
 
@@ -480,3 +496,146 @@ class TestCropButtons:
         QTest.mouseMove(fingers.viewport, QPoint(3, 3))
         QTest.mouseMove(fingers.viewport, QPoint(5, 5))
         assert not fingers.bar().isVisible()
+
+
+class TestLargeControls:
+    """UX-TCH-14: a window's controls can be sized for a finger."""
+
+    @pytest.fixture
+    def windows(
+        self, qtbot: QtBot, sample_image: QImage, output_settings: OutputSettings
+    ) -> tuple[EditorWindow, EditorWindow]:
+        """A regular window and a large one."""
+        opened = []
+        for large in (False, True):
+            window = create_editor_window(
+                EditorSession(Document(sample_image), EditorSettings()),
+                ImageDelivery(output_settings),
+                EditorOptions(large_controls=large),
+            )
+            qtbot.addWidget(window)
+            window.resize(1300, 800)
+            window.show()
+            qtbot.waitExposed(window)
+            window.activate_tool(ToolId.RECTANGLE)
+            opened.append(window)
+        QApplication.processEvents()
+        regular, large_one = opened
+        return regular, large_one
+
+    def test_every_control_reaches_44_px(
+        self, windows: tuple[EditorWindow, EditorWindow]
+    ) -> None:
+        """Buttons, fields, tabs and close buttons are large enough."""
+        regular, large = windows
+        controls: list[QWidget] = []
+        for bar in large.findChildren(QToolBar):
+            controls += [
+                w
+                for w in bar.findChildren(
+                    QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly
+                )
+                if isinstance(w, (QToolButton, QSpinBox, QFontComboBox))
+                and w.isVisible()
+                and w.objectName() != "qt_toolbar_ext_button"
+            ]
+        close = large.tab_bar.tabButton(0, large.tab_bar.ButtonPosition.RightSide)
+        assert len(controls) > 15
+        assert min(w.height() for w in [*controls, close]) >= 44
+        assert min(w.width() for w in controls) >= 44
+        assert large.tab_bar.tabRect(0).height() >= 44
+        assert large.menuBar().height() >= 44
+        assert regular.menuBar().height() < 40
+
+    def test_switching_tools_does_not_move_the_canvas(
+        self, windows: tuple[EditorWindow, EditorWindow]
+    ) -> None:
+        """The larger bar keeps its height too (UX-G-07)."""
+        large = windows[1]
+        tops = set()
+        for tool in ToolId:
+            large.activate_tool(tool)
+            QApplication.processEvents()
+            tops.add(large.canvas.mapTo(large, QPoint(0, 0)).y())
+        assert len(tops) == 1
+
+
+class TestTouchKeyboard:
+    """UX-TCH-15: the touch keyboard does not cover the typing."""
+
+    KEYBOARD = "verdiclip.editor.canvas.TouchKeyboard.area"
+
+    @staticmethod
+    def _covering(fingers: Fingers, from_y: int) -> Rect:
+        """Return a keyboard covering the canvas from viewport row ``from_y``."""
+        top = fingers.viewport.mapToGlobal(QPoint(0, from_y)).y()
+        scale = fingers.canvas.screen().devicePixelRatio()
+        return Rect(0, top * scale, 3000, 2000)
+
+    def _type(self, fingers: Fingers) -> QWidget:
+        """Double-tap the box and return its text editor."""
+        fingers.tap(fingers.at(120, 95))
+        fingers.tap(fingers.at(120, 95))
+        editor = fingers.canvas.editors.widget
+        assert editor is not None
+        return editor
+
+    def test_text_rises_above_it_and_returns(
+        self,
+        fingers: Fingers,
+        box: RectangleShape,
+        monkeypatch: pytest.MonkeyPatch,
+        qtbot: QtBot,
+    ) -> None:
+        """The image moves up for the keyboard and back when it closes."""
+        before = fingers.at(box.rect.x, box.rect.y)
+        editor = self._type(fingers)
+        top = editor.geometry().bottom() - 20
+        monkeypatch.setattr(self.KEYBOARD, lambda _: self._covering(fingers, top))
+        qtbot.waitUntil(lambda: editor.geometry().bottom() < top)
+        assert fingers.at(box.rect.x, box.rect.y)[1] < before[1]
+        monkeypatch.setattr(self.KEYBOARD, lambda _: None)
+        qtbot.waitUntil(lambda: fingers.at(box.rect.x, box.rect.y) == before)
+
+    def test_tall_text_keeps_its_caret_in_view(
+        self,
+        fingers: Fingers,
+        box: RectangleShape,
+        monkeypatch: pytest.MonkeyPatch,
+        qtbot: QtBot,
+    ) -> None:
+        """Text that cannot fit above the keyboard shows the line being typed."""
+        assert fingers.marks == (box,)
+        editor = self._type(fingers)
+        fingers.user.type_text("one two three four five six seven eight nine ten")
+        fingers.user.key(Qt.Key.Key_Home, Qt.KeyboardModifier.ControlModifier)
+        monkeypatch.setattr(self.KEYBOARD, lambda _: self._covering(fingers, 60))
+        qtbot.waitUntil(lambda: _caret_bottom(editor) < 60)
+        assert editor.geometry().bottom() > 60
+
+    def test_finishing_by_a_tap_leaves_the_image_still(
+        self,
+        fingers: Fingers,
+        box: RectangleShape,
+        monkeypatch: pytest.MonkeyPatch,
+        qtbot: QtBot,
+    ) -> None:
+        """The image returns only after the finger lifts."""
+        before = fingers.at(box.rect.x, box.rect.y)
+        editor = self._type(fingers)
+        top = editor.geometry().bottom() - 20
+        monkeypatch.setattr(self.KEYBOARD, lambda _: self._covering(fingers, top))
+        qtbot.waitUntil(lambda: editor.geometry().bottom() < top)
+        raised = fingers.at(box.rect.x, box.rect.y)
+        fingers.down(fingers.at(350, 20))
+        QTest.qWait(2 * KEYBOARD_POLL_MS + 50)
+        assert fingers.at(box.rect.x, box.rect.y) == raised
+        fingers.up(fingers.at(350, 20))
+        assert not fingers.canvas.editors.is_open
+        qtbot.waitUntil(lambda: fingers.at(box.rect.x, box.rect.y) == before)
+
+
+def _caret_bottom(editor: QWidget) -> float:
+    """Return the caret's bottom in viewport pixels."""
+    caret = editor.inputMethodQuery(Qt.InputMethodQuery.ImCursorRectangle)
+    return editor.geometry().top() + QRectF(caret).bottom()

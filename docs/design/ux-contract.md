@@ -127,6 +127,8 @@ no difference.
 | UX-TCH-11 | Editor, a finger holds still and lifts | The menu of UX-NAV-07 opens with rows about 40 px high. |
 | UX-TCH-12 | Editor, an annotation is selected by touch | Handles are drawn larger and take a finger within 20 px, nearest first. The edge keeps its distance from the finger. The middle third always moves the annotation. The next mouse move restores the usual handles. |
 | UX-TCH-13 | Editor, a finger has drawn a crop frame | **Cancel** and **Apply** buttons show beside it, equal to `Esc` and `Enter`. |
+| UX-TCH-14 | An editor window opens | Settings → Editor → **Large touch controls** decides its size for as long as it is open: **Automatic** (the default) is large when a capture made by touch opens it, **Always**, **Never**. Large means toolbar buttons, tabs, tab close buttons, fields and menu rows at least 44 px high. A tab moved to a new window keeps the size of the window it left. |
+| UX-TCH-15 | The Windows touch keyboard covers the text being typed, after a touch | Within half a second the image rises until the text is above the keyboard; for text too tall to fit, the line being typed is. It returns when the keyboard or the text editor closes, never while a finger is down. |
 
 ## Editor: canvas and navigation
 
@@ -249,7 +251,7 @@ what ran, what passed and what remains unverified:
 - [ ] Settings → General → "Start VerdiClip when I sign in": Settings → Apps → Startup lists "VerdiClip" with its icon, and it starts after signing out and in. Searching Start for "VerdiClip" finds the Start menu entry and launches it.
 - [ ] Updates, from a checkout one release behind on `main`: Tray → Check for updates offers the release; installing it quits, pulls, syncs, and restarts without a console window, then says "Updated from A to B". The Start menu and Startup shortcuts still start it.
 - [ ] Universal capture modifiers with physical keys: `Ctrl`+click a web page scrolls from here, `Ctrl+Alt`+click from the top, `Alt`+drag copies without opening the editor, `Shift`+click saves only. The overlay label names the held action.
-- [ ] Touchscreen, editor: draw, tap, and resize with one finger; pan and pinch with two (nothing is drawn, zoom follows the fingers); hold on an annotation and pick Delete; crop with the on-screen buttons; edit text by double-tapping.
+- [ ] Touchscreen, editor: draw, tap, and resize with one finger; pan and pinch with two (nothing is drawn, zoom follows the fingers); with the touch keyboard open, text near the bottom rises above it; hold on an annotation and pick Delete; crop with the on-screen buttons; edit text by double-tapping.
 - [ ] Touchscreen, no keyboard: tap a window and Capture it; drag an area, adjust it by a handle, Capture; hold on the overlay (nothing cancels); Cancel. After Cancel and Capture, nothing beneath the overlay was clicked. Scrolling capture started by touch shows **Stop and keep**, which is absent from the image.
 - [ ] Scrolling capture on real apps (Edge page, Explorer folder, Windows Settings page): sticky header once, no repeated or missing rows, panel restored; `Esc` mid-capture keeps the frames so far.
 - [ ] Tabs: three captures open as tabs; drag one out to a new window and back; close a window with unsaved tabs and Cancel keeps all of them.

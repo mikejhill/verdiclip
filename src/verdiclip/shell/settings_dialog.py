@@ -52,6 +52,7 @@ from verdiclip.settings import (
     Settings,
     StartupSettings,
     Theme,
+    TouchControls,
     UpdateSettings,
 )
 from verdiclip.shell.hotkey_field import HotkeyField
@@ -68,6 +69,11 @@ THEME_LABELS: Final = {
     Theme.SYSTEM: "Match Windows",
     Theme.LIGHT: "Light",
     Theme.DARK: "Dark",
+}
+TOUCH_LABELS: Final = {
+    TouchControls.AUTOMATIC: "Automatic",
+    TouchControls.ALWAYS: "Always",
+    TouchControls.NEVER: "Never",
 }
 ERROR_STYLE: Final = "color: #c62828;"
 HOTKEY_TIPS: Final = {
@@ -175,6 +181,7 @@ class SettingsDialog(QDialog):
         self._after_status = QLabel()
         self._theme = QComboBox()
         self._theme.setAccessibleName("Theme")
+        self._touch_controls = self._touch_box()
         self._magnifier = QCheckBox("Show a magnifier")
         self._notify = QCheckBox("Show a notification after saving or copying")
         self._destination = QComboBox()
@@ -288,6 +295,7 @@ class SettingsDialog(QDialog):
                 font_size=self._font_size.value(),
                 confirm_unsaved_close=self._confirm_close.isChecked(),
                 keep_window_open_when_empty=self._keep_empty.isChecked(),
+                touch_controls=TouchControls(self._touch_controls.currentData()),
             ),
             appearance=AppearanceSettings(theme=Theme(self._theme.currentData())),
             startup=StartupSettings(run_at_login=self._run_at_login.isChecked()),
@@ -640,6 +648,19 @@ class SettingsDialog(QDialog):
         """Enable JPEG quality only while JPEG is the format."""
         self._quality.setEnabled(self._format.currentData() == ImageFormat.JPG.value)
 
+    @staticmethod
+    def _touch_box() -> QComboBox:
+        """Return the chooser for controls sized for a finger."""
+        box = QComboBox()
+        box.setAccessibleName("Large touch controls")
+        box.setToolTip(
+            "Automatic: large when a capture made by touch opens the window."
+            " Windows already open keep their size."
+        )
+        for size, label in TOUCH_LABELS.items():
+            box.addItem(label, size.value)
+        return box
+
     def _editor_tab(self) -> QWidget:
         """Return the Editor tab."""
         self._width.setRange(1, 60)
@@ -654,6 +675,8 @@ class SettingsDialog(QDialog):
         form.addRow("Line width:", self._width)
         form.addRow("Font:", self._font)
         form.addRow("Font size:", self._font_size)
+        touch = QGroupBox("Touch")
+        QFormLayout(touch).addRow("Large touch controls:", self._touch_controls)
         closing = QGroupBox("Closing")
         closing_layout = QVBoxLayout(closing)
         closing_layout.addWidget(self._confirm_close)
@@ -661,6 +684,7 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.addWidget(style)
+        layout.addWidget(touch)
         layout.addWidget(closing)
         layout.addStretch(1)
         return tab
@@ -703,6 +727,9 @@ class SettingsDialog(QDialog):
         self._font_size.setValue(settings.editor.font_size)
         self._confirm_close.setChecked(settings.editor.confirm_unsaved_close)
         self._keep_empty.setChecked(settings.editor.keep_window_open_when_empty)
+        self._touch_controls.setCurrentIndex(
+            self._touch_controls.findData(settings.editor.touch_controls.value)
+        )
         self._run_at_login.setChecked(settings.startup.run_at_login)
         self._open_with.setChecked(settings.integration.open_with)
         self._start_menu.setChecked(settings.integration.start_menu)

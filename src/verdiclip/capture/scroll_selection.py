@@ -52,6 +52,7 @@ class ScrollingCapture:
     output: ClickOutput = ClickOutput.DEFAULT
     # Display scaling of the monitor the panel was on; None if unknown
     scale: float | None = None
+    by_touch: bool = False
 
 
 class PointOverlay(SelectionOverlay):
@@ -314,6 +315,7 @@ class ScrollSelection(QObject):
     def _completed(self, result: ScrollResult) -> None:
         cancelled, closing, title = self._cancelled, self._closing, self._title
         stopping, output = self._stopping, self._output
+        by_touch = self._by_touch
         scale = ScreenLayout.scale_at(self._point) if self._point is not None else None
         self._end()
         if closing or cancelled or (stopping and result.message == CANCELLED):
@@ -327,6 +329,7 @@ class ScrollSelection(QObject):
                     result.warning,
                     output,
                     scale,
+                    by_touch=by_touch,
                 )
             )
         else:

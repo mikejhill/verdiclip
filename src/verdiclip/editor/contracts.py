@@ -25,6 +25,8 @@ class EditorOptions:
     confirm_close: bool = True
     # Keep the window open, empty, after its last tab closes
     keep_open_when_empty: bool = False
+    # Size the window's controls for a finger, for as long as it is open
+    large_controls: bool = False
     provenance: CaptureProvenance | None = None
     # When the image was made, for files without capture provenance
     created_at: datetime | None = None

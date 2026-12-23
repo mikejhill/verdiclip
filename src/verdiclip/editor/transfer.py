@@ -85,6 +85,7 @@ class TabTransfer:
                 EditorOptions(
                     confirm_close=self.source.confirm_close,
                     keep_open_when_empty=self.source.keep_open_when_empty,
+                    large_controls=self.source.large_controls,
                 ),
                 workspace=self.owner,
             )

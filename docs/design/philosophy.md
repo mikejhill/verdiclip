@@ -201,6 +201,8 @@ src/verdiclip/
 │   ├── associations.py  Explorer Open with registration
 │   ├── shortcuts.py     Named, iconed .lnk files (IShellLinkW via COM)
 │   ├── startup.py       Run-at-login registration
+│   ├── com.py           The few COM calls the adapters share
+│   ├── touch_keyboard.py Where the touch keyboard covers the screen
 │   ├── capture_exclusion.py Hides a window from screen captures
 │   ├── launcher.py      Console-free way to start VerdiClip
 │   └── tab_drag.py      Bounded input lease for dragging tabs

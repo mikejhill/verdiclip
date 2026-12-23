@@ -61,6 +61,7 @@ from verdiclip.settings import (
     CaptureSettings,
     Settings,
     SettingsStore,
+    TouchControls,
 )
 from verdiclip.shell.automation_capture import AutomationCaptures, WindowList
 from verdiclip.shell.default_app_dialog import DefaultAppDialog
@@ -537,6 +538,7 @@ class AppController(QObject):
             source_path=saved,
             confirm_close=self._settings.editor.confirm_unsaved_close,
             keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
+            large_controls=self._large_controls(),
             provenance=provenance,
         )
         before = self._document_ids()
@@ -622,6 +624,7 @@ class AppController(QObject):
                 source_path=saved,
                 confirm_close=self._settings.editor.confirm_unsaved_close,
                 keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
+                large_controls=self._large_controls(by_touch=capture.by_touch),
                 provenance=provenance,
             )
             try:
@@ -674,6 +677,13 @@ class AppController(QObject):
 
     # Editors
 
+    def _large_controls(self, *, by_touch: bool = False) -> bool:
+        """Return whether a window opened now gets controls sized for a finger."""
+        size = self._settings.editor.touch_controls
+        return size is TouchControls.ALWAYS or (
+            size is TouchControls.AUTOMATIC and by_touch
+        )
+
     def open_editor(
         self,
         image: QImage,
@@ -688,6 +698,7 @@ class AppController(QObject):
             source_path=source,
             confirm_close=self._settings.editor.confirm_unsaved_close,
             keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
+            large_controls=self._large_controls(),
         )
         return self._open_document(image, options, delivered=delivered)
 
@@ -764,6 +775,7 @@ class AppController(QObject):
             source_path=path,
             confirm_close=self._settings.editor.confirm_unsaved_close,
             keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
+            large_controls=self._large_controls(),
             created_at=self._file_time(path),
         )
         return self._open_document(image, options, delivered=True, target=target)

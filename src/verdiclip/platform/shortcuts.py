@@ -12,7 +12,6 @@ import ctypes
 import ctypes.wintypes
 import logging
 import sys
-import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -22,6 +21,7 @@ from typing import Final, Protocol
 
 from verdiclip import APP_NAME
 from verdiclip.exceptions import PlatformError
+from verdiclip.platform.com import ComObject, Guid
 from verdiclip.platform.launcher import LaunchCommand, is_other_install
 
 logger = logging.getLogger(__name__)
@@ -35,15 +35,12 @@ _FMTID_APP_USER_MODEL: Final = "9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"
 _PID_APP_USER_MODEL_ID: Final = 5
 _VT_EMPTY: Final = 0
 _VT_LPWSTR: Final = 31
-_CLSCTX_INPROC_SERVER: Final = 0x1
 _COINIT_APARTMENTTHREADED: Final = 0x2
 _STGM_READ: Final = 0x0
 _SLGP_RAWPATH: Final = 0x4
 _MAX_TEXT: Final = 32768
 
 # Vtable slots, counted from IUnknown's QueryInterface/AddRef/Release (0-2)
-_QUERY_INTERFACE: Final = 0
-_RELEASE: Final = 2
 _LINK_GET_PATH: Final = 3
 _LINK_GET_DESCRIPTION: Final = 6
 _LINK_SET_DESCRIPTION: Final = 7
@@ -93,21 +90,10 @@ class ShortcutBackend(Protocol):
         """Remove the shortcut at ``path`` if it exists."""
 
 
-class _Guid(ctypes.Structure):
-    """A COM GUID in its native memory layout."""
-
-    _fields_ = (("data", ctypes.c_ubyte * 16),)
-
-    @classmethod
-    def parse(cls, text: str) -> _Guid:
-        """Return the GUID for its canonical string form."""
-        return cls.from_buffer_copy(uuid.UUID(text).bytes_le)
-
-
 class _PropertyKey(ctypes.Structure):
     """A ``PROPERTYKEY``: format GUID plus property id."""
 
-    _fields_ = (("fmtid", _Guid), ("pid", ctypes.c_ulong))
+    _fields_ = (("fmtid", Guid), ("pid", ctypes.c_ulong))
 
 
 class _PropVariant(ctypes.Structure):
@@ -128,45 +114,8 @@ class _PropVariant(ctypes.Structure):
 
 
 _APP_ID_KEY: Final = _PropertyKey(
-    _Guid.parse(_FMTID_APP_USER_MODEL), _PID_APP_USER_MODEL_ID
+    Guid.parse(_FMTID_APP_USER_MODEL), _PID_APP_USER_MODEL_ID
 )
-
-
-class _ComObject:
-    """A raw COM interface pointer with typed vtable calls."""
-
-    def __init__(self, pointer: ctypes.c_void_p) -> None:
-        self._pointer = pointer
-
-    def call(
-        self, slot: int, argtypes: tuple[type[ctypes._CData], ...], *args: object
-    ) -> int:
-        """Call vtable ``slot``; failing HRESULTs raise ``OSError``."""
-        vtable = ctypes.cast(
-            self._pointer, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))
-        ).contents
-        prototype = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, *argtypes)
-        return int(prototype(vtable[slot])(self._pointer, *args))
-
-    def query(self, iid: str) -> _ComObject:
-        """Return another interface of the same object."""
-        result = ctypes.c_void_p()
-        self.call(
-            _QUERY_INTERFACE,
-            (ctypes.POINTER(_Guid), ctypes.POINTER(ctypes.c_void_p)),
-            ctypes.byref(_Guid.parse(iid)),
-            ctypes.byref(result),
-        )
-        return _ComObject(result)
-
-    def release(self) -> None:
-        """Drop this reference."""
-        vtable = ctypes.cast(
-            self._pointer, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))
-        ).contents
-        ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtable[_RELEASE])(
-            self._pointer
-        )
 
 
 class ShellLinkBackend:
@@ -180,21 +129,13 @@ class ShellLinkBackend:
         self._ole32 = ctypes.WinDLL("ole32")
         self._ole32.CoInitializeEx.argtypes = (ctypes.c_void_p, ctypes.c_ulong)
         self._ole32.CoInitializeEx.restype = ctypes.c_long  # S_FALSE is not an error
-        self._ole32.CoCreateInstance.argtypes = (
-            ctypes.POINTER(_Guid),
-            ctypes.c_void_p,
-            ctypes.c_ulong,
-            ctypes.POINTER(_Guid),
-            ctypes.POINTER(ctypes.c_void_p),
-        )
-        self._ole32.CoCreateInstance.restype = ctypes.HRESULT
         self._ole32.CoTaskMemFree.argtypes = (ctypes.c_void_p,)
         self._ole32.CoTaskMemFree.restype = None
         self._ole32.PropVariantClear.argtypes = (ctypes.POINTER(_PropVariant),)
         self._ole32.PropVariantClear.restype = ctypes.HRESULT
         self._shell32 = ctypes.WinDLL("shell32")
         self._shell32.SHGetKnownFolderPath.argtypes = (
-            ctypes.POINTER(_Guid),
+            ctypes.POINTER(Guid),
             ctypes.c_ulong,
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_void_p),
@@ -205,7 +146,7 @@ class ShellLinkBackend:
         """Return the current user's path for ``folder`` (honors redirection)."""
         raw = ctypes.c_void_p()
         self._shell32.SHGetKnownFolderPath(
-            ctypes.byref(_Guid.parse(folder.value)), 0, None, ctypes.byref(raw)
+            ctypes.byref(Guid.parse(folder.value)), 0, None, ctypes.byref(raw)
         )
         try:
             return Path(ctypes.wstring_at(raw))
@@ -269,7 +210,7 @@ class ShellLinkBackend:
         """Remove the file, treating a missing one as already removed."""
         path.unlink(missing_ok=True)
 
-    def _read_app_id(self, link: _ComObject) -> str:
+    def _read_app_id(self, link: ComObject) -> str:
         """Return the shortcut's AppUserModelID, or "" when it has none."""
         store = link.query(_IID_PROPERTY_STORE)
         try:
@@ -290,7 +231,7 @@ class ShellLinkBackend:
             store.release()
 
     @staticmethod
-    def _write_app_id(link: _ComObject, app_id: str) -> None:
+    def _write_app_id(link: ComObject, app_id: str) -> None:
         """Set (or, for "", clear) the AppUserModelID before the link is saved."""
         text = ctypes.create_unicode_buffer(app_id)
         value = _PropVariant()
@@ -313,19 +254,11 @@ class ShellLinkBackend:
             store.release()
 
     @contextmanager
-    def _shell_link(self) -> Generator[_ComObject]:
+    def _shell_link(self) -> Generator[ComObject]:
         """Yield a new ``IShellLinkW`` with COM initialized on this thread."""
         initialized = self._ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED) >= 0
         try:
-            pointer = ctypes.c_void_p()
-            self._ole32.CoCreateInstance(
-                ctypes.byref(_Guid.parse(_CLSID_SHELL_LINK)),
-                None,
-                _CLSCTX_INPROC_SERVER,
-                ctypes.byref(_Guid.parse(_IID_SHELL_LINK_W)),
-                ctypes.byref(pointer),
-            )
-            link = _ComObject(pointer)
+            link = ComObject.create(_CLSID_SHELL_LINK, _IID_SHELL_LINK_W)
             try:
                 yield link
             finally:
@@ -337,7 +270,7 @@ class ShellLinkBackend:
 
     @staticmethod
     def _text(
-        link: _ComObject,
+        link: ComObject,
         slot: int,
         argtypes: tuple[type[ctypes._CData], ...],
         *extra: object,

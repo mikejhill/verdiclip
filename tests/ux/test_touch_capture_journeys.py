@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import datetime
 from unittest.mock import Mock
 
 import pytest
@@ -33,12 +35,13 @@ from tests.ux.test_capture_journeys import (
 from tests.ux.test_scrolling_journeys import prepare, tall_image
 
 from verdiclip.capture.gestures import ClickOutput
-from verdiclip.capture.models import CaptureMode
+from verdiclip.capture.models import Capture, CaptureMode
 from verdiclip.capture.overlay import SelectionOverlay
 from verdiclip.capture.scrolling import ScrollResult
 from verdiclip.capture.service import CaptureService
 from verdiclip.capture.stop_button import StopButton
 from verdiclip.geometry import Point, Rect
+from verdiclip.settings import TouchControls
 from verdiclip.touch.contact import TOUCH_SETTLE_MS
 
 pytestmark = pytest.mark.ux
@@ -530,6 +533,7 @@ def test_scrolling_chooser_by_touch(
     assert scrolling.stop_button is None
     helper.finished.emit(ScrollResult(tall_image(), "", 2))
     qtbot.waitUntil(lambda: len(app.controller.workspace.documents) == 1)
+    assert app.controller.editors[0].large_controls
 
 
 def test_scrolling_from_the_mouse_has_no_stop_button(
@@ -557,3 +561,54 @@ def test_scrolling_from_the_mouse_has_no_stop_button(
     scrolling.start_at(Point(5, 5), "", by_touch=True)
     qtbot.waitUntil(lambda: bool(made))
     assert scrolling.stop_button is None
+
+
+@pytest.mark.parametrize(
+    ("size", "by_touch", "large"),
+    [
+        (TouchControls.AUTOMATIC, True, True),
+        (TouchControls.AUTOMATIC, False, False),
+        (TouchControls.ALWAYS, False, True),
+        (TouchControls.NEVER, True, False),
+    ],
+)
+def test_control_size_of_a_new_window(
+    make_app: AppFactory,
+    size: TouchControls,
+    by_touch: bool,  # noqa: FBT001 - test case
+    large: bool,  # noqa: FBT001 - test case
+) -> None:
+    """UX-TCH-14: the setting and the capture decide; a moved tab keeps it."""
+    app = make_app()
+    current = app.controller.settings
+    app.controller.apply_settings(
+        replace(current, editor=replace(current.editor, touch_controls=size))
+    )
+    app.controller.capture.captured.emit(
+        Capture(
+            tall_image(),
+            CaptureMode.REGION,
+            Rect(0, 0, 10, 10),
+            "Shot",
+            datetime.now().astimezone(),
+            by_touch=by_touch,
+        )
+    )
+    (editor,) = app.controller.editors
+    assert editor.large_controls is large
+    app.controller.workspace.move(editor, editor.pages[0])
+    assert {e.large_controls for e in app.controller.editors} == {large}
+
+
+def test_capture_says_whether_a_finger_made_it(
+    finger: Finger, service: CaptureService, qtbot: QtBot
+) -> None:
+    """UX-TCH-14: a later capture without a finger is not a touch capture."""
+    made: list[Capture] = []
+    service.captured.connect(made.append)
+    finger.drag((30, 40), (200, 200))
+    finger.press("Capture")
+    settle(qtbot)
+    service.capture_fullscreen()
+    qtbot.waitUntil(lambda: len(made) == 2)
+    assert [c.by_touch for c in made] == [True, False]

@@ -37,6 +37,7 @@ from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import CursorKind, Pointer, Tool
 from verdiclip.editor.touch import CanvasTouch
 from verdiclip.geometry import Point, Rect
+from verdiclip.platform.touch_keyboard import TouchKeyboard
 from verdiclip.render.renderer import Renderer
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import TOUCH_HANDLE_PX, TOUCH_SETTLE_MS, from_finger
@@ -64,6 +65,8 @@ def smooth_pixmap_scale(device_scale: float) -> bool:
 
 HIT_TOLERANCE_PX: Final = 5.0
 HANDLE_SIZE_PX: Final = 8.0
+KEYBOARD_POLL_MS: Final = 200
+KEYBOARD_GAP: Final = 12
 TOUCH_TOLERANCE_PX: Final = 10.0  # Handles reach twice this: a 40 px target
 FIT_MARGIN_PX: Final = 24
 ACCENT: Final = QColor(0, 120, 215)
@@ -119,6 +122,11 @@ class CanvasView(QAbstractScrollArea):
             column=False,
         )
         self._on_bar = False
+        self._keyboard = TouchKeyboard()
+        self._lift = 0  # How far the image is raised above the touch keyboard
+        self._keyboard_timer = QTimer(self)
+        self._keyboard_timer.setInterval(KEYBOARD_POLL_MS)
+        self._keyboard_timer.timeout.connect(self._avoid_keyboard)
         self.viewport().setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         # Qt's own two-finger pan would scroll a second time
         self.viewport().ungrabGesture(Qt.GestureType.PanGesture)
@@ -218,7 +226,7 @@ class CanvasView(QAbstractScrollArea):
             if content_h < vp.height()
             else -self.verticalScrollBar().value()
         )
-        return QPointF(x, y)
+        return QPointF(x, y - self._lift)
 
     def to_view(self, point: Point) -> QPointF:
         """Map image coordinates to viewport coordinates."""
@@ -305,6 +313,8 @@ class CanvasView(QAbstractScrollArea):
         """Repaint the viewport and keep the crop buttons beside the frame."""
         self.viewport().update()
         self._place_crop_bar()
+        if self._touched and self._editors.is_open:
+            self._watch_keyboard()
 
     # Painting
 
@@ -690,6 +700,39 @@ class CanvasView(QAbstractScrollArea):
         h, v = self.horizontalScrollBar(), self.verticalScrollBar()
         h.setValue(h.value() + round(drift.x()))
         v.setValue(v.value() + round(drift.y()))
+
+    def _watch_keyboard(self) -> None:
+        """Follow the touch keyboard until the text editor closes."""
+        if not self._keyboard_timer.isActive():
+            self._keyboard_timer.start()
+
+    def _avoid_keyboard(self) -> None:
+        """Raise the image so the touch keyboard does not cover the typing."""
+        if self._touch.down:
+            return  # Moving the image now would turn a tap into a drag
+        typing = self._editors.typing_area()
+        if typing is None:
+            self._keyboard_timer.stop()
+        lift = self._lift_for(typing)
+        if lift != self._lift:
+            self._lift = lift
+            self._editors.reposition()
+            self.refresh()
+
+    def _lift_for(self, typing: tuple[int, int, int] | None) -> int:
+        """Return how far to raise the image for the editor at ``typing``."""
+        covered = self._keyboard.area() if typing is not None else None
+        if typing is None or covered is None:
+            return 0
+        # Qt keeps a monitor's native corner and scales only distances from it
+        screen = self.screen()
+        corner = screen.geometry().y()
+        top = corner + (covered.top - corner) / screen.devicePixelRatio()
+        room = self.viewport().mapFromGlobal(QPoint(0, round(top))).y() - KEYBOARD_GAP
+        above, below, caret = (edge + self._lift for edge in typing)
+        if below - room > above:
+            below = caret  # Too tall to clear it: keep the line being typed
+        return max(0, below - room)
 
     def _place_crop_bar(self) -> None:
         """Offer Apply and Cancel beside a crop frame a finger has drawn."""

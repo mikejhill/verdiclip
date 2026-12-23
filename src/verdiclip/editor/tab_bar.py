@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from typing import override
+from typing import cast, override
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QStyleOptionTab,
     QTabBar,
     QToolButton,
+    QWidget,
 )
 from shiboken6 import isValid
 
@@ -40,8 +41,10 @@ class DocumentTabBar(QTabBar):
     drag_cancelled = Signal()
     context_requested = Signal(int, QPoint)
 
-    def __init__(self) -> None:
+    def __init__(self, height: int = 40, close_target: int = 0) -> None:
         super().__init__()
+        self._height = height
+        self._close_target = close_target
         self.setAccessibleName("Capture tabs")
         self.setExpanding(False)
         self.setUsesScrollButtons(True)
@@ -234,7 +237,21 @@ class DocumentTabBar(QTabBar):
     def tabSizeHint(self, index: int) -> QSize:
         """Reserve readable labels and native close controls in logical pixels."""
         size = super().tabSizeHint(index)
-        return QSize(min(280, max(120, size.width() + 24)), max(40, size.height() + 12))
+        return QSize(
+            min(280, max(120, size.width() + 24)),
+            max(self._height, size.height() + 12),
+        )
+
+    @override
+    def tabInserted(self, index: int) -> None:
+        """Give the close button its target size."""
+        super().tabInserted(index)
+        if not self._close_target:
+            return
+        for side in (self.ButtonPosition.LeftSide, self.ButtonPosition.RightSide):
+            button = cast(QWidget | None, self.tabButton(index, side))
+            if button is not None:
+                button.setFixedSize(self._close_target, self._close_target)
 
     @override
     def paintEvent(self, event: QPaintEvent) -> None:

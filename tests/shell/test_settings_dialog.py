@@ -29,7 +29,14 @@ from verdiclip.capture.gestures import (
 )
 from verdiclip.document.style import Color
 from verdiclip.output.naming import FilenamePattern
-from verdiclip.settings import ImageFormat, Settings, Theme, UpdateSettings
+from verdiclip.settings import (
+    EditorSettings,
+    ImageFormat,
+    Settings,
+    Theme,
+    TouchControls,
+    UpdateSettings,
+)
 from verdiclip.shell.settings_dialog import ERROR_STYLE, HOTKEY_FIELDS, SettingsDialog
 
 
@@ -556,7 +563,7 @@ class TestLayoutAndHelp:
             return [g.title() for g in page.findChildren(QGroupBox)]
 
         assert groups(0) == ["Appearance", "Windows", "Updates", "Command line"]
-        assert groups(5) == ["New annotations", "Closing"]
+        assert groups(5) == ["New annotations", "Touch", "Closing"]
 
     def test_default_output_says_what_it_means(self, dialog: SettingsDialog) -> None:
         """The Default output points at the after-capture actions."""
@@ -610,3 +617,18 @@ class TestLayoutAndHelp:
         copy.setChecked(False)
         assert not error.isHidden()
         assert error.text() == "Choose at least one action."
+
+
+@pytest.mark.parametrize("size", TouchControls)
+def test_touch_controls_round_trip(qtbot: QtBot, size: TouchControls) -> None:
+    """UX-TCH-14: the choice is shown and saved."""
+    settings = replace(Settings(), editor=EditorSettings(touch_controls=size))
+    dialog = SettingsDialog(settings)
+    qtbot.addWidget(dialog)
+    box = next(
+        b
+        for b in dialog.findChildren(QComboBox)
+        if b.accessibleName() == "Large touch controls"
+    )
+    assert box.currentData() == size.value
+    assert dialog.result_settings().editor.touch_controls is size
