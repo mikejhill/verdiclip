@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.10.0](https://github.com/mikejhill/verdiclip/compare/v1.9.0...v1.10.0) (2026-12-23)
+
+
+### Features
+
+* **editor:** add a setting for large touch controls ([935c5f4](https://github.com/mikejhill/verdiclip/commit/935c5f413e51cbec28ecb2358517912989de5367))
+* **editor:** pan, zoom, edit and crop by touch ([935c5f4](https://github.com/mikejhill/verdiclip/commit/935c5f413e51cbec28ecb2358517912989de5367))
+
+
+### Bug Fixes
+
+* **capture:** read modifier keys at each touch ([935c5f4](https://github.com/mikejhill/verdiclip/commit/935c5f413e51cbec28ecb2358517912989de5367))
+
 ## [1.9.0](https://github.com/mikejhill/verdiclip/compare/v1.8.0...v1.9.0) (2026-12-23)
 
 
