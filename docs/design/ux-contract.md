@@ -93,6 +93,36 @@ Consequences:
 | UX-CAP-21 | Scrolling is running or stopping | The tray tooltip reads “Scrolling capture… Esc stops”, then “Stopping scrolling capture…” until the helper process exits, and the tray's scrolling item becomes Cancel scrolling capture. Menu rebuilds keep this state and every ending resets it. The capture runs in a helper process with its own deadline (45 s of capture plus 10 s to finish), so a hung UI Automation provider cannot freeze the app; the helper is killed if it overruns. Esc stops the capture and delivers what was captured, with a note (the helper gets 20 s to stitch it). Other cancellations (Cancel scrolling capture, a second scrolling request, another capture, shutdown) deliver nothing, and the helper is killed after 2 s. Ordinary capture waits for the old helper to exit. Automatic updates wait for the capture to end. |
 | UX-CAP-22 | Settings → Capture → *Show a notification after saving or copying* is off (on by default) | A capture that is saved and/or copied shows no “Screenshot captured” tray notification. Failures, recovery prompts and scrolling-capture warnings still notify. A Modifiers “Send to” override does not change this. |
 
+## Touch
+
+A finger is not a mouse: it has no hover, no modifier keys, and it covers what
+it points at. These principles apply to every touch interaction. Behavior
+follows the input that made each contact, so mouse, pen and keyboard users see
+no difference.
+
+| ID | Principle |
+| --- | --- |
+| UX-T1 | The finger is not a mouse. There is no tablet mode; each contact is handled as what it is. |
+| UX-T2 | See it before committing. What hover shows a mouse, touch shows as a selection that waits for confirmation. |
+| UX-T3 | No dead ends. A flow started by touch can be finished and cancelled by touch. |
+| UX-T4 | Imprecise contact, precise result. Coarse targets first, then a way to adjust to the pixel. |
+| UX-T5 | Never under the finger. Labels, the magnifier and buttons stay clear of the hand. |
+| UX-T6 | Standard gestures only: tap selects, hold opens a menu, two fingers pan and zoom. |
+| UX-T7 | Ambiguity does nothing. A wobbly tap is a tap; a second finger never leaves a stray mark. |
+| UX-T8 | Targets are at least 40 × 40 logical pixels; confirm and cancel are 48 high. |
+| UX-T9 | Layout never shifts mid-use (UX-G-07). |
+
+| ID | Given / When | Then |
+| --- | --- | --- |
+| UX-TCH-01 | Universal capture, a finger taps (rolling less than 12 logical px) | The window under it, or the monitor if there is none, is shown undimmed with its title and a bar of buttons: Cancel, More, Capture. Nothing is captured until **Capture**, a second tap on the same window, or `Enter`. |
+| UX-TCH-02 | A finger drags 12 px or more | An area is drawn. Lifting keeps it on screen with eight handles and its size. Dragging a handle (within 20 px) or the inside adjusts it; the edge keeps its distance from the finger. Dragging elsewhere draws a new area; one thinner than 3 px is ignored. |
+| UX-TCH-03 | A finger holds still, a second finger lands, or Windows takes the contact away | Nothing is captured or cancelled, and the selection does not change. |
+| UX-TCH-04 | Any touch has ended | **Cancel** is on screen, with or without a selection, and works like `Esc`. The buttons sit below the selection, else above, else inside it, always on the monitor touched. Sliding off a button before lifting presses nothing. |
+| UX-TCH-05 | **More** is tapped | The distinct actions of Settings → Modifiers are listed by name, with **Back**. For a drawn area only the "Send to" choices are listed. |
+| UX-TCH-06 | A finger is drawing or resizing | The magnifier (if on) and the size show in the corner farthest from the finger, for the point being placed rather than the point touched. |
+| UX-TCH-07 | A keyboard or mouse is used after a touch | `Enter` confirms, `Esc` cancels, and the buttons take clicks. Moving the mouse leaves the selection alone; pressing it elsewhere starts over with the mouse. |
+| UX-TCH-08 | The scrolling chooser is tapped | The point is marked, with **Cancel**, **From here** and **From top**. While a scrolling capture started by touch runs, a floating **Stop and keep** button acts like `Esc`. It sits in the corner far from the panel and never appears in the image; where Windows cannot hide it from captures (before Windows 10 2004) it is not shown. |
+
 ## Editor: canvas and navigation
 
 | ID | Given / When | Then |
@@ -213,6 +243,7 @@ what ran, what passed and what remains unverified:
 - [ ] Settings → General → "Start VerdiClip when I sign in": Settings → Apps → Startup lists "VerdiClip" with its icon, and it starts after signing out and in. Searching Start for "VerdiClip" finds the Start menu entry and launches it.
 - [ ] Updates, from a checkout one release behind on `main`: Tray → Check for updates offers the release; installing it quits, pulls, syncs, and restarts without a console window, then says "Updated from A to B". The Start menu and Startup shortcuts still start it.
 - [ ] Universal capture modifiers with physical keys: `Ctrl`+click a web page scrolls from here, `Ctrl+Alt`+click from the top, `Alt`+drag copies without opening the editor, `Shift`+click saves only. The overlay label names the held action.
+- [ ] Touchscreen, no keyboard: tap a window and Capture it; drag an area, adjust it by a handle, Capture; hold on the overlay (nothing cancels); Cancel. After Cancel and Capture, nothing beneath the overlay was clicked. Scrolling capture started by touch shows **Stop and keep**, which is absent from the image.
 - [ ] Scrolling capture on real apps (Edge page, Explorer folder, Windows Settings page): sticky header once, no repeated or missing rows, panel restored; `Esc` mid-capture keeps the frames so far.
 - [ ] Tabs: three captures open as tabs; drag one out to a new window and back; close a window with unsaved tabs and Cancel keeps all of them.
 - [ ] `verdiclip ctl capture window --title <app>` brings that window forward and captures it; `ctl capture universal --interactive` shows the overlay focused.

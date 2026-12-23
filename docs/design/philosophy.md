@@ -164,6 +164,9 @@ src/verdiclip/
 │   ├── models.py        CaptureMode, Capture, ScreenGeometry (logical ⇄ physical)
 │   ├── grabber.py       Frozen desktop snapshot (mss, physical pixels)
 │   ├── overlay.py       Universal capture overlay, one per monitor: drag region or click window
+│   ├── touch.py         What a finger has selected, before it is confirmed
+│   ├── action_bar.py    On-screen buttons that confirm or cancel a touch selection
+│   ├── stop_button.py   Floating stop for scrolling captures started by touch
 │   ├── gestures.py      What each modifier combination does when universal capture finishes
 │   ├── modality.py      Keeps app dialogs from blocking the overlay
 │   ├── service.py       CaptureService: freeze → select → Capture; repeat-last
@@ -195,6 +198,7 @@ src/verdiclip/
 │   ├── associations.py  Explorer Open with registration
 │   ├── shortcuts.py     Named, iconed .lnk files (IShellLinkW via COM)
 │   ├── startup.py       Run-at-login registration
+│   ├── capture_exclusion.py Hides a window from screen captures
 │   ├── launcher.py      Console-free way to start VerdiClip
 │   └── tab_drag.py      Bounded input lease for dragging tabs
 └── shell/             The always-running app

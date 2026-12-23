@@ -6,9 +6,9 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import override
+from typing import ClassVar, Final, override
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QGuiApplication,
@@ -16,16 +16,20 @@ from PySide6.QtGui import (
     QKeyEvent,
     QPainter,
     QPaintEvent,
+    QPen,
 )
 from PySide6.QtWidgets import QApplication
 
+from verdiclip.capture.action_bar import BarAction
 from verdiclip.capture.gestures import ClickAction, ClickOutput
 from verdiclip.capture.grabber import ScreenSource
 from verdiclip.capture.models import ScreenGeometry, ScreenLayout
-from verdiclip.capture.overlay import SelectionOverlay, SharedSelection
+from verdiclip.capture.overlay import ACCENT, SelectionOverlay, SharedSelection
 from verdiclip.capture.scroll_helper import ScrollHelper
 from verdiclip.capture.scrolling import CANCELLED, ScrollResult
 from verdiclip.capture.service import WindowSource
+from verdiclip.capture.stop_button import StopButton
+from verdiclip.capture.touch import TOUCH_SLOP
 from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.geometry import Point
 from verdiclip.platform.hotkeys import Hotkey, HotkeyService
@@ -33,6 +37,7 @@ from verdiclip.platform.hotkeys import Hotkey, HotkeyService
 _CANCEL_ACTION = "scroll_cancel"
 # Let the chooser disappear from the screen before the helper looks at it.
 _HANDOFF_MS = 150
+_MARKER_RADIUS: Final = 18
 logger = logging.getLogger(__name__)
 
 
@@ -52,8 +57,11 @@ class ScrollingCapture:
 class PointOverlay(SelectionOverlay):
     """Select one physical point with a click or Enter.
 
-    A click captures from the top; Ctrl+click from the current position.
+    A click captures from the top; Ctrl+click from the current position. A tap
+    marks the panel, and buttons ask where to start.
     """
+
+    draws_areas: ClassVar[bool] = False
 
     chosen = Signal(object, bool)  # Point (physical), from the top
 
@@ -74,6 +82,33 @@ class PointOverlay(SelectionOverlay):
         return ClickAction()
 
     @override
+    def _again(self, before: Point, at: Point) -> bool:
+        # The panel is found at the exact point, so a tap elsewhere in the same
+        # window may mean another panel
+        return before.distance_to(at) < 2 * TOUCH_SLOP * self.screen_geometry.scale
+
+    @override
+    def confirm(self, action: ClickAction | None = None) -> None:
+        self._choose(from_top=True)
+
+    def _choose(self, *, from_top: bool) -> None:
+        picked = self.shared.touch.picked
+        if picked is not None:
+            self.shared.move_to(picked.at)  # Names the capture after its window
+            self.chosen.emit(picked.at, from_top)
+
+    @override
+    def touch_buttons(self) -> list[BarAction]:
+        cancel = BarAction("Cancel", self.cancelled.emit)
+        if self.shared.touch.picked is None:
+            return [cancel]
+        return [
+            cancel,
+            BarAction("From here", lambda: self._choose(from_top=False)),
+            BarAction("From top", lambda: self._choose(from_top=True), primary=True),
+        ]
+
+    @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
         if event.key() not in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             super().keyPressEvent(event)
@@ -81,7 +116,9 @@ class PointOverlay(SelectionOverlay):
     @override
     def keyReleaseEvent(self, event: QKeyEvent) -> None:
         if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if not event.isAutoRepeat():
+            if self.shared.touch.picked is not None:
+                self.confirm()
+            elif not event.isAutoRepeat():
                 self.sync_cursor()
                 if self.shared.pointer is not None:
                     self._finish(self.shared.pointer)
@@ -93,13 +130,20 @@ class PointOverlay(SelectionOverlay):
         super().paintEvent(event)
         painter = QPainter(self)
         try:
+            picked = self.shared.touch.picked
+            if picked is not None:
+                at = self.screen_geometry.to_local(picked.at)
+                painter.setPen(QPen(ACCENT, 3))
+                painter.drawEllipse(QPointF(at.x, at.y), _MARKER_RADIUS, _MARKER_RADIUS)
             strip = self.rect().adjusted(0, self.height() - 44, 0, 0)
             painter.fillRect(strip, QColor(0, 0, 0, 220))
             painter.setPen(Qt.GlobalColor.white)
             painter.drawText(
                 strip,
                 Qt.AlignmentFlag.AlignCenter,
-                "Click: capture the area from the top. Ctrl+click: from here "
+                "Tap the panel to capture, then choose where to start."
+                if self.shared.touch.active
+                else "Click: capture the area from the top. Ctrl+click: from here "
                 "down. Esc cancels; during the capture it stops and keeps it.",
             )
         finally:
@@ -121,11 +165,15 @@ class ScrollSelection(QObject):
         hotkeys: HotkeyService,
         *,
         helper_factory: Callable[[], ScrollHelper] = ScrollHelper,
+        stop_button_factory: Callable[[], StopButton] = StopButton,
     ) -> None:
         super().__init__()
         self._screens, self._windows, self._hotkeys = screens, windows, hotkeys
         self._helper_factory = helper_factory
         self._helper: ScrollHelper | None = None
+        self._stop_button_factory = stop_button_factory
+        self._stop_button: StopButton | None = None
+        self._by_touch = False
         self._overlays: list[PointOverlay] = []
         self._point: Point | None = None
         self._title = ""
@@ -146,6 +194,11 @@ class ScrollSelection(QObject):
     def overlays(self) -> tuple[PointOverlay, ...]:
         """Return the currently visible choosers."""
         return tuple(self._overlays)
+
+    @property
+    def stop_button(self) -> StopButton | None:
+        """Return the on-screen stop button while it shows."""
+        return self._stop_button
 
     def capture(self) -> None:
         """Show the chooser over a frozen screen."""
@@ -191,6 +244,7 @@ class ScrollSelection(QObject):
         window = next(
             (o.hovered_window() for o in self._overlays if o.hovered_window()), None
         )
+        self._by_touch = any(o.shared.touch.active for o in self._overlays)
         self._begin(point, window.title if window is not None else "", from_top)
 
     def start_at(
@@ -200,15 +254,18 @@ class ScrollSelection(QObject):
         *,
         from_top: bool = True,
         output: ClickOutput = ClickOutput.DEFAULT,
+        by_touch: bool = False,
     ) -> None:
         """Capture the panel at ``point`` without a chooser (from universal capture).
 
         ``output`` is where the image goes, as the click's modifiers chose.
+        ``by_touch`` adds an on-screen stop button, since Esc may be missing.
         """
         if self._active or self._closing:
             return
         self._active, self._cancelled = True, False
         self._output = output
+        self._by_touch = by_touch
         self.state_changed.emit(True, False)  # noqa: FBT003 - Qt signal
         self._begin(point, title, from_top)
 
@@ -236,6 +293,23 @@ class ScrollSelection(QObject):
             self._helper.start(self._point, from_top=self._from_top)
         except (AppError, OSError) as error:
             self._fail(f"Could not start scrolling capture: {error}")
+            return
+        if self._by_touch:
+            self._show_stop_button(self._point)
+
+    def _show_stop_button(self, point: Point) -> None:
+        button = self._stop_button_factory()
+        button.clicked.connect(self.stop)
+        if button.show_away_from(point, ScreenLayout.current()):
+            self._stop_button = button
+        else:
+            button.deleteLater()
+
+    def _hide_stop_button(self) -> None:
+        button, self._stop_button = self._stop_button, None
+        if button is not None:
+            button.hide()
+            button.deleteLater()
 
     def _completed(self, result: ScrollResult) -> None:
         cancelled, closing, title = self._cancelled, self._closing, self._title
@@ -264,6 +338,7 @@ class ScrollSelection(QObject):
         if not self._active:
             return
         self._cancelled = True
+        self._hide_stop_button()
         self.state_changed.emit(True, True)  # noqa: FBT003 - Qt signal
         self._launch.stop()
         self._close_overlays()
@@ -282,6 +357,7 @@ class ScrollSelection(QObject):
             return
         if not self._stopping:
             self._stopping = True
+            self._hide_stop_button()
             self.state_changed.emit(True, True)  # noqa: FBT003 - Qt signal
             self._helper.stop()
 
@@ -306,6 +382,8 @@ class ScrollSelection(QObject):
         self.finished.emit()
 
     def _end(self) -> None:
+        self._hide_stop_button()
+        self._by_touch = False
         self._launch.stop()
         self._close_overlays()
         self._hotkeys.unregister(_CANCEL_ACTION)

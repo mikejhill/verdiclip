@@ -88,6 +88,8 @@ Each capture opens as a new tab in the editor and brings it forward (Settings �
 
 A drag always captures the dragged area, so for a drag only **Send to** applies (`Alt`+drag copies the area to the clipboard without opening the editor). The keys count when you let go, and the on-screen label shows what will happen while you hold them. Change any row in **Settings → Modifiers**. These modifiers apply only to universal capture; every other capture (active window, full screen, Repeat, and the `Ctrl+Alt+PrtSc` scrolling chooser) uses the after-capture settings.
 
+**Touchscreen:** a finger selects first and captures when you confirm. Tap a window or drag an area, adjust the area by its handles, then tap **Capture**. **More** lists the actions the keys above reach, and **Cancel** closes the overlay.
+
 ![Settings → Modifiers: what a click captures and where the image goes for each combination of Ctrl, Alt and Shift](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/settings-modifiers.png)
 
 
