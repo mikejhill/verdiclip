@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from typing import override
+from typing import cast, override
 
 import pytest
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QContextMenuEvent, QKeyEvent, QMouseEvent, QPixmap
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QToolButton
+from PySide6.QtWidgets import QApplication, QToolButton, QWidget
 from pytestqt.qtbot import QtBot
 from shiboken6 import delete
 from tests.platform.test_tab_drag import Api
@@ -388,3 +388,16 @@ def test_overflow_arrows_never_paint_over_tab_labels(qtbot: QtBot) -> None:
         for arrow in arrows
     ), "a tab must run under the arrows for this check to bite"
     assert not bar.grab().isNull()
+
+
+def test_tabs_and_close_buttons_sized_for_a_finger(qtbot: QtBot) -> None:
+    """UX-TCH-14: the close target grows with the strip, on whichever side it is."""
+    regular, large = DocumentTabBar(), DocumentTabBar(50, 44)
+    for bar in (regular, large):
+        qtbot.addWidget(bar)
+        bar.addTab("First")
+        bar.show()
+    sides = (large.ButtonPosition.LeftSide, large.ButtonPosition.RightSide)
+    buttons = [cast(QWidget | None, large.tabButton(0, side)) for side in sides]
+    assert [b.size().toTuple() for b in buttons if b is not None] == [(44, 44)]
+    assert large.tabRect(0).height() >= 50 > regular.tabRect(0).height()

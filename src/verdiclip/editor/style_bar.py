@@ -218,7 +218,7 @@ class StyleBar(QToolBar):
     format_toggled = Signal(object, bool)  # TextAttr, on
     auto_fit_toggled = Signal(bool)
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, target: int = 0) -> None:
         super().__init__("Style", parent)
         self.setMovable(False)
         self.setIconSize(QSize(SWATCH_SIZE, SWATCH_SIZE))
@@ -237,6 +237,8 @@ class StyleBar(QToolBar):
         self._font.setToolTip("Font")
         self._font_size = QSpinBox()
         self._font_size.setRange(6, 200)
+        for field in (self._width, self._font, self._font_size):
+            field.setMinimumSize(target, target)
         self._bold = QAction("B", self)
         self._italic = QAction("I", self)
         self._underline = QAction("U", self)
@@ -270,7 +272,7 @@ class StyleBar(QToolBar):
     def tallest_height(self) -> int:
         """Return the bar height with every field shown (so it never resizes)."""
         widgets = (self._font, self._font_size, self._width, self._stroke)
-        tallest = max(w.sizeHint().height() for w in widgets)
+        tallest = max(max(w.sizeHint().height(), w.minimumHeight()) for w in widgets)
         margins = self.contentsMargins()
         layout = self.layout()
         spacing = layout.spacing() if layout is not None else 0

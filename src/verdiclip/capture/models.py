@@ -38,6 +38,7 @@ class Capture:
     # For an area drawn inside one window, that window's title; ``title``
     # stays "Screenshot" so file names and tabs don't change
     window_title: str = ""
+    by_touch: bool = False  # A finger made the selection
 
 
 def _monitor_bounds(x: int, y: int) -> Rect | None:

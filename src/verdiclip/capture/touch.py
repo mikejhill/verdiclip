@@ -11,23 +11,11 @@ from dataclasses import dataclass
 from enum import Enum, auto
 from typing import Final
 
-from PySide6.QtGui import QPointerEvent, QPointingDevice
-
 from verdiclip.capture.gestures import ClickAction, ClickGestures, ClickTarget
 from verdiclip.geometry import Point, Rect
+from verdiclip.touch.contact import HANDLE_REACH, TOUCH_SLOP
 
-# Logical pixels, scaled by the monitor touched
-TOUCH_SLOP: Final = 12.0  # A finger rolls this far during a tap
-HANDLE_REACH: Final = 20.0  # A 40 px target around each handle
 MIN_AREA: Final = 3.0  # Physical pixels, like a mouse drag
-
-
-def from_finger(event: QPointerEvent) -> bool:
-    """Return True for the mouse events Windows adds for each finger contact.
-
-    The overlay handles the touch events themselves, so these are repeats.
-    """
-    return event.pointerType() is QPointingDevice.PointerType.Finger
 
 
 @dataclass(frozen=True, slots=True)

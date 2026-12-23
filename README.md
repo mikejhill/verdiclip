@@ -133,6 +133,7 @@ It works with panels that support Windows UI Automation scrolling, which covers 
 | Zoom | `Ctrl+wheel` |
 | Actual size / Fit | `Ctrl+0` / `Ctrl+Shift+F` |
 | Pan | `Space`+drag |
+| Commands for a mark | Right-click or the menu key |
 | Bring forward / Send backward | `Ctrl+]` / `Ctrl+[` |
 | Bring to front / Send to back | `Ctrl+Shift+]` / `Ctrl+Shift+[` |
 | Nudge / Nudge faster | Arrows / `Ctrl`+Arrows |
@@ -147,6 +148,7 @@ It works with panels that support Windows UI Automation scrolling, which covers 
 - **Your styles stick.** Colors, fills, widths, and fonts you pick are remembered per tool for the next screenshot.
 - **Rotate, flip, and resize** from the Image menu or the toolbar's Image button. Your marks turn and scale with the picture; text stays upright. Resize works on what you see (after cropping), in pixels or percent, keeping the aspect ratio unless you untick it.
 - **Everything is undoable**, including crop, which never throws pixels away.
+- **By touch**: one finger uses the tool, two fingers pan and zoom, a hold opens the menu, and a double-tap edits text. A crop gets **Apply** and **Cancel** buttons.
 - **The quickest path**: draw, `Esc` until nothing is selected, `Enter` — the image is on the clipboard and the editor closes. Closing an image you haven't copied or saved asks first (you can turn this off in Settings → Editor).
 
 ![The same screenshot rotated left: the marks turn with the picture and the callout's label stays upright](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/editor-rotated.png)
@@ -162,7 +164,7 @@ Open from the tray menu or with `Ctrl+,` in any editor.
 - **Modifiers** — for each combination of `Ctrl`, `Alt` and `Shift` in [Universal capture](#universal-capture): what a click captures and where the image is sent (**Default** means the after-capture actions on the Capture tab); **Restore defaults** resets them.
 - **Capture** — the magnifier while selecting; after capturing, any combination of: open in the editor, copy to the clipboard, save to the output folder; open new screenshots in the editor as tabs or windows; whether a tray notification says where each capture was saved or copied (errors and warnings always show).
 - **Output** — folder (default `Pictures\Screenshots`), file-name pattern (`{date}`, `{time}`, `{title}`, `{counter}`; hover the field for what each one becomes; default `{date}_{time}_{title}`, where `{title}` is the captured window's title (spaces become `_` when the pattern has none), or *Screenshot* / *Screen* for region and full-screen captures; `{date}` and `{time}` are the capture time, even when you save later) with a live preview, format, JPEG quality (JPEG only), and what saved files record about the capture (see [Metadata in saved files](#metadata-in-saved-files)).
-- **Editor** — the starting color, width, and font for new annotations; whether closing an unsaved image asks first.
+- **Editor** — the starting color, width, and font for new annotations; whether closing an unsaved image asks first; **Large touch controls** (Automatic makes them large in windows opened by a touch capture).
 
 ![Settings → General: Appearance, Windows (start at sign-in, Start menu, Open with, default image app), Updates, and Command line (the ctl switch and the AI agent skill installer)](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/settings-general.png)
 

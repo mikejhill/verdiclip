@@ -367,6 +367,7 @@ class CaptureService(QObject):
             self._activate_under_cursor()
             return
         self._pending = prepare
+        self._by_touch = False
         if freeze_first and not self._prepare_before_handoff(prepare):
             return
         popup = QApplication.activePopupWidget()
@@ -507,6 +508,7 @@ class CaptureService(QObject):
                 taken_at=datetime.now().astimezone(),
                 output=output,
                 window_title=window_title,
+                by_touch=self._by_touch,
             )
         )
         return True

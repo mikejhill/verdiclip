@@ -20,7 +20,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QApplication
 
-from verdiclip.capture.action_bar import BarAction
 from verdiclip.capture.gestures import ClickAction, ClickOutput
 from verdiclip.capture.grabber import ScreenSource
 from verdiclip.capture.models import ScreenGeometry, ScreenLayout
@@ -29,10 +28,11 @@ from verdiclip.capture.scroll_helper import ScrollHelper
 from verdiclip.capture.scrolling import CANCELLED, ScrollResult
 from verdiclip.capture.service import WindowSource
 from verdiclip.capture.stop_button import StopButton
-from verdiclip.capture.touch import TOUCH_SLOP
 from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.geometry import Point
 from verdiclip.platform.hotkeys import Hotkey, HotkeyService
+from verdiclip.touch.action_bar import BarAction
+from verdiclip.touch.contact import TOUCH_SLOP
 
 _CANCEL_ACTION = "scroll_cancel"
 # Let the chooser disappear from the screen before the helper looks at it.
@@ -52,6 +52,7 @@ class ScrollingCapture:
     output: ClickOutput = ClickOutput.DEFAULT
     # Display scaling of the monitor the panel was on; None if unknown
     scale: float | None = None
+    by_touch: bool = False
 
 
 class PointOverlay(SelectionOverlay):
@@ -314,6 +315,7 @@ class ScrollSelection(QObject):
     def _completed(self, result: ScrollResult) -> None:
         cancelled, closing, title = self._cancelled, self._closing, self._title
         stopping, output = self._stopping, self._output
+        by_touch = self._by_touch
         scale = ScreenLayout.scale_at(self._point) if self._point is not None else None
         self._end()
         if closing or cancelled or (stopping and result.message == CANCELLED):
@@ -327,6 +329,7 @@ class ScrollSelection(QObject):
                     result.warning,
                     output,
                     scale,
+                    by_touch=by_touch,
                 )
             )
         else:

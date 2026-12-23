@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, cast, override
 
-from PySide6.QtCore import QEvent, QMimeData, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -51,9 +51,10 @@ from verdiclip.document.transform import (
 )
 from verdiclip.editor.canvas import CanvasView
 from verdiclip.editor.chrome import (
-    BUTTON_SIZE,
-    COMPACT_BUTTON_SIZE,
-    ICON_SIZE,
+    MOUSE_SIZES,
+    TOUCH_MENU_BAR_SHEET,
+    TOUCH_MENU_SHEET,
+    TOUCH_SIZES,
     ChromeStyle,
 )
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
@@ -97,6 +98,9 @@ IMAGE_ACTIONS: Final = (
     "flip_vertical",
     "resize",
 )
+# The canvas menu, on an annotation and elsewhere
+MARK_MENU: Final = ("edit_text", "copy", "delete", None, "forward", "backward")
+IMAGE_MENU: Final = ("paste", "select_all", None, "zoom_fit")
 # Commands that work with no image open; every other action needs a document
 EMPTY_WINDOW_ACTIONS: Final = frozenset(
     {
@@ -135,6 +139,8 @@ class EditorWindow(QMainWindow):
         self._workspace = workspace
         self._confirm_close = options.confirm_close
         self._keep_open_when_empty = options.keep_open_when_empty
+        self._large_controls = options.large_controls
+        self._sizes = TOUCH_SIZES if options.large_controls else MOUSE_SIZES
         self._default_delivery = delivery
         self._page_ref: DocumentPage | None = None
         self._closing = False
@@ -142,7 +148,7 @@ class EditorWindow(QMainWindow):
         self._close_reserved: tuple[DocumentRecord, ...] = ()
         self._approved_close: tuple[CloseApproval, ...] | None = None
         self._tabs = QTabWidget(self)
-        self._tab_bar = DocumentTabBar()
+        self._tab_bar = DocumentTabBar(self._sizes.tab, self._sizes.target)
         self._tabs.setTabBar(self._tab_bar)
         self._tabs.setDocumentMode(True)
         self._tabs.setAccessibleName("Open captures")
@@ -152,7 +158,7 @@ class EditorWindow(QMainWindow):
         self._empty.setAccessibleName("No image open")
         self._center = QStackedWidget(self)
         self._icons = IconFactory(self.palette().windowText().color())
-        self._style_bar = StyleBar(self)
+        self._style_bar = StyleBar(self, target=self._sizes.target)
         self._tool_actions: dict[ToolId, QAction] = {}
         self._actions: dict[str, QAction] = {}
         self._hint = QLabel()
@@ -199,6 +205,11 @@ class EditorWindow(QMainWindow):
     def keep_open_when_empty(self) -> bool:
         """Return whether closing the last tab leaves this window open."""
         return self._keep_open_when_empty
+
+    @property
+    def large_controls(self) -> bool:
+        """Return whether this window's controls are sized for a finger."""
+        return self._large_controls
 
     def begin_close_plan(self) -> None:
         """Reserve this host while a global close plan collects decisions."""
@@ -391,6 +402,7 @@ class EditorWindow(QMainWindow):
         page.canvas.cursor_moved.connect(self._show_position)
         page.canvas.escape_unhandled.connect(self._on_escape)
         page.canvas.enter_unhandled.connect(self._on_enter)
+        page.canvas.menu_requested.connect(self._show_canvas_menu)
         page.canvas.editors.set_format_listener(self._on_text_format)
         self._tab_bar.setTabData(inserted, page.record.identifier)
         self._tab_bar.setTabToolTip(inserted, page.record.label)
@@ -409,6 +421,7 @@ class EditorWindow(QMainWindow):
         page.canvas.cursor_moved.disconnect(self._show_position)
         page.canvas.escape_unhandled.disconnect(self._on_escape)
         page.canvas.enter_unhandled.disconnect(self._on_enter)
+        page.canvas.menu_requested.disconnect(self._show_canvas_menu)
         page.canvas.editors.set_format_listener(None)
         self._tabs.removeTab(index)
         if not self._tabs.count():
@@ -883,6 +896,8 @@ class EditorWindow(QMainWindow):
     def _build_menus(self) -> None:
         """Create the menu bar."""
         bar = self.menuBar()
+        if self._large_controls:
+            bar.setStyleSheet(TOUCH_MENU_BAR_SHEET)
         layout = {
             "&File": [
                 "open",
@@ -944,11 +959,37 @@ class EditorWindow(QMainWindow):
         help_menu.addSeparator()
         help_menu.addAction(self._actions["about"])
 
+    def canvas_menu(self, *, on_mark: bool, by_touch: bool) -> QMenu:
+        """Return the commands for a mark, or for the image where there is none."""
+        menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        if by_touch or self._large_controls:
+            menu.setStyleSheet(TOUCH_MENU_SHEET)
+        selected = self._session.selected()
+        editable = len(selected) == 1 and isinstance(
+            selected[0], (LabeledBox, TextNote, CounterMarker)
+        )
+        for name in MARK_MENU if on_mark else IMAGE_MENU:
+            if name is None:
+                menu.addSeparator()
+            elif name != "edit_text" or editable:
+                menu.addAction(self._actions[name])
+        return menu
+
+    def _show_canvas_menu(
+        self,
+        on_mark: bool,  # noqa: FBT001 - Qt slot
+        at: QPoint,
+        by_touch: bool,  # noqa: FBT001 - Qt slot
+    ) -> None:
+        """Open the canvas menu without blocking the event loop."""
+        self.canvas_menu(on_mark=on_mark, by_touch=by_touch).popup(at)
+
     def _build_toolbars(self) -> None:
         """Create the grouped tool palette, the icon action bar, and the style bar."""
         palette = QToolBar("Tools", self)
         palette.setMovable(False)
-        palette.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+        palette.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
         for group in TOOL_GROUPS:
             for tool_id in group:
                 palette.addAction(self._tool_actions[tool_id])
@@ -957,7 +998,7 @@ class EditorWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, palette)
         actions = QToolBar("Actions", self)
         actions.setMovable(False)
-        actions.setIconSize(QSize(ICON_SIZE, ICON_SIZE))
+        actions.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
         actions.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         for group in ACTION_GROUPS:
             for name in group:
@@ -969,7 +1010,7 @@ class EditorWindow(QMainWindow):
             image_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._style_bar)
         # One fixed height for the top row so switching tools never moves the canvas
-        height = max(self._style_bar.tallest_height(), BUTTON_SIZE + 8)
+        height = max(self._style_bar.tallest_height(), self._sizes.button + 8)
         actions.setMinimumHeight(height)
         self._style_bar.setMinimumHeight(height)
         self._chrome_bars = (palette, actions, self._style_bar)
@@ -981,8 +1022,9 @@ class EditorWindow(QMainWindow):
         self._icons = IconFactory(self.palette().windowText().color())
         for bar in self._chrome_bars:
             compact = bar is self._style_bar
-            size = COMPACT_BUTTON_SIZE if compact else BUTTON_SIZE
-            bar.setStyleSheet(chrome.toolbar_sheet(size))
+            size = self._sizes.compact_button if compact else self._sizes.button
+            menus = TOUCH_MENU_SHEET if self._large_controls else ""
+            bar.setStyleSheet(chrome.toolbar_sheet(size) + menus)
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
@@ -1010,6 +1052,9 @@ class EditorWindow(QMainWindow):
         self._zoom.setMenu(menu)
         self._zoom.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self._zoom.setToolTip("Zoom (Ctrl+wheel)")
+        self._zoom.setMinimumHeight(self._sizes.target)
+        if self._large_controls:
+            menu.setStyleSheet(TOUCH_MENU_SHEET)
         status.addPermanentWidget(self._zoom)
 
     def _initial_size(self) -> QSize:

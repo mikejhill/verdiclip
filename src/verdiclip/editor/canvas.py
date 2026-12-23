@@ -5,10 +5,21 @@ from __future__ import annotations
 import math
 from typing import Final, override
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+    QTimer,
+    Signal,
+)
 from PySide6.QtGui import (
     QBrush,
     QColor,
+    QContextMenuEvent,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -18,6 +29,7 @@ from PySide6.QtGui import (
     QPen,
     QPixmap,
     QResizeEvent,
+    QTouchEvent,
     QWheelEvent,
 )
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget
@@ -33,8 +45,12 @@ from verdiclip.editor.chrome import ChromeStyle
 from verdiclip.editor.inline_editors import InlineEditors
 from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import CursorKind, Pointer, Tool
+from verdiclip.editor.touch import CanvasTouch
 from verdiclip.geometry import Point, Rect
+from verdiclip.platform.touch_keyboard import touch_keyboard
 from verdiclip.render.renderer import Renderer
+from verdiclip.touch.action_bar import ActionBar, BarAction
+from verdiclip.touch.contact import TOUCH_HANDLE_PX, TOUCH_SETTLE_MS, from_finger
 
 MIN_ZOOM: Final = 0.1
 MAX_ZOOM: Final = 16.0
@@ -59,6 +75,9 @@ def smooth_pixmap_scale(device_scale: float) -> bool:
 
 HIT_TOLERANCE_PX: Final = 5.0
 HANDLE_SIZE_PX: Final = 8.0
+KEYBOARD_POLL_MS: Final = 200
+KEYBOARD_GAP: Final = 12
+TOUCH_TOLERANCE_PX: Final = 10.0  # Handles reach twice this: a 40 px target
 FIT_MARGIN_PX: Final = 24
 ACCENT: Final = QColor(0, 120, 215)
 CHECKER_LIGHT: Final = QColor(204, 204, 204)
@@ -84,6 +103,8 @@ class CanvasView(QAbstractScrollArea):
     cursor_moved = Signal(object)  # Point in image coordinates, or None
     escape_unhandled = Signal()
     enter_unhandled = Signal()
+    # Whether a mark is there, global position, whether a finger asked
+    menu_requested = Signal(bool, object, bool)
 
     def __init__(
         self, session: EditorSession, renderer: Renderer, parent: QWidget | None = None
@@ -100,6 +121,24 @@ class CanvasView(QAbstractScrollArea):
         self._gesture = False
         self._space_held = False
         self._editors = InlineEditors(self, session)
+        self._touch = CanvasTouch(self)
+        self._touched = False  # The last input was a finger: draw larger handles
+        self._crop_bar = ActionBar(self.viewport())
+        self._crop_bar.set_actions(
+            [
+                BarAction("Cancel", self._cancel_frame),
+                BarAction("Apply", self._apply_frame, primary=True),
+            ],
+            column=False,
+        )
+        self._on_bar = False
+        self._lift = 0  # How far the image is raised above the touch keyboard
+        self._keyboard_timer = QTimer(self)
+        self._keyboard_timer.setInterval(KEYBOARD_POLL_MS)
+        self._keyboard_timer.timeout.connect(self._avoid_keyboard)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
+        # Qt's own two-finger pan would scroll a second time
+        self.viewport().ungrabGesture(Qt.GestureType.PanGesture)
         self._backdrop = ChromeStyle(self.palette()).backdrop
         self.viewport().setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -114,6 +153,7 @@ class CanvasView(QAbstractScrollArea):
         self._editors.commit()
         if self._tool is not None:
             self._tool.deactivate()
+        self._touch.reset()
         self._pan_anchor = None
         self._space_held = False
         self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
@@ -144,14 +184,14 @@ class CanvasView(QAbstractScrollArea):
 
     @property
     def gesture_active(self) -> bool:
-        """True while a tool drag is under way (left button held).
+        """True while a tool drag is under way (left button or finger held).
 
         The live button state guards against a release that never arrived
         (e.g. a grab lost to another window), which would otherwise leave the
         page busy for automation forever.
         """
         held = QGuiApplication.mouseButtons() & Qt.MouseButton.LeftButton
-        return self._gesture and bool(held)
+        return self._touch.acting or (self._gesture and bool(held))
 
     @property
     def editors(self) -> InlineEditors:
@@ -160,8 +200,8 @@ class CanvasView(QAbstractScrollArea):
 
     @property
     def tolerance(self) -> float:
-        """Return the hit tolerance in image pixels at the current zoom."""
-        return HIT_TOLERANCE_PX / self._zoom
+        """Return the mouse's hit tolerance in image pixels at the current zoom."""
+        return self._reach(touch=False)
 
     # Tool
 
@@ -195,7 +235,7 @@ class CanvasView(QAbstractScrollArea):
             if content_h < vp.height()
             else -self.verticalScrollBar().value()
         )
-        return QPointF(x, y)
+        return QPointF(x, y - self._lift)
 
     def to_view(self, point: Point) -> QPointF:
         """Map image coordinates to viewport coordinates."""
@@ -279,8 +319,11 @@ class CanvasView(QAbstractScrollArea):
             self.zoom_fit()
 
     def refresh(self) -> None:
-        """Repaint the viewport."""
+        """Repaint the viewport and keep the crop buttons beside the frame."""
         self.viewport().update()
+        self._place_crop_bar()
+        if self._touched and self._editors.is_open:
+            self._watch_keyboard()
 
     # Painting
 
@@ -432,14 +475,11 @@ class CanvasView(QAbstractScrollArea):
         """Paint the grab handles of the single selected annotation."""
         painter.setPen(QPen(ACCENT, 1))
         painter.setBrush(QBrush(Qt.GlobalColor.white))
-        half = HANDLE_SIZE_PX / 2
+        size = TOUCH_HANDLE_PX if self._touched else HANDLE_SIZE_PX
+        half = size / 2
         for pos in annotation.handles().values():
             center = self.to_view(pos)
-            painter.drawRect(
-                QRectF(
-                    center.x() - half, center.y() - half, HANDLE_SIZE_PX, HANDLE_SIZE_PX
-                )
-            )
+            painter.drawRect(QRectF(center.x() - half, center.y() - half, size, size))
 
     @staticmethod
     def _checker_brush() -> QBrush:
@@ -467,6 +507,9 @@ class CanvasView(QAbstractScrollArea):
     @override
     def mousePressEvent(self, event: QMouseEvent) -> None:
         """Pan with middle button or Space+left; otherwise forward to the tool."""
+        if from_finger(event):
+            return
+        self._use_mouse()
         self.setFocus()
         button = event.button()
         panning = button == Qt.MouseButton.MiddleButton or (
@@ -486,6 +529,9 @@ class CanvasView(QAbstractScrollArea):
     @override
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         """Pan, drag with the tool, or update the hover cursor."""
+        if from_finger(event):
+            return
+        self._use_mouse()
         pointer = self._pointer(event)
         self.cursor_moved.emit(pointer.pos)
         if self._pan_anchor is not None:
@@ -510,7 +556,13 @@ class CanvasView(QAbstractScrollArea):
 
     @override
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
-        """Finish panning or the tool gesture."""
+        """Finish panning or the tool gesture; a right-click opens the menu."""
+        if from_finger(event):
+            return
+        if event.button() == Qt.MouseButton.RightButton:
+            if not self.gesture_active:
+                self._request_menu(event.position(), by_touch=False)
+            return
         if self._pan_anchor is not None:
             self._pan_anchor = None
             self.viewport().setCursor(Qt.CursorShape.ArrowCursor)
@@ -524,9 +576,211 @@ class CanvasView(QAbstractScrollArea):
     @override
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         """Forward double-clicks to the tool."""
+        if from_finger(event):
+            return
         if event.button() == Qt.MouseButton.LeftButton and self._tool is not None:
             self._tool.double_click(self._pointer(event))
             self.refresh()
+
+    @override
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        """Open the menu from the keyboard; the mouse and fingers open it on lift."""
+        if event.reason() == QContextMenuEvent.Reason.Keyboard:
+            selected = self._session.selected()
+            at = (
+                self.to_view(selected[0].bounds.center)
+                if selected
+                else QPointF(self.viewport().rect().center())
+            )
+            self._show_menu(at, on_mark=bool(selected), by_touch=False)
+        event.accept()
+
+    def _request_menu(self, pos: QPointF, *, by_touch: bool) -> None:
+        """Select the mark at ``pos``, if any, and offer its commands."""
+        self._editors.commit()
+        hit = self._session.document.annotation_at(
+            self.to_image(pos), self._reach(touch=by_touch)
+        )
+        if hit is not None and hit.id not in self._session.selection:
+            self._session.selection.set([hit.id])
+        self._show_menu(pos, on_mark=hit is not None, by_touch=by_touch)
+
+    def _show_menu(self, pos: QPointF, *, on_mark: bool, by_touch: bool) -> None:
+        """Ask the window for its menu at viewport ``pos``."""
+        at: QPoint = self.viewport().mapToGlobal(pos.toPoint())
+        self.menu_requested.emit(on_mark, at, by_touch)
+
+    # Touch
+
+    @override
+    def viewportEvent(self, event: QEvent) -> bool:
+        """Take touches on the image; the text editors over it keep theirs."""
+        if not isinstance(event, QTouchEvent):
+            return super().viewportEvent(event)
+        points = event.points()
+        if event.type() == QEvent.Type.TouchBegin and points:
+            at = points[0].position().toPoint()
+            self._on_bar = self._crop_bar.finger_down(at)
+            if not self._on_bar and self.viewport().childAt(at) is not None:
+                event.ignore()  # Windows' repeated mouse events reach the editor
+                return True
+            self._touched = True
+        if self._on_bar:
+            self._touch_bar(event)
+        else:
+            self._touch.handle(event)
+            self.refresh()
+        event.accept()
+        return True
+
+    def _touch_bar(self, event: QTouchEvent) -> None:
+        """Press a crop button when the finger lifts on it."""
+        points = event.points()
+        at = points[0].position().toPoint() if points else QPoint(-1, -1)
+        if event.type() == QEvent.Type.TouchUpdate:
+            self._crop_bar.finger_moved(at)
+        elif event.type() != QEvent.Type.TouchBegin:
+            self._on_bar = False
+            ended = event.type() == QEvent.Type.TouchEnd
+            button = self._crop_bar.finger_up(at if ended else QPoint(-1, -1))
+            if button is not None:
+                button.click()
+
+    def _use_mouse(self) -> None:
+        """Return to mouse-sized handles."""
+        if self._touched and not self._touch.down:
+            self._touched = False
+            self.refresh()
+
+    def _reach(self, *, touch: bool) -> float:
+        """Return the hit tolerance in image pixels."""
+        return (TOUCH_TOLERANCE_PX if touch else HIT_TOLERANCE_PX) / self._zoom
+
+    def _finger_pointer(self, pos: QPointF) -> Pointer:
+        """Build a Pointer from a finger's position."""
+        at = self.to_image(pos)
+        self.cursor_moved.emit(at)
+        return Pointer(pos=at, tolerance=self._reach(touch=True), touch=True)
+
+    @property
+    def finger_draws(self) -> bool:
+        """True if the active tool does something with a drag."""
+        return self._tool is not None and self._tool.drags
+
+    def finger_press(self, pos: QPointF) -> None:
+        """Start the tool's gesture."""
+        self.setFocus()
+        self._editors.commit()
+        if self._tool is not None:
+            self._tool.press(self._finger_pointer(pos))
+
+    def finger_move(self, pos: QPointF) -> None:
+        """Continue the tool's gesture."""
+        if self._tool is not None:
+            self._tool.move(self._finger_pointer(pos))
+
+    def finger_release(self, pos: QPointF) -> None:
+        """Finish the tool's gesture."""
+        if self._tool is not None:
+            self._tool.release(self._finger_pointer(pos))
+
+    def finger_cancel(self) -> None:
+        """Abandon the tool's gesture: a move already applied stays (Ctrl+Z)."""
+        if self._tool is not None:
+            self._tool.cancel()
+
+    def finger_double_tap(self, pos: QPointF) -> None:
+        """Edit what was double-tapped, as a double-click does."""
+        if self._tool is not None:
+            pointer = self._finger_pointer(pos)
+            self._tool.double_click(pointer)
+            self._tool.release(pointer)
+
+    def finger_hold(self, pos: QPointF) -> None:
+        """Open the menu once Windows' repeated right-click has passed."""
+        QTimer.singleShot(
+            TOUCH_SETTLE_MS, self, lambda: self._request_menu(pos, by_touch=True)
+        )
+
+    def hold_point(self, point: Point, pos: QPointF, zoom: float) -> None:
+        """Zoom to ``zoom`` and scroll so image ``point`` shows at ``pos``."""
+        self.set_zoom(zoom, pos)
+        drift = self.to_view(point) - pos
+        h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+        h.setValue(h.value() + round(drift.x()))
+        v.setValue(v.value() + round(drift.y()))
+
+    def _watch_keyboard(self) -> None:
+        """Follow the touch keyboard until the text editor closes."""
+        if not self._keyboard_timer.isActive():
+            self._keyboard_timer.start()
+
+    def _avoid_keyboard(self) -> None:
+        """Raise the image so the touch keyboard does not cover the typing."""
+        if self._touch.down:
+            return  # Moving the image now would turn a tap into a drag
+        typing = self._editors.typing_area()
+        if typing is None:
+            self._keyboard_timer.stop()
+        lift = self._lift_for(typing)
+        if lift != self._lift:
+            self._lift = lift
+            self._editors.reposition()
+            self.refresh()
+
+    def _lift_for(self, typing: tuple[QRect, int] | None) -> int:
+        """Return how far to raise the image for the editor at ``typing``."""
+        covered = self._keyboard_area() if typing is not None else None
+        if typing is None or covered is None:
+            return 0
+        area, caret = typing
+        area = area.translated(0, self._lift)  # Where it is without the lift
+        if not covered.intersects(area):
+            return 0  # Floating beside the text, or on another monitor
+        room = covered.top() - KEYBOARD_GAP
+        below = area.bottom()
+        if below - room > area.top():
+            below = caret + self._lift  # Too tall to clear: keep the typed line
+        return max(0, below - room)
+
+    def _keyboard_area(self) -> QRect | None:
+        """Return what the touch keyboard covers, in the viewport."""
+        covered = touch_keyboard().area()
+        if covered is None:
+            return None
+        # Qt keeps a monitor's native corner and scales only distances from it
+        corner = self.screen().geometry().topLeft()
+        scale = self.screen().devicePixelRatio()
+        top_left = QPoint(
+            round(corner.x() + (covered.left - corner.x()) / scale),
+            round(corner.y() + (covered.top - corner.y()) / scale),
+        )
+        size = QSize(round(covered.width / scale), round(covered.height / scale))
+        return QRect(self.viewport().mapFromGlobal(top_left), size)
+
+    def _place_crop_bar(self) -> None:
+        """Offer Apply and Cancel beside a crop frame a finger has drawn."""
+        tool = self._tool
+        frame = tool.frame if tool is not None and tool.dims_outside_frame else None
+        if frame is None or not self._touched or self._touch.down:
+            self._crop_bar.hide()
+            return
+        beside = self.rect_to_view(frame).toAlignedRect()
+        self._crop_bar.place(beside, self.viewport().rect())
+        self._crop_bar.show()
+        self._crop_bar.raise_()
+
+    def _apply_frame(self) -> None:
+        """Apply the crop, as Enter does."""
+        if self._tool is not None:
+            self._tool.confirm()
+        self.refresh()
+
+    def _cancel_frame(self) -> None:
+        """Drop the crop frame, as Esc does."""
+        if self._tool is not None:
+            self._tool.cancel()
+        self.refresh()
 
     @override
     def leaveEvent(self, event: QEvent) -> None:

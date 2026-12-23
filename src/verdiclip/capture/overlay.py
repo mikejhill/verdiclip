@@ -12,7 +12,6 @@ from collections.abc import Callable, Sequence
 from typing import ClassVar, Final, Protocol, override
 
 from PySide6.QtCore import (
-    QElapsedTimer,
     QEvent,
     QObject,
     QPoint,
@@ -41,7 +40,6 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
-from verdiclip.capture.action_bar import ActionBar, BarAction
 from verdiclip.capture.gestures import (
     ClickAction,
     ClickGestures,
@@ -58,14 +56,16 @@ from verdiclip.capture.pointer import (
     system_pointer,
     to_logical,
 )
-from verdiclip.capture.touch import (
-    HANDLE_REACH,
-    HANDLES,
-    TouchSelection,
-    from_finger,
-    touch_actions,
-)
+from verdiclip.capture.touch import HANDLES, TouchSelection, touch_actions
 from verdiclip.geometry import Point, Rect
+from verdiclip.touch.action_bar import ActionBar, BarAction
+from verdiclip.touch.contact import (
+    HANDLE_REACH,
+    TOUCH_HANDLE_PX,
+    TOUCH_SETTLE_MS,
+    HoldTimer,
+    from_finger,
+)
 
 DRAG_THRESHOLD: Final = 3.0
 _SAME_POINT: Final = 0.01  # Physical px: float error, not a mouse move
@@ -74,10 +74,6 @@ MAGNIFIER_SOURCE_PX: Final = 31  # Odd, so the cursor pixel sits dead center
 MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
 READOUT_HEIGHT: Final = 20
-TOUCH_HANDLE_PX: Final = 14
-# Windows repeats a tap as a mouse click just after the finger lifts. Closing
-# the overlay any sooner would let that click land on whatever is beneath it.
-TOUCH_SETTLE_MS: Final = 60
 DIM: Final = QColor(0, 0, 0, 110)
 ACCENT: Final = QColor(0, 120, 215)
 RETICLE: Final = QColor(255, 0, 0, 140)
@@ -392,7 +388,7 @@ class SelectionOverlay(QWidget):
         self._shown: tuple[object, ...] | None = None
         self._finishing = False
         self._finger_id: int | None = None  # The finger in control
-        self._finger_time = QElapsedTimer()
+        self._hold = HoldTimer()
         self._on_bar = False
         self._more = False  # The buttons list the Settings → Modifiers actions
         self._bar_state: object = None
@@ -889,6 +885,8 @@ class SelectionOverlay(QWidget):
     def _on_touch(self, event: QTouchEvent) -> None:
         """Follow the first finger down; others do nothing."""
         points = event.points()
+        # As for the mouse: a key let go before the overlay opened went unseen
+        self._shared.set_modifiers(event.modifiers())
         if event.type() == QEvent.Type.TouchBegin and points:
             self._finger_id = points[0].id()
         point = next((p for p in points if p.id() == self._finger_id), None)
@@ -914,7 +912,7 @@ class SelectionOverlay(QWidget):
         touch = self._shared.touch
         if self._on_bar or touch.down:
             return
-        self._finger_time.start()
+        self._hold.start()
         self._shared.begin_touch(self._geometry)
         touch.press(self._touched_at(point), self._geometry.scale, self._frozen.bounds)
         self._shared.changed.emit()
@@ -942,8 +940,7 @@ class SelectionOverlay(QWidget):
         else:
             tapped = touch.is_tap(at)
             touch.abandon()
-        hold = QGuiApplication.styleHints().mousePressAndHoldInterval()
-        if tapped and self._finger_time.elapsed() < hold:
+        if tapped and not self._hold.held:
             before = touch.picked
             if (
                 before is not None

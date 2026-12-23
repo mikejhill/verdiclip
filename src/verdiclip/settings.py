@@ -50,6 +50,14 @@ class Theme(StrEnum):
     DARK = "dark"
 
 
+class TouchControls(StrEnum):
+    """When editor windows open with controls sized for a finger."""
+
+    AUTOMATIC = "automatic"  # When a touch capture opens the window
+    ALWAYS = "always"
+    NEVER = "never"
+
+
 class ImageFormat(StrEnum):
     """Image file formats VerdiClip can write."""
 
@@ -133,6 +141,7 @@ class EditorSettings:
     confirm_unsaved_close: bool = True
     # Off: closing the last tab closes its window too
     keep_window_open_when_empty: bool = False
+    touch_controls: TouchControls = TouchControls.AUTOMATIC
 
     @property
     def style_defaults(self) -> tuple[Color, float, str, int]:
