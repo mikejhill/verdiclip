@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.11.0](https://github.com/mikejhill/verdiclip/compare/v1.10.0...v1.11.0) (2026-12-24)
+
+
+### Features
+
+* **editor:** pinch on a touchpad zooms in small steps ([7aa2728](https://github.com/mikejhill/verdiclip/commit/7aa2728cc3b567f7498e82e2033fa7124344adf6))
+
+
+### Bug Fixes
+
+* **capture:** keep the More buttons in a row in the same place ([7aa2728](https://github.com/mikejhill/verdiclip/commit/7aa2728cc3b567f7498e82e2033fa7124344adf6))
+* **capture:** keep the touch zoom box in one corner ([7aa2728](https://github.com/mikejhill/verdiclip/commit/7aa2728cc3b567f7498e82e2033fa7124344adf6))
+
 ## [1.10.0](https://github.com/mikejhill/verdiclip/compare/v1.9.0...v1.10.0) (2026-12-23)
 
 
