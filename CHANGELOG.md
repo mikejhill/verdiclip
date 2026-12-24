@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.0](https://github.com/mikejhill/verdiclip/compare/v1.11.0...v1.12.0) (2026-12-24)
+
+
+### Features
+
+* **editor:** smooth touchpad panning and zoom ([#267](https://github.com/mikejhill/verdiclip/issues/267)) ([73315b4](https://github.com/mikejhill/verdiclip/commit/73315b411f96533372234060d081edc197d731a5))
+
 ## [1.11.0](https://github.com/mikejhill/verdiclip/compare/v1.10.0...v1.11.0) (2026-12-24)
 
 
