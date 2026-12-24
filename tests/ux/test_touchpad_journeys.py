@@ -45,7 +45,8 @@ class FakeViewport:
     """Plays back what Direct Manipulation would report."""
 
     def __init__(self) -> None:
-        self.frames: list[tuple[Status, Transform]] = []
+        self.frames: list[tuple[Status, Transform]] = []  # Of the next contact
+        self.playing: list[tuple[Status, Transform]] = []
         self.now = Transform()
         self.contacts: list[int] = []
         self.stopped = self.closed = False
@@ -60,13 +61,14 @@ class FakeViewport:
         """Note the contact."""
         self._check()
         self.contacts.append(pointer)
+        self.playing = list(self.frames)
 
     def advance(self) -> tuple[Status, Transform]:
         """Play the next frame, then rest."""
         self._check()
-        if not self.frames:
+        if not self.playing:
             return Status.READY, self.now
-        status, self.now = self.frames.pop(0)
+        status, self.now = self.playing.pop(0)
         return status, self.now
 
     def rewind(self) -> None:
@@ -77,7 +79,7 @@ class FakeViewport:
         """End the gesture."""
         self._check()
         self.stopped = True
-        self.frames.clear()
+        self.playing.clear()
 
     def close(self) -> None:
         """Let go."""
@@ -303,6 +305,36 @@ def test_a_failure_leaves_the_editor_working(
     touchpad.viewport.broken = False
     touchpad.play((RUN, Transform(1.3)))
     assert touchpad.canvas.zoom == pytest.approx(1.3)
+
+
+@pytest.mark.parametrize(
+    "button", [Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton]
+)
+def test_a_drag_stops_the_glide(touchpad: Touchpad, button: Qt.MouseButton) -> None:
+    """UX-NAV-08: the image does not slide away under a mark being drawn."""
+    touchpad.viewport.frames = [(GLIDE, Transform(x=-float(i))) for i in range(1, 1000)]
+    touchpad.land()
+    touchpad.gestures.step()
+    QTest.mousePress(touchpad.canvas.viewport(), button, pos=touchpad.spot)
+    held = touchpad.scrolled
+    touchpad.qtbot.wait(60)
+    assert touchpad.scrolled == held
+    assert touchpad.gestures.target is None
+    QTest.mouseRelease(touchpad.canvas.viewport(), button, pos=touchpad.spot)
+
+
+def test_a_failure_midway_does_not_move_the_next_gesture(touchpad: Touchpad) -> None:
+    """The next gesture measures from a fresh start."""
+    touchpad.viewport.frames = [(RUN, Transform(2.0, -300.0))]
+    touchpad.land()
+    touchpad.gestures.step()
+    touchpad.viewport.broken = True
+    touchpad.gestures.step()
+    touchpad.viewport.broken = False
+    zoom, left = touchpad.canvas.zoom, touchpad.scrolled[0]
+    touchpad.play((RUN, Transform(1.0, -15.0)))
+    assert touchpad.canvas.zoom == zoom
+    assert 0 < touchpad.scrolled[0] - left <= 15
 
 
 def test_wheel_steps_still_pan_both_ways(touchpad: Touchpad) -> None:

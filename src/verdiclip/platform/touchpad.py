@@ -83,6 +83,10 @@ class Viewport(Protocol):
 class GestureTarget(Protocol):
     """What a gesture moves."""
 
+    @property
+    def busy(self) -> bool:
+        """True while other input holds the content, which must not slide away."""
+
     def pan_by(self, x: float, y: float) -> None:
         """Move the content by screen pixels."""
 
@@ -209,6 +213,7 @@ class TouchpadGestures(QObject):
         self._last = Transform()
         self._pinching = False
         self._moving = False
+        self._lost = False  # A failure left the content anywhere
         self._since = QElapsedTimer()
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.PreciseTimer)
@@ -227,6 +232,9 @@ class TouchpadGestures(QObject):
         self._moving = False
         self._since.start()
         try:
+            if self._lost:
+                self._viewport.stop()
+                self._rewind()
             self._viewport.contact(pointer)
         except OSError as error:
             self._fail(error)
@@ -237,6 +245,9 @@ class TouchpadGestures(QObject):
         """Advance one frame and move the target."""
         target = self._target
         if target is None:
+            return
+        if target.busy:
+            self.cancel()
             return
         try:
             status, now = self._viewport.advance()
@@ -279,8 +290,13 @@ class TouchpadGestures(QObject):
         """Rewind for the next gesture; the rewound frame moves nothing."""
         self._idle()
         if self._last != Transform():
-            self._viewport.rewind()
-            _, self._last = self._viewport.advance()
+            self._rewind()
+
+    def _rewind(self) -> None:
+        """Return the content to its start and measure from there."""
+        self._viewport.rewind()
+        _, self._last = self._viewport.advance()
+        self._lost = False
 
     def _idle(self) -> None:
         """Forget the gesture."""
@@ -296,6 +312,7 @@ class TouchpadGestures(QObject):
 
     def _fail(self, error: OSError) -> None:
         """Give this gesture up; the next one tries again."""
+        self._lost = True
         logger.warning("Lost a touchpad gesture", exc_info=error)
         self._idle()
 

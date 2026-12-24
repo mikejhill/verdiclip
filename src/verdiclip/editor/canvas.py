@@ -725,11 +725,15 @@ class CanvasView(QAbstractScrollArea):
         return (
             self.viewport().rect().contains(at)
             and self.viewport().childAt(at) is None
-            and not self.gesture_active
-            and self._pan_anchor is None
+            and not self.busy
             and QGuiApplication.queryKeyboardModifiers()
             == Qt.KeyboardModifier.NoModifier
         )
+
+    @property
+    def busy(self) -> bool:
+        """True while a drag or a finger holds the image, which stops a glide."""
+        return self.gesture_active or self._touch.down or self._pan_anchor is not None
 
     def pan_by(self, x: float, y: float) -> None:
         """Move the image by screen pixels, saving up fractions."""
