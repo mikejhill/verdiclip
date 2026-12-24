@@ -21,8 +21,8 @@ READOUT_CLEARANCE: Final = 72.0  # Logical pixels between the readout and a fing
 
 type Corner = tuple[int, int]  # -1 left/top, 1 right/bottom
 
-# Of the monitor, best first: upper right, upper left, lower left, lower right
-CORNERS: Final[tuple[Corner, ...]] = ((1, -1), (-1, -1), (-1, 1), (1, 1))
+# Of the monitor, best first: upper left, upper right, lower left, lower right
+CORNERS: Final[tuple[Corner, ...]] = ((-1, -1), (1, -1), (-1, 1), (1, 1))
 
 
 @dataclass(frozen=True, slots=True)

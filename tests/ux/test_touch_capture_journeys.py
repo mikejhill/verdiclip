@@ -375,7 +375,7 @@ def moves(seen: Sequence[Spot]) -> list[Spot]:
     return [corner for corner, _ in groupby(seen)]
 
 
-UR, UL, LL, LR = (1, -1), (-1, -1), (-1, 1), (1, 1)
+UL, UR, LL, LR = (-1, -1), (1, -1), (-1, 1), (1, 1)
 
 
 def readout(monkeypatch: pytest.MonkeyPatch) -> list[Spot]:
@@ -402,7 +402,7 @@ def slide(finger: Finger, *path: Spot) -> None:
 
 
 @pytest.mark.parametrize("magnifier", [True, False])
-def test_readout_shows_in_the_upper_right_corner(
+def test_readout_shows_in_the_upper_left_corner(
     finger: Finger,
     magnifier: bool,  # noqa: FBT001 - test case
 ) -> None:
@@ -415,19 +415,19 @@ def test_readout_shows_in_the_upper_right_corner(
     finger.move((505, 480))
     finger.up((505, 480))
     lifted = overlay.grab().toImage()
-    at = (overlay.width() - 28, 28)
+    at = (28, 28)
     assert image.pixelColor(*at) != lifted.pixelColor(*at)
 
 
 @pytest.mark.parametrize("end", [(500, 500), (300, 500), (300, 300), (500, 300)])
-def test_a_new_area_keeps_the_readout_in_the_upper_right(
+def test_a_new_area_keeps_the_readout_in_the_upper_left(
     finger: Finger, monkeypatch: pytest.MonkeyPatch, end: Spot
 ) -> None:
     """UX-TCH-06: whichever way the first drag goes."""
     seen = readout(monkeypatch)
     finger.down((400, 400))
     slide(finger, end, (420, 380), (380, 420), end)
-    assert set(seen) == {UR}
+    assert set(seen) == {UL}
     finger.up(end)
 
 
@@ -441,7 +441,7 @@ def test_a_new_area_keeps_the_readout_in_the_upper_right(
         ((250, 400), UR),
         ((400, 250), LL),
         ((550, 400), UL),
-        ((400, 550), UR),
+        ((400, 550), UL),
     ],
 )
 def test_readout_belongs_to_the_handle(
@@ -462,8 +462,8 @@ def test_readout_steps_aside_and_returns(
     """UX-TCH-06: it is opposite only while the finger is near."""
     seen = readout(monkeypatch)
     finger.down((400, 400))
-    slide(finger, (500, 300), (700, 100), (720, 80), (500, 300), (700, 100), (400, 300))
-    assert moves(seen) == [UR, LL, UR, LL, UR]
+    slide(finger, (300, 300), (100, 100), (80, 80), (300, 300), (100, 100), (400, 300))
+    assert moves(seen) == [UL, LR, UL, LR, UL]
     finger.up((400, 300))
 
 
@@ -473,14 +473,14 @@ def test_readout_never_covers_a_corner_that_moves(
     """UX-TCH-06: a corner carried under it by the finger moves it too."""
     seen = readout(monkeypatch)
     finger.down((400, 60))
-    slide(finger, (500, 500), (720, 500), (500, 500))
-    assert moves(seen) == [UR, LL, UR]
-    finger.up((500, 500))
+    slide(finger, (300, 500), (80, 500), (300, 500))
+    assert moves(seen) == [UL, LR, UL]
+    finger.up((300, 500))
     seen.clear()
-    finger.down((60, 60))
-    slide(finger, (500, 500), (720, 720), (500, 500))
-    assert moves(seen) == [UR, UL, UR]  # The lower left one is taken as well
-    finger.up((500, 500))
+    finger.down((740, 60))
+    slide(finger, (300, 500), (80, 720), (300, 500))
+    assert moves(seen) == [UL, UR, UL]  # The lower right one is taken as well
+    finger.up((300, 500))
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])
