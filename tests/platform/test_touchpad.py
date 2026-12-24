@@ -52,7 +52,7 @@ def test_windows_without_direct_manipulation_uses_the_wheel(
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Direct Manipulation")
-def test_native_viewport_runs_frames(qtbot: QtBot) -> None:
+def test_native_viewport_runs_frames() -> None:
     """Windows accepts every call; with no fingers nothing moves."""
     import ctypes  # noqa: PLC0415
 
@@ -78,4 +78,3 @@ def test_native_viewport_runs_frames(qtbot: QtBot) -> None:
         assert not is_touchpad(0)
     finally:
         ctypes.OleDLL("ole32").CoUninitialize()
-    del qtbot
