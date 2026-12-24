@@ -351,6 +351,20 @@ def test_a_failure_midway_does_not_move_the_next_gesture(touchpad: Touchpad) -> 
     assert 0 < touchpad.scrolled[0] - left <= 15
 
 
+def test_nothing_reported_after_a_gesture_is_harmless(
+    touchpad: Touchpad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows' empty frame is never what the next gesture measures from."""
+
+    def rewind() -> None:
+        touchpad.viewport.now = Transform(0.0)
+
+    monkeypatch.setattr(touchpad.viewport, "rewind", rewind)
+    touchpad.play((RUN, Transform(1.05)))
+    touchpad.play((RUN, Transform(1.05)))
+    assert touchpad.canvas.zoom == pytest.approx(1.05**2)
+
+
 def test_wheel_steps_still_pan_both_ways(touchpad: Touchpad) -> None:
     """UX-NAV-03: where Windows sends wheel steps, small ones add up."""
     canvas = touchpad.canvas

@@ -309,8 +309,8 @@ class TouchpadGestures(QObject):
     def _rewind(self) -> None:
         """Return the content to its start and measure from there."""
         self._viewport.rewind()
-        _, self._seen = self._viewport.advance()
-        self._last = self._seen
+        _, now = self._viewport.advance()
+        self._seen = self._last = now if now.scale > 0 else Transform()
         self._lost = False
 
     def _idle(self) -> None:
