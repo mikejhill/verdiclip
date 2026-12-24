@@ -130,9 +130,9 @@ It works with panels that support Windows UI Automation scrolling, which covers 
 | Print | `Ctrl+P` |
 | Previous / next tab | `Ctrl+PgUp` / `Ctrl+PgDown` (also `Ctrl+Shift+Tab` / `Ctrl+Tab`) |
 | Move tab left / right | `Ctrl+Shift+PgUp` / `Ctrl+Shift+PgDown` |
-| Zoom | `Ctrl+wheel` |
+| Zoom | `Ctrl+wheel`, or pinch on a touchpad |
 | Actual size / Fit | `Ctrl+0` / `Ctrl+Shift+F` |
-| Pan | `Space`+drag |
+| Pan | `Space`+drag, or two fingers on a touchpad |
 | Commands for a mark | Right-click or the menu key |
 | Bring forward / Send backward | `Ctrl+]` / `Ctrl+[` |
 | Bring to front / Send to back | `Ctrl+Shift+]` / `Ctrl+Shift+[` |

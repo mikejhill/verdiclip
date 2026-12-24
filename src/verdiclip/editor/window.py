@@ -66,6 +66,7 @@ from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.style_bar import FIELD_LAYOUT, KIND_TOOLS, StyleBar, TextFit
 from verdiclip.editor.tab_bar import DocumentTabBar
 from verdiclip.editor.tools import TOOL_TYPES, Tool
+from verdiclip.editor.touchpad import held_control
 from verdiclip.exceptions import AppError, CodecError
 from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
@@ -1116,11 +1117,12 @@ class EditorWindow(QMainWindow):
 
     @override
     def event(self, event: QEvent) -> bool:
-        """Track editor activation without treating popups/overlays as hosts."""
+        """Track activation (popups and overlays are not hosts) and the Ctrl key."""
         if event.type() == QEvent.Type.WindowActivate and hasattr(self, "_workspace"):
             self._workspace.activated(self)
         if event.type() == QEvent.Type.WindowDeactivate and hasattr(self, "_tab_bar"):
             self._tab_bar.cancel_drag()
+        held_control().watch(event)
         return super().event(event)
 
     def _delete_selected(self) -> None:
