@@ -56,7 +56,12 @@ from verdiclip.capture.pointer import (
     system_pointer,
     to_logical,
 )
-from verdiclip.capture.touch import HANDLES, ReadoutSpot, TouchSelection, touch_actions
+from verdiclip.capture.touch import (
+    HANDLES,
+    TouchSelection,
+    place_readout,
+    touch_actions,
+)
 from verdiclip.geometry import Point, Rect
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import (
@@ -393,7 +398,6 @@ class SelectionOverlay(QWidget):
         self._more = False  # The buttons list the Settings → Modifiers actions
         self._bar_state: object = None
         self._bar = ActionBar(self)
-        self._readout = ReadoutSpot()
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -526,11 +530,13 @@ class SelectionOverlay(QWidget):
         size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
         margin = MAGNIFIER_OFFSET
         height = READOUT_HEIGHT + (size + READOUT_HEIGHT if self._show_magnifier else 0)
-        spot = self._readout.place(
+        touch = self._shared.touch
+        spot = place_readout(
+            touch.readout_corner,
             Point(size, height),
             Rect(margin, margin, self.width() - 2 * margin, self.height() - 2 * margin),
             self._geometry.to_local(finger),
-            self._shared.touch.corner,
+            [self._geometry.to_local(corner) for corner in touch.moving],
         )
         x, y = round(spot.x), round(spot.y)
         if self._show_magnifier:
@@ -1051,8 +1057,6 @@ class SelectionOverlay(QWidget):
         """Repaint when what this monitor shows has changed."""
         self._update_bar()
         touch = self._shared.touch
-        if touch.finger is None:
-            self._readout.reset()
         shown = (
             self._local_cursor(),
             self.selection(),
