@@ -9,6 +9,7 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes
 from collections.abc import Callable
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
@@ -203,16 +204,29 @@ def test_a_pan_can_become_a_pinch(touchpad: Touchpad) -> None:
     assert touchpad.canvas.zoom == pytest.approx(1.5)
 
 
+@pytest.mark.parametrize("scale", [1.312, 0.6])
+def test_a_pinch_recognized_late_does_not_jump(
+    touchpad: Touchpad, scale: float
+) -> None:
+    """UX-NAV-08: zoom gathered before recognition is spread over frames."""
+    seen = [1.0]
+    touchpad.canvas.zoom_changed.connect(seen.append)
+    touchpad.play((RUN, Transform(scale)))
+    assert touchpad.canvas.zoom == pytest.approx(scale)
+    steps = [b / a for a, b in pairwise(seen)]
+    assert all(0.92 < step < 1.081 for step in steps)
+
+
 def test_new_contact_ends_the_glide(touchpad: Touchpad) -> None:
     """UX-NAV-08: fingers put down again take over from the inertia."""
-    touchpad.viewport.frames = [(RUN, Transform(1.1)), (GLIDE, Transform(1.1))] * 50
+    touchpad.viewport.frames = [(RUN, Transform(1.05)), (GLIDE, Transform(1.05))] * 50
     touchpad.land()
     touchpad.gestures.step()
     left, _ = touchpad.scrolled
-    touchpad.viewport.frames = [(RUN, Transform(1.1, -40.0))]
+    touchpad.viewport.frames = [(RUN, Transform(1.05, -40.0))]
     touchpad.land()
     touchpad.qtbot.waitUntil(lambda: touchpad.gestures.target is None)
-    assert touchpad.canvas.zoom == pytest.approx(1.1)
+    assert touchpad.canvas.zoom == pytest.approx(1.05)
     assert touchpad.scrolled[0] > left
 
 

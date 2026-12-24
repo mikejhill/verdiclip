@@ -12,7 +12,7 @@ import ctypes
 import ctypes.wintypes
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from typing import Final, Protocol
 
@@ -27,6 +27,7 @@ logger = logging.getLogger(__name__)
 DM_POINTERHITTEST: Final = 0x0250
 _PT_TOUCHPAD: Final = 5
 FRAME_MS: Final = 8  # Up to 120 frames a second
+PINCH_LIMIT: Final = 1.08  # In one frame; doubling still takes only 80 ms
 START_TIMEOUT_MS: Final = 5000  # Fingers may rest before they move
 
 _CLSID_MANAGER: Final = "54e211b6-3650-4f75-8334-fa359598e1c5"
@@ -203,14 +204,17 @@ class TouchpadGestures(QObject):
 
     A gesture either pans or pinches. It may turn from a pan into a pinch, which
     Windows can take a moment to recognize, but a pinch never pans: the drift of
-    the fingers would pull the image away from the pointer.
+    the fingers would pull the image away from the pointer. A pinch recognized
+    late starts with all its zoom so far (31% was measured), which is spread over
+    a few frames.
     """
 
     def __init__(self, viewport: Viewport, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self._viewport = viewport
         self._target: GestureTarget | None = None
-        self._last = Transform()
+        self._seen = Transform()  # Where the fingers are
+        self._last = Transform()  # Where the target is
         self._pinching = False
         self._moving = False
         self._lost = False  # A failure left the content anywhere
@@ -228,6 +232,7 @@ class TouchpadGestures(QObject):
     def begin(self, pointer: int, target: GestureTarget) -> None:
         """Move ``target`` with the fingers known as ``pointer``."""
         self._end_pinch()
+        self._last = self._seen
         self._target = target
         self._moving = False
         self._since.start()
@@ -254,6 +259,8 @@ class TouchpadGestures(QObject):
             self._move(target, now)
             if status in {Status.RUNNING, Status.INERTIA}:
                 self._moving = True
+            elif self._last.scale != self._seen.scale:
+                pass  # Still catching up with a quick pinch
             elif self._moving or self._since.elapsed() > START_TIMEOUT_MS:
                 self._finish()
         except OSError as error:
@@ -276,14 +283,21 @@ class TouchpadGestures(QObject):
 
     def _move(self, target: GestureTarget, now: Transform) -> None:
         """Pass on the difference from the last frame."""
-        last = self._last
-        if now == last or now.scale <= 0:
+        if now.scale > 0:  # Windows sometimes reports nothing
+            self._seen = now
+        now, last = self._seen, self._last
+        if now == last:
+            return
+        factor = now.scale / last.scale
+        if not math.isclose(factor, 1.0, rel_tol=1e-5):
+            step = min(max(factor, 1 / PINCH_LIMIT), PINCH_LIMIT)
+            scale = now.scale if step == factor else last.scale * step
+            self._last = replace(now, scale=scale)
+            self._pinching = True
+            target.pinch_by(step)
             return
         self._last = now
-        if not math.isclose(now.scale, last.scale, rel_tol=1e-5):
-            self._pinching = True
-            target.pinch_by(now.scale / last.scale)
-        elif not self._pinching:
+        if not self._pinching:
             target.pan_by(now.x - last.x, now.y - last.y)
 
     def _finish(self) -> None:
@@ -295,7 +309,8 @@ class TouchpadGestures(QObject):
     def _rewind(self) -> None:
         """Return the content to its start and measure from there."""
         self._viewport.rewind()
-        _, self._last = self._viewport.advance()
+        _, self._seen = self._viewport.advance()
+        self._last = self._seen
         self._lost = False
 
     def _idle(self) -> None:
