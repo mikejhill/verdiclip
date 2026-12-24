@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.2](https://github.com/mikejhill/verdiclip/compare/v1.12.1...v1.12.2) (2026-12-24)
+
+
+### Bug Fixes
+
+* **capture:** prefer the upper left for the touch zoom box ([#272](https://github.com/mikejhill/verdiclip/issues/272)) ([35cf955](https://github.com/mikejhill/verdiclip/commit/35cf9552a0c28d8eb33665503dd01c3fc07bb401))
+
 ## [1.12.1](https://github.com/mikejhill/verdiclip/compare/v1.12.0...v1.12.1) (2026-12-24)
 
 
