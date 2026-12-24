@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import datetime
+from itertools import groupby
 from unittest.mock import Mock
 
 import pytest
@@ -34,13 +36,14 @@ from tests.ux.test_capture_journeys import (
 )
 from tests.ux.test_scrolling_journeys import prepare, tall_image
 
+from verdiclip.capture import overlay as overlay_module
 from verdiclip.capture.gestures import ClickOutput
 from verdiclip.capture.models import Capture, CaptureMode
 from verdiclip.capture.overlay import SelectionOverlay
 from verdiclip.capture.scrolling import ScrollResult
 from verdiclip.capture.service import CaptureService
 from verdiclip.capture.stop_button import StopButton
-from verdiclip.capture.touch import ReadoutSpot
+from verdiclip.capture.touch import place_readout
 from verdiclip.geometry import Point, Rect
 from verdiclip.settings import TouchControls
 from verdiclip.touch.contact import TOUCH_SETTLE_MS
@@ -367,22 +370,27 @@ def test_more_starts_a_scrolling_capture(
     assert service.by_touch
 
 
+def moves(seen: Sequence[Spot]) -> list[Spot]:
+    """Return the corners in turn; one step may paint more than once."""
+    return [corner for corner, _ in groupby(seen)]
+
+
+UR, UL, LL, LR = (1, -1), (-1, -1), (-1, 1), (1, 1)
+
+
 def readout(monkeypatch: pytest.MonkeyPatch) -> list[Spot]:
     """Record the corner of the readout each time the overlay paints it."""
     seen: list[Spot] = []
-    place = ReadoutSpot.place
 
     def record(
-        self: ReadoutSpot, box: Point, within: Rect, at: Point, dragged: Spot
+        home: Spot, box: Point, within: Rect, at: Point, moving: Sequence[Point]
     ) -> Point:
-        spot = place(self, box, within, at, dragged)
+        spot = place_readout(home, box, within, at, moving)
         middle = within.center
-        seen.append(
-            (-1 if spot.x < middle.x else 1, -1 if spot.y < middle.y else 1),
-        )
+        seen.append((-1 if spot.x < middle.x else 1, -1 if spot.y < middle.y else 1))
         return spot
 
-    monkeypatch.setattr(ReadoutSpot, "place", record)
+    monkeypatch.setattr(overlay_module, "place_readout", record)
     return seen
 
 
@@ -394,11 +402,11 @@ def slide(finger: Finger, *path: Spot) -> None:
 
 
 @pytest.mark.parametrize("magnifier", [True, False])
-def test_readout_shows_opposite_the_dragged_corner(
+def test_readout_shows_in_the_upper_right_corner(
     finger: Finger,
     magnifier: bool,  # noqa: FBT001 - test case
 ) -> None:
-    """UX-TCH-06: the point being placed shows in the far corner while dragging."""
+    """UX-TCH-06: the point being placed shows away from the finger."""
     overlay = finger.overlay
     overlay._show_magnifier = magnifier
     finger.down((400, 400))
@@ -407,53 +415,72 @@ def test_readout_shows_opposite_the_dragged_corner(
     finger.move((505, 480))
     finger.up((505, 480))
     lifted = overlay.grab().toImage()
-    assert image.pixelColor(28, 28) != lifted.pixelColor(28, 28)
+    at = (overlay.width() - 28, 28)
+    assert image.pixelColor(*at) != lifted.pixelColor(*at)
+
+
+@pytest.mark.parametrize("end", [(500, 500), (300, 500), (300, 300), (500, 300)])
+def test_a_new_area_keeps_the_readout_in_the_upper_right(
+    finger: Finger, monkeypatch: pytest.MonkeyPatch, end: Spot
+) -> None:
+    """UX-TCH-06: whichever way the first drag goes."""
+    seen = readout(monkeypatch)
+    finger.down((400, 400))
+    slide(finger, end, (420, 380), (380, 420), end)
+    assert set(seen) == {UR}
+    finger.up(end)
 
 
 @pytest.mark.parametrize(
-    ("start", "corner"),
-    [((200, 200), (1, 1)), ((600, 600), (-1, -1)), ((600, 200), (-1, 1))],
+    ("handle", "corner"),
+    [
+        ((250, 250), LR),
+        ((550, 250), LL),
+        ((550, 550), UL),
+        ((250, 550), UR),
+        ((250, 400), UR),
+        ((400, 250), LL),
+        ((550, 400), UL),
+        ((400, 550), UR),
+    ],
 )
-def test_readout_follows_the_handle_not_the_finger(
-    finger: Finger, monkeypatch: pytest.MonkeyPatch, start: Spot, corner: Spot
+def test_readout_belongs_to_the_handle(
+    finger: Finger, monkeypatch: pytest.MonkeyPatch, handle: Spot, corner: Spot
 ) -> None:
-    """UX-TCH-06: resizing from a corner shows the readout at the opposite one."""
-    finger.drag((200, 200), (600, 600))
+    """UX-TCH-06: opposite a corner; clear of both ends of an edge."""
+    finger.drag((250, 250), (550, 550))
     seen = readout(monkeypatch)
-    finger.down(start)
-    slide(finger, (start[0] + 5, start[1] + 5), (390, 390), (410, 410), (390, 410))
+    finger.down(handle)
+    slide(finger, (handle[0] + 5, handle[1] - 5), (390, 390), (410, 410), handle)
     assert set(seen) == {corner}
-    finger.up((390, 410))
+    finger.up(handle)
 
 
-def test_readout_stays_put_across_the_middle(
+def test_readout_steps_aside_and_returns(
     finger: Finger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """UX-TCH-06: crossing the middle of the screen does not move the readout."""
+    """UX-TCH-06: it is opposite only while the finger is near."""
     seen = readout(monkeypatch)
-    finger.down((300, 300))
-    slide(finger, (380, 390), (420, 390), (420, 420), (380, 420), (420, 390))
-    assert set(seen) == {(-1, -1)}
-    finger.up((420, 390))
+    finger.down((400, 400))
+    slide(finger, (500, 300), (700, 100), (720, 80), (500, 300), (700, 100), (400, 300))
+    assert moves(seen) == [UR, LL, UR, LL, UR]
+    finger.up((400, 300))
 
 
-def test_readout_leaves_only_when_the_finger_comes_close(
+def test_readout_never_covers_a_corner_that_moves(
     finger: Finger, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """UX-TCH-06: a finger beside the readout moves it once, not back and forth."""
+    """UX-TCH-06: a corner carried under it by the finger moves it too."""
     seen = readout(monkeypatch)
-    finger.down((400, 400))
-    slide(finger, (450, 450))
-    assert seen[-1] == (-1, -1)
-    slide(finger, (180, 180))  # Now the top-left corner is being dragged
-    assert seen[-1] == (1, 1)
-    slide(finger, (300, 300), (180, 180), (300, 300))
-    assert seen[-1] == (1, 1)
-    finger.up((300, 300))
-    finger.down((400, 400))
-    slide(finger, (450, 450))
-    assert seen[-1] == (-1, -1)
-    finger.up((450, 450))
+    finger.down((400, 60))
+    slide(finger, (500, 500), (720, 500), (500, 500))
+    assert moves(seen) == [UR, LL, UR]
+    finger.up((500, 500))
+    seen.clear()
+    finger.down((60, 60))
+    slide(finger, (500, 500), (720, 720), (500, 500))
+    assert moves(seen) == [UR, UL, UR]  # The lower left one is taken as well
+    finger.up((500, 500))
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])
