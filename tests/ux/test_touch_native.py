@@ -33,6 +33,7 @@ from tests.ux.test_app_journeys import (
 from verdiclip.capture.grabber import MssScreenSource
 from verdiclip.capture.models import Capture
 from verdiclip.capture.overlay import SelectionOverlay
+from verdiclip.editor.canvas import PINCH_STEP, ZOOM_STEP
 from verdiclip.editor.tools import ToolId
 from verdiclip.geometry import Point
 from verdiclip.platform.touch_keyboard import TouchKeyboard
@@ -344,3 +345,25 @@ def test_touch_keyboard_can_be_located(
     del contacts
     TouchKeyboard().area()
     assert "Cannot locate" not in caplog.text
+
+
+@pytest.mark.parametrize(("presses", "step"), [(1, PINCH_STEP), (2, ZOOM_STEP)])
+def test_ctrl_wheel_is_a_pinch_until_ctrl_repeats(
+    contacts: Contacts, user: User, presses: int, step: float
+) -> None:
+    """Windows' key repeat reaches the editor and restores the mouse's step."""
+    del contacts
+    canvas = user.window.canvas
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    QCursor.setPos(canvas.viewport().mapToGlobal(canvas.viewport().rect().center()))
+    before = canvas.zoom
+    try:
+        for _ in range(presses):
+            user32.keybd_event(0x11, 0x1D, 0, 0)
+        QTest.qWait(100)
+        user32.mouse_event(0x0800, 0, 0, 120, 0)
+        QTest.qWait(100)
+    finally:
+        user32.keybd_event(0x11, 0x1D, 2, 0)
+        QTest.qWait(50)
+    assert canvas.zoom == pytest.approx(before * step)

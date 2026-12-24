@@ -141,7 +141,7 @@ no difference.
 | UX-NAV-05 | Status bar | Shows image size `W × H`, zoom %, cursor position in image pixels, and the current tool's one-line hint. |
 | UX-NAV-06 | Image has transparency | A checkerboard shows through transparent pixels on screen; exports keep the transparency. |
 | UX-NAV-07 | Right-click the image, or the menu key | On an annotation, it is selected and a menu offers Edit text (if it holds text), Copy, Delete, and restacking. Elsewhere the menu offers Paste, Select all, and zoom to fit. An annotation already in the selection keeps the whole selection. The menu key opens the menu for the selection. |
-| UX-NAV-08 | Touchpad, two fingers on the image | Moving them pans in any direction. Spreading or closing them zooms in steps of 10%, about 4× for a full spread, keeping the image point under the cursor fixed. A mouse with `Ctrl` keeps its larger step. |
+| UX-NAV-08 | Touchpad, two fingers on the image | Moving them pans in any direction. Spreading or closing them zooms in steps of 10%, about 4× for a full spread, keeping the image point under the cursor fixed. `Ctrl` and a mouse wheel keep the larger step, at the latest once the held key repeats. |
 | UX-NAV-07 | Any zoom level | Text in the image looks even. Whole-number screen scales (100%, 200%, …) and scales of 300% and up show hard pixel edges; other scales are smoothed, and zoomed-out views average pixels instead of dropping them. Screen scaling counts: 100% zoom on a 150% display is smoothed. |
 
 ## Editor: tools

@@ -6,6 +6,8 @@ many small wheel steps, a pinch is Ctrl and whole notches 30 ms later.
 
 from __future__ import annotations
 
+import ctypes
+import ctypes.wintypes
 from collections.abc import Callable
 
 import pytest
@@ -94,6 +96,32 @@ def test_ctrl_wheel_after_a_pinch_keeps_its_step(touchpad: Touchpad) -> None:
     before = touchpad.canvas.zoom
     touchpad.pinch(1, lead=PINCH_LEAD_MS + 50)
     assert touchpad.canvas.zoom == pytest.approx(before * ZOOM_STEP)
+
+
+@pytest.mark.parametrize(
+    ("message", "key", "flags", "step"),
+    [
+        (0x0100, 0x11, 0x401D0001, ZOOM_STEP),
+        (0x0100, 0x11, 0x001D0001, PINCH_STEP),  # The first press
+        (0x0100, 0x41, 0x401E0001, PINCH_STEP),  # Another key
+        (0x0101, 0x11, 0xC01D0001, PINCH_STEP),  # A release
+    ],
+)
+def test_ctrl_repeating_ends_the_small_steps(
+    touchpad: Touchpad, message: int, key: int, flags: int, step: float
+) -> None:
+    """UX-NAV-01: a wheel turned right after Ctrl soon zooms its full step."""
+    QTest.keyPress(touchpad.canvas, Qt.Key.Key_Control)
+    touchpad.wheel(0, 120, CTRL)
+    before = touchpad.canvas.zoom
+    native = ctypes.wintypes.MSG(None, message, key, flags)
+    window = touchpad.canvas.window()
+    address = ctypes.addressof(native)
+    assert window.nativeEvent(b"other", address) == (False, 0)
+    assert window.nativeEvent(b"windows_generic_MSG", address) == (False, 0)
+    touchpad.wheel(0, 120, CTRL)
+    assert touchpad.canvas.zoom == pytest.approx(before * step)
+    QTest.keyRelease(touchpad.canvas, Qt.Key.Key_Control)
 
 
 def test_ctrl_pressed_elsewhere_zooms_gently(touchpad: Touchpad) -> None:
