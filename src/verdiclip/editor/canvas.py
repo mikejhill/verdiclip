@@ -20,11 +20,11 @@ from PySide6.QtGui import (
     QBrush,
     QColor,
     QContextMenuEvent,
+    QCursor,
     QGuiApplication,
     QImage,
     QKeyEvent,
     QMouseEvent,
-    QNativeGestureEvent,
     QPainter,
     QPaintEvent,
     QPen,
@@ -47,7 +47,6 @@ from verdiclip.editor.inline_editors import InlineEditors
 from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import CursorKind, Pointer, Tool
 from verdiclip.editor.touch import CanvasTouch
-from verdiclip.editor.touchpad import held_control
 from verdiclip.geometry import Point, Rect
 from verdiclip.platform.touch_keyboard import touch_keyboard
 from verdiclip.render.renderer import Renderer
@@ -57,7 +56,6 @@ from verdiclip.touch.contact import TOUCH_HANDLE_PX, TOUCH_SETTLE_MS, from_finge
 MIN_ZOOM: Final = 0.1
 MAX_ZOOM: Final = 16.0
 ZOOM_STEP: Final = 1.25
-PINCH_STEP: Final = 1.1  # A full spread is 12 to 18 notches: about 4x
 # Above this many screen pixels per image pixel, show hard pixel edges for
 # inspection even when the scale isn't a whole number
 PIXEL_GRID_SCALE: Final = 3.0
@@ -134,6 +132,8 @@ class CanvasView(QAbstractScrollArea):
             ]
         )
         self._on_bar = False
+        self._pinch: tuple[Point, QPointF] | None = None  # What stays where
+        self._pan_rest = QPointF()  # Less than a pixel, still to scroll
         self._lift = 0  # How far the image is raised above the touch keyboard
         self._keyboard_timer = QTimer(self)
         self._keyboard_timer.setInterval(KEYBOARD_POLL_MS)
@@ -366,7 +366,7 @@ class CanvasView(QAbstractScrollArea):
         device_scale = self._zoom * self.viewport().devicePixelRatioF()
         smooth = smooth_pixmap_scale(device_scale)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
-        if device_scale >= 1.0:
+        if device_scale >= 1.0 or self._pinch is not None:  # No time while zooming
             painter.drawPixmap(QPointF(0, 0), self._pixmap)
             return
         # Bilinear sampling skips source pixels when shrinking, so text breaks
@@ -617,14 +617,6 @@ class CanvasView(QAbstractScrollArea):
     @override
     def viewportEvent(self, event: QEvent) -> bool:
         """Take touches on the image; the text editors over it keep theirs."""
-        if (
-            isinstance(event, QNativeGestureEvent)
-            and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture
-        ):
-            # Qt before 6.13 leaves a touchpad pinch to Windows' Ctrl+wheel
-            self.set_zoom(self._zoom * (1 + event.value()), event.position())
-            event.accept()
-            return True
         if not isinstance(event, QTouchEvent):
             return super().viewportEvent(event)
         points = event.points()
@@ -720,6 +712,47 @@ class CanvasView(QAbstractScrollArea):
         h.setValue(h.value() + round(drift.x()))
         v.setValue(v.value() + round(drift.y()))
 
+    # Touchpad
+
+    @property
+    def takes_gestures(self) -> bool:
+        """True if two fingers on the touchpad now would move the image.
+
+        With a key held they turn the wheel, which knows what the keys mean, and
+        a text editor under the pointer scrolls itself.
+        """
+        at = self.viewport().mapFromGlobal(QCursor.pos())
+        return (
+            self.viewport().rect().contains(at)
+            and self.viewport().childAt(at) is None
+            and not self.gesture_active
+            and self._pan_anchor is None
+            and QGuiApplication.queryKeyboardModifiers()
+            == Qt.KeyboardModifier.NoModifier
+        )
+
+    def pan_by(self, x: float, y: float) -> None:
+        """Move the image by screen pixels, saving up fractions."""
+        ratio = self.viewport().devicePixelRatioF()
+        due = self._pan_rest + QPointF(x, y) / ratio
+        whole = due.toPoint()
+        self._pan_rest = due - QPointF(whole)
+        h, v = self.horizontalScrollBar(), self.verticalScrollBar()
+        h.setValue(h.value() - whole.x())
+        v.setValue(v.value() - whole.y())
+
+    def pinch_by(self, factor: float) -> None:
+        """Zoom, holding the image point the pointer was on when it began."""
+        if self._pinch is None:
+            at = self.viewport().mapFromGlobal(QPointF(QCursor.pos()))
+            self._pinch = (self.to_image(at), at)
+        self.hold_point(*self._pinch, self._zoom * factor)
+
+    def pinch_ended(self) -> None:
+        """Repaint at full quality."""
+        self._pinch = None
+        self.refresh()
+
     def _watch_keyboard(self) -> None:
         """Follow the touch keyboard until the text editor closes."""
         if not self._keyboard_timer.isActive():
@@ -800,12 +833,11 @@ class CanvasView(QAbstractScrollArea):
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
-        """Ctrl or a pinch zooms at the cursor, Shift scrolls sideways, else scroll."""
+        """Ctrl zooms at the cursor, Shift scrolls horizontally, else scroll."""
         mods = event.modifiers()
         steps = event.angleDelta().y() / 120
         if mods & Qt.KeyboardModifier.ControlModifier:
-            step = PINCH_STEP if held_control().pinching() else ZOOM_STEP
-            self.set_zoom(self._zoom * step**steps, event.position())
+            self.set_zoom(self._zoom * (ZOOM_STEP**steps), event.position())
             event.accept()
             return
         if mods & Qt.KeyboardModifier.ShiftModifier:

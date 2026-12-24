@@ -34,7 +34,6 @@ from verdiclip.document.rich_text import TextSpan
 from verdiclip.document.style import BLACK, WHITE, Color, HAlign, VAlign
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
 from verdiclip.editor.session import ToolId
-from verdiclip.editor.touchpad import PINCH_LEAD_MS
 from verdiclip.geometry import Point, Rect
 from verdiclip.render.renderer import QtConvert, Renderer
 from verdiclip.settings import OutputSettings
@@ -476,8 +475,6 @@ class TestNavigation:
         canvas = user.window.canvas
         anchor = user.view_point(1500, 900)
         before = canvas.to_image(QPointF(anchor))
-        QTest.keyPress(canvas, Qt.Key.Key_Control)
-        QTest.qWait(PINCH_LEAD_MS + 50)
 
         for _ in range(3):
             event = QWheelEvent(
@@ -492,7 +489,6 @@ class TestNavigation:
             )
             QApplication.sendEvent(canvas.viewport(), event)
 
-        QTest.keyRelease(canvas, Qt.Key.Key_Control)
         after = canvas.to_image(QPointF(anchor))
         assert canvas.zoom > 1.9
         assert after.distance_to(before) < 1.5

@@ -74,6 +74,24 @@ class ComObject:
         )
         return ComObject(result)
 
+    def obtain(
+        self,
+        slot: int,
+        iid: str,
+        argtypes: tuple[type[ctypes._CData], ...] = (),
+        *args: object,
+    ) -> ComObject:
+        """Return the ``iid`` object that vtable ``slot`` hands out."""
+        result = ctypes.c_void_p()
+        self.call(
+            slot,
+            (*argtypes, ctypes.POINTER(Guid), ctypes.POINTER(ctypes.c_void_p)),
+            *args,
+            ctypes.byref(Guid.parse(iid)),
+            ctypes.byref(result),
+        )
+        return ComObject(result)
+
     def release(self) -> None:
         """Drop this reference."""
         vtable = ctypes.cast(
