@@ -38,8 +38,10 @@ class HeldControl:
     def pinching(self) -> bool:
         """Return True if the wheel turning now, with Ctrl, is a pinch.
 
-        A Ctrl press sent to another window is unknown here. That counts as a
-        pinch, whose smaller steps are the safer mistake.
+        Decided once per Ctrl press: a pinch may pause, so later gaps say
+        nothing. A quick hand can pass for a pinch, and a Ctrl press sent to
+        another window is unknown here and counts as one. Smaller steps are the
+        safer mistake.
         """
         if self._pinching is None:
             self._pinching = (

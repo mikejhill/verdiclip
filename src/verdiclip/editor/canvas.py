@@ -617,10 +617,12 @@ class CanvasView(QAbstractScrollArea):
     @override
     def viewportEvent(self, event: QEvent) -> bool:
         """Take touches on the image; the text editors over it keep theirs."""
-        if isinstance(event, QNativeGestureEvent):
+        if (
+            isinstance(event, QNativeGestureEvent)
+            and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture
+        ):
             # Qt before 6.13 leaves a touchpad pinch to Windows' Ctrl+wheel
-            if event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture:
-                self.set_zoom(self._zoom * (1 + event.value()), event.position())
+            self.set_zoom(self._zoom * (1 + event.value()), event.position())
             event.accept()
             return True
         if not isinstance(event, QTouchEvent):
