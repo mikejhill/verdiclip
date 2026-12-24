@@ -1,7 +1,7 @@
-"""Moving around the editor with a touchpad, as Windows reports it.
+"""Two fingers on a touchpad move the image as in a browser.
 
-The deltas and timing follow a recording of a precision touchpad: scrolling is
-many small wheel steps, a pinch is Ctrl and whole notches 30 ms later.
+The viewport stands in for Direct Manipulation, which only real fingers can
+drive; everything from Windows' hit-test message to the canvas is real.
 """
 
 from __future__ import annotations
@@ -9,146 +9,378 @@ from __future__ import annotations
 import ctypes
 import ctypes.wintypes
 from collections.abc import Callable
+from itertools import pairwise
+from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QImage, QNativeGestureEvent, QPointingDevice, QWheelEvent
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QCursor, QGuiApplication, QImage, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
 from tests.ux.conftest import NO_MODS, User
 
-from verdiclip.editor.canvas import PINCH_STEP, ZOOM_STEP, CanvasView
-from verdiclip.editor.touchpad import PINCH_LEAD_MS
+from verdiclip.document.document import Document
+from verdiclip.editor import window as window_module
+from verdiclip.editor.canvas import CanvasView
+from verdiclip.editor.contracts import EditorOptions
+from verdiclip.editor.session import EditorSession
+from verdiclip.editor.workspace import Workspace
+from verdiclip.output.delivery import ImageDelivery
+from verdiclip.platform.touchpad import (
+    DM_POINTERHITTEST,
+    Status,
+    TouchpadGestures,
+    Transform,
+)
+from verdiclip.settings import EditorSettings, OutputSettings
 
 pytestmark = pytest.mark.ux
 
-CTRL = Qt.KeyboardModifier.ControlModifier
+RUN = Status.RUNNING
+GLIDE = Status.INERTIA
+CENTER = (1500, 1000)
+
+
+class FakeViewport:
+    """Plays back what Direct Manipulation would report."""
+
+    def __init__(self) -> None:
+        self.frames: list[tuple[Status, Transform]] = []  # Of the next contact
+        self.playing: list[tuple[Status, Transform]] = []
+        self.now = Transform()
+        self.contacts: list[int] = []
+        self.stopped = self.closed = False
+        self.broken = False
+
+    def _check(self) -> None:
+        if self.broken:
+            message = "gone"
+            raise OSError(message)
+
+    def contact(self, pointer: int) -> None:
+        """Note the contact."""
+        self._check()
+        self.contacts.append(pointer)
+        self.playing = list(self.frames)
+
+    def advance(self) -> tuple[Status, Transform]:
+        """Play the next frame, then rest."""
+        self._check()
+        if not self.playing:
+            return Status.READY, self.now
+        status, self.now = self.playing.pop(0)
+        return status, self.now
+
+    def rewind(self) -> None:
+        """Return to the start."""
+        self.now = Transform()
+
+    def stop(self) -> None:
+        """End the gesture."""
+        self._check()
+        self.stopped = True
+        self.playing.clear()
+
+    def close(self) -> None:
+        """Let go."""
+        self.closed = True
 
 
 class Touchpad:
-    """Scroll and pinch over image pixel (1500, 1000)."""
+    """Fingers over the middle of an image larger than its window."""
 
-    def __init__(self, user: User) -> None:
+    def __init__(self, user: User, qtbot: QtBot, viewport: FakeViewport) -> None:
+        self.user = user
+        self.qtbot = qtbot
+        self.viewport = viewport
+        self.window = user.window
         self.canvas: CanvasView = user.window.canvas
-        self.pointer = QPointF(user.view_point(1500, 1000))
+        self.spot = user.view_point(*CENTER)
+        QCursor.setPos(self.canvas.viewport().mapToGlobal(self.spot))
 
-    def wheel(self, dx: int, dy: int, mods: Qt.KeyboardModifier = NO_MODS) -> None:
-        """Send one wheel message."""
-        viewport = self.canvas.viewport()
-        event = QWheelEvent(
-            self.pointer,
-            QPointF(viewport.mapToGlobal(self.pointer.toPoint())),
-            QPoint(0, 0),
-            QPoint(dx, dy),
-            Qt.MouseButton.NoButton,
-            mods,
-            Qt.ScrollPhase.NoScrollPhase,
-            False,  # noqa: FBT003 — Qt's positional 'inverted'
-        )
-        QApplication.sendEvent(viewport, event)
+    @property
+    def scrolled(self) -> tuple[int, int]:
+        """Return the scroll position."""
+        canvas = self.canvas
+        return canvas.horizontalScrollBar().value(), canvas.verticalScrollBar().value()
 
-    def pinch(self, notches: int, lead: int = 30) -> None:
-        """Spread (or with negative ``notches`` close) two fingers."""
-        QTest.keyPress(self.canvas, Qt.Key.Key_Control)
-        QTest.qWait(lead)
-        for _ in range(abs(notches)):
-            self.wheel(0, 120 if notches > 0 else -120, CTRL)
-        QTest.keyRelease(self.canvas, Qt.Key.Key_Control)
+    @property
+    def gestures(self) -> TouchpadGestures:
+        """Return the window's gestures."""
+        gestures = self.window._touchpad
+        assert gestures is not None
+        return gestures
+
+    def land(self, message: int = DM_POINTERHITTEST) -> None:
+        """Put fingers down: Windows asks whose they are."""
+        native = ctypes.wintypes.MSG(None, message, 0x20007, 0)
+        address = ctypes.addressof(native)
+        assert self.window.nativeEvent(b"windows_generic_MSG", address) == (False, 0)
+
+    def play(self, *frames: tuple[Status, Transform]) -> None:
+        """Make a gesture of ``frames`` and see it through."""
+        self.viewport.frames = list(frames)
+        self.land()
+        self.qtbot.waitUntil(lambda: self.gestures.target is None)
 
 
 @pytest.fixture
-def touchpad(open_editor: Callable[[QImage], User]) -> Touchpad:
-    """A touchpad over an image larger than the window, at 100%."""
+def touchpad(
+    open_editor: Callable[[QImage], User],
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Touchpad:
+    """A touchpad and an editor at 100%."""
+    viewport = FakeViewport()
+    monkeypatch.setattr(
+        window_module,
+        "touchpad_gestures",
+        lambda window: TouchpadGestures(viewport, window),
+    )
+    monkeypatch.setattr(window_module, "is_touchpad", lambda pointer: pointer == 7)
+    monkeypatch.setattr(
+        QGuiApplication, "queryKeyboardModifiers", staticmethod(lambda: NO_MODS)
+    )
     large = QImage(3000, 2000, QImage.Format.Format_RGB32)
     large.fill(Qt.GlobalColor.white)
     user = open_editor(large)
     user.shortcut("Ctrl+0")
-    return Touchpad(user)
+    canvas = user.window.canvas
+    canvas.horizontalScrollBar().setValue(1000)
+    canvas.verticalScrollBar().setValue(600)
+    return Touchpad(user, qtbot, viewport)
 
 
-def test_two_fingers_pan_both_ways(touchpad: Touchpad) -> None:
-    """UX-NAV-08: small steps add up, and a diagonal moves both ways."""
-    h = touchpad.canvas.horizontalScrollBar()
-    v = touchpad.canvas.verticalScrollBar()
-    left, top = h.value(), v.value()
-    for _ in range(40):
-        touchpad.wheel(0, -9)
-        touchpad.wheel(-9, 0)
-    assert v.value() - top == pytest.approx(216, abs=2)
-    assert h.value() - left == pytest.approx(216, abs=2)
+def test_fingers_pan_any_way_and_glide(touchpad: Touchpad) -> None:
+    """UX-NAV-08: the image follows both axes at once, fractions included."""
+    left, top = touchpad.scrolled
+    ratio = touchpad.canvas.viewport().devicePixelRatioF()
+    steps = [
+        (RUN if i < 20 else GLIDE, Transform(1.0, -2.3 * i, 1.7 * i))
+        for i in range(1, 41)
+    ]
+    touchpad.play(*steps)
+    assert touchpad.scrolled[0] - left == pytest.approx(92 / ratio, abs=1)
+    assert top - touchpad.scrolled[1] == pytest.approx(68 / ratio, abs=1)
     assert touchpad.canvas.zoom == 1.0
+    assert touchpad.user.window.session.document.annotations == ()
 
 
-@pytest.mark.parametrize("notches", [15, -12])
-def test_pinch_zooms_gently_at_the_pointer(touchpad: Touchpad, notches: int) -> None:
-    """UX-NAV-08: a full pinch zooms a few times over, not to the limit."""
+def test_gestures_start_where_the_last_one_ended(touchpad: Touchpad) -> None:
+    """UX-NAV-08: going back for the next gesture does not move the image."""
+    left, _ = touchpad.scrolled
+    ratio = touchpad.canvas.viewport().devicePixelRatioF()
+    for _ in range(3):
+        touchpad.play((RUN, Transform(x=-30.0)), (GLIDE, Transform(x=-60.0)))
+    assert touchpad.scrolled[0] - left == pytest.approx(180 / ratio, abs=1)
+
+
+@pytest.mark.parametrize("scale", [2.5, 0.8])
+def test_pinch_zooms_at_the_pointer(touchpad: Touchpad, scale: float) -> None:
+    """UX-NAV-08: zoom follows the fingers and their drift does not pan."""
     canvas = touchpad.canvas
-    before = canvas.to_image(touchpad.pointer)
-    touchpad.pinch(notches)
-    assert canvas.zoom == pytest.approx(PINCH_STEP**notches)
-    if notches > 0:
-        assert canvas.to_image(touchpad.pointer).distance_to(before) < 1.5
+    before = canvas.to_image(QPointF(touchpad.spot))
+    seen: list[float] = []
+    canvas.zoom_changed.connect(seen.append)
+    steps = [
+        (RUN, Transform(scale ** (i / 30), 9.0 * i, 5.0 * i)) for i in range(1, 31)
+    ]
+    touchpad.play(*steps, (GLIDE, Transform(scale, 900.0, 900.0)))
+    assert canvas.zoom == pytest.approx(scale)
+    assert len(seen) == 30
+    assert canvas.to_image(QPointF(touchpad.spot)).distance_to(before) < 1.5
+    canvas.grab()
 
 
-def test_ctrl_wheel_after_a_pinch_keeps_its_step(touchpad: Touchpad) -> None:
-    """UX-NAV-01: Ctrl held by hand still zooms a mouse wheel's full step."""
-    touchpad.pinch(2)
-    before = touchpad.canvas.zoom
-    touchpad.pinch(1, lead=PINCH_LEAD_MS + 50)
-    assert touchpad.canvas.zoom == pytest.approx(before * ZOOM_STEP)
+def test_a_pan_can_become_a_pinch(touchpad: Touchpad) -> None:
+    """UX-NAV-08: Windows may take a pinch for a pan at first."""
+    touchpad.play(
+        (RUN, Transform(1.0, -10.0, 0.0)),
+        (RUN, Transform(1.2, -20.0, 0.0)),
+        (RUN, Transform(1.5, -30.0, 0.0)),
+        (RUN, Transform(0.0, 0.0, 0.0)),  # Windows sometimes reports nothing
+    )
+    assert touchpad.canvas.zoom == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize("scale", [1.312, 0.6])
+def test_a_pinch_recognized_late_does_not_jump(
+    touchpad: Touchpad, scale: float
+) -> None:
+    """UX-NAV-08: zoom gathered before recognition is spread over frames."""
+    seen = [1.0]
+    touchpad.canvas.zoom_changed.connect(seen.append)
+    touchpad.play((RUN, Transform(scale)))
+    assert touchpad.canvas.zoom == pytest.approx(scale)
+    steps = [b / a for a, b in pairwise(seen)]
+    assert all(0.92 < step < 1.081 for step in steps)
+
+
+def test_new_contact_ends_the_glide(touchpad: Touchpad) -> None:
+    """UX-NAV-08: fingers put down again take over from the inertia."""
+    touchpad.viewport.frames = [(RUN, Transform(1.05)), (GLIDE, Transform(1.05))] * 50
+    touchpad.land()
+    touchpad.gestures.step()
+    left, _ = touchpad.scrolled
+    touchpad.viewport.frames = [(RUN, Transform(1.05, -40.0))]
+    touchpad.land()
+    touchpad.qtbot.waitUntil(lambda: touchpad.gestures.target is None)
+    assert touchpad.canvas.zoom == pytest.approx(1.05)
+    assert touchpad.scrolled[0] > left
+
+
+def test_resting_fingers_do_not_wait_forever(
+    touchpad: Touchpad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A contact that never moves stops costing frames."""
+    monkeypatch.setattr("verdiclip.platform.touchpad.START_TIMEOUT_MS", 30)
+    touchpad.land()
+    assert touchpad.gestures.target is not None
+    touchpad.qtbot.waitUntil(lambda: touchpad.gestures.target is None)
+
+
+def test_only_a_touchpad_over_the_image_counts(
+    touchpad: Touchpad, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UX-NAV-08: elsewhere, with a key held, or mid-drag, the wheel applies."""
+    viewport = touchpad.canvas.viewport()
+    touchpad.land(message=0x0200)
+    monkeypatch.setattr(window_module, "is_touchpad", lambda _: False)
+    touchpad.land()
+    monkeypatch.setattr(window_module, "is_touchpad", lambda _: True)
+    QCursor.setPos(touchpad.window.mapToGlobal(QPoint(5, 5)))
+    touchpad.land()
+    QCursor.setPos(viewport.mapToGlobal(touchpad.spot))
+    monkeypatch.setattr(
+        QGuiApplication,
+        "queryKeyboardModifiers",
+        staticmethod(lambda: Qt.KeyboardModifier.ControlModifier),
+    )
+    touchpad.land()
+    monkeypatch.setattr(
+        QGuiApplication, "queryKeyboardModifiers", staticmethod(lambda: NO_MODS)
+    )
+    QTest.mousePress(viewport, Qt.MouseButton.MiddleButton, pos=touchpad.spot)
+    touchpad.land()
+    QTest.mouseRelease(viewport, Qt.MouseButton.MiddleButton, pos=touchpad.spot)
+    assert touchpad.viewport.contacts == []
+    touchpad.land()
+    assert touchpad.viewport.contacts == [7]
+
+
+def test_hiding_the_window_lets_go(touchpad: Touchpad) -> None:
+    """A hidden window keeps nothing; showing it again starts afresh."""
+    touchpad.viewport.frames = [(RUN, Transform(1.1))] * 1000
+    touchpad.land()
+    touchpad.window.hide()
+    assert touchpad.viewport.closed
+    assert touchpad.window._touchpad is None
+    touchpad.window.show()
+    assert touchpad.window._touchpad is not None
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_changing_tabs_stops_the_glide(
+    touchpad: Touchpad,
+    tmp_path: Path,
+    broken: bool,  # noqa: FBT001 - test case
+) -> None:
+    """UX-NAV-08: inertia never carries over to another image."""
+    touchpad.viewport.frames = [(GLIDE, Transform(x=float(i))) for i in range(1000)]
+    touchpad.land()
+    touchpad.gestures.step()
+    touchpad.viewport.broken = broken
+    window = touchpad.window
+    small = QImage(100, 100, QImage.Format.Format_RGB32)
+    owner = window._workspace
+    assert isinstance(owner, Workspace)
+    owner.open_document(
+        EditorSession(Document(small), EditorSettings()),
+        ImageDelivery(OutputSettings(directory=tmp_path)),
+        EditorOptions(title="Next"),
+    )
+    assert window.canvas is not touchpad.canvas
+    assert touchpad.gestures.target is None
+    assert touchpad.viewport.stopped is not broken
+
+
+@pytest.mark.parametrize("landed", [False, True])
+def test_a_failure_leaves_the_editor_working(
+    touchpad: Touchpad,
+    landed: bool,  # noqa: FBT001 - test case
+) -> None:
+    """Losing Direct Manipulation costs one gesture."""
+    touchpad.viewport.broken = not landed
+    touchpad.land()
+    touchpad.viewport.broken = True
+    touchpad.gestures.step()
+    assert touchpad.gestures.target is None
+    touchpad.viewport.broken = False
+    touchpad.play((RUN, Transform(1.3)))
+    assert touchpad.canvas.zoom == pytest.approx(1.3)
 
 
 @pytest.mark.parametrize(
-    ("message", "key", "flags", "step"),
-    [
-        (0x0100, 0x11, 0x401D0001, ZOOM_STEP),
-        (0x0100, 0x11, 0x001D0001, PINCH_STEP),  # The first press
-        (0x0100, 0x41, 0x401E0001, PINCH_STEP),  # Another key
-        (0x0101, 0x11, 0xC01D0001, PINCH_STEP),  # A release
-    ],
+    "button", [Qt.MouseButton.LeftButton, Qt.MouseButton.MiddleButton]
 )
-def test_ctrl_repeating_ends_the_small_steps(
-    touchpad: Touchpad, message: int, key: int, flags: int, step: float
+def test_a_drag_stops_the_glide(touchpad: Touchpad, button: Qt.MouseButton) -> None:
+    """UX-NAV-08: the image does not slide away under a mark being drawn."""
+    touchpad.viewport.frames = [(GLIDE, Transform(x=-float(i))) for i in range(1, 1000)]
+    touchpad.land()
+    touchpad.gestures.step()
+    QTest.mousePress(touchpad.canvas.viewport(), button, pos=touchpad.spot)
+    held = touchpad.scrolled
+    touchpad.qtbot.wait(60)
+    assert touchpad.scrolled == held
+    assert touchpad.gestures.target is None
+    QTest.mouseRelease(touchpad.canvas.viewport(), button, pos=touchpad.spot)
+
+
+def test_a_failure_midway_does_not_move_the_next_gesture(touchpad: Touchpad) -> None:
+    """The next gesture measures from a fresh start."""
+    touchpad.viewport.frames = [(RUN, Transform(2.0, -300.0))]
+    touchpad.land()
+    touchpad.gestures.step()
+    touchpad.viewport.broken = True
+    touchpad.gestures.step()
+    touchpad.viewport.broken = False
+    zoom, left = touchpad.canvas.zoom, touchpad.scrolled[0]
+    touchpad.play((RUN, Transform(1.0, -15.0)))
+    assert touchpad.canvas.zoom == zoom
+    assert 0 < touchpad.scrolled[0] - left <= 15
+
+
+def test_nothing_reported_after_a_gesture_is_harmless(
+    touchpad: Touchpad, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """UX-NAV-01: a wheel turned right after Ctrl soon zooms its full step."""
-    QTest.keyPress(touchpad.canvas, Qt.Key.Key_Control)
-    touchpad.wheel(0, 120, CTRL)
-    before = touchpad.canvas.zoom
-    native = ctypes.wintypes.MSG(None, message, key, flags)
-    window = touchpad.canvas.window()
-    address = ctypes.addressof(native)
-    assert window.nativeEvent(b"other", address) == (False, 0)
-    assert window.nativeEvent(b"windows_generic_MSG", address) == (False, 0)
-    touchpad.wheel(0, 120, CTRL)
-    assert touchpad.canvas.zoom == pytest.approx(before * step)
-    QTest.keyRelease(touchpad.canvas, Qt.Key.Key_Control)
+    """Windows' empty frame is never what the next gesture measures from."""
+
+    def rewind() -> None:
+        touchpad.viewport.now = Transform(0.0)
+
+    monkeypatch.setattr(touchpad.viewport, "rewind", rewind)
+    touchpad.play((RUN, Transform(1.05)))
+    touchpad.play((RUN, Transform(1.05)))
+    assert touchpad.canvas.zoom == pytest.approx(1.05**2)
 
 
-def test_ctrl_pressed_elsewhere_zooms_gently(touchpad: Touchpad) -> None:
-    """UX-NAV-08: over a window without the keyboard, a pinch is still gentle."""
-    QTest.keyPress(touchpad.canvas, Qt.Key.Key_Control)
-    QTest.qWait(PINCH_LEAD_MS + 50)
-    QApplication.sendEvent(
-        touchpad.canvas.window(), QEvent(QEvent.Type.WindowDeactivate)
-    )
-    touchpad.wheel(0, 120, CTRL)
-    assert touchpad.canvas.zoom == pytest.approx(PINCH_STEP)
-
-
-@pytest.mark.parametrize(
-    ("gesture", "zoom"),
-    [
-        (Qt.NativeGestureType.ZoomNativeGesture, 1.2),
-        (Qt.NativeGestureType.RotateNativeGesture, 1.0),
-    ],
-)
-def test_native_pinch_zooms(
-    touchpad: Touchpad, gesture: Qt.NativeGestureType, zoom: float
-) -> None:
-    """UX-NAV-08: a pinch Qt reports itself zooms by what the fingers did."""
-    at = touchpad.pointer
-    event = QNativeGestureEvent(
-        gesture, QPointingDevice.primaryPointingDevice(), 2, at, at, at, 0.2, QPointF()
-    )
-    QApplication.sendEvent(touchpad.canvas.viewport(), event)
-    assert touchpad.canvas.zoom == pytest.approx(zoom)
+def test_wheel_steps_still_pan_both_ways(touchpad: Touchpad) -> None:
+    """UX-NAV-03: where Windows sends wheel steps, small ones add up."""
+    canvas = touchpad.canvas
+    left, top = touchpad.scrolled
+    for step in [QPoint(0, -9), QPoint(-9, 0)] * 40:
+        at = QPointF(touchpad.spot)
+        event = QWheelEvent(
+            at,
+            QPointF(canvas.viewport().mapToGlobal(touchpad.spot)),
+            QPoint(0, 0),
+            step,
+            Qt.MouseButton.NoButton,
+            NO_MODS,
+            Qt.ScrollPhase.NoScrollPhase,
+            False,  # noqa: FBT003 — Qt's positional 'inverted'
+        )
+        QApplication.sendEvent(canvas.viewport(), event)
+    assert touchpad.scrolled[0] - left == pytest.approx(216, abs=2)
+    assert touchpad.scrolled[1] - top == pytest.approx(216, abs=2)

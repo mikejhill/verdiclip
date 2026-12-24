@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ctypes.wintypes
 import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -28,6 +29,7 @@ from PySide6.QtGui import (
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
+    QHideEvent,
     QImage,
     QKeySequence,
     QShowEvent,
@@ -75,10 +77,15 @@ from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.style_bar import FIELD_LAYOUT, KIND_TOOLS, StyleBar, TextFit
 from verdiclip.editor.tab_bar import DocumentTabBar
 from verdiclip.editor.tools import TOOL_TYPES, Tool
-from verdiclip.editor.touchpad import held_control
 from verdiclip.exceptions import AppError, CodecError
 from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
+from verdiclip.platform.touchpad import (
+    DM_POINTERHITTEST,
+    TouchpadGestures,
+    is_touchpad,
+    touchpad_gestures,
+)
 from verdiclip.render.renderer import Renderer
 from verdiclip.settings import ImageFormat
 
@@ -176,6 +183,7 @@ class EditorWindow(QMainWindow):
         self._size = QLabel()
         self._zoom = QToolButton()
         self._shown_once = False
+        self._touchpad: TouchpadGestures | None = None
         self._chrome_bars: tuple[QToolBar, ...] = ()
         self._build()
         self._workspace.register_window(self)
@@ -465,6 +473,10 @@ class EditorWindow(QMainWindow):
         self._refresh_zoom()
 
     def _page_changed(self) -> None:
+        if self._touchpad is not None and (
+            self._page_ref is None or self._touchpad.target is not self._canvas
+        ):
+            self._touchpad.cancel()
         for index, page in enumerate(self.pages):
             self._tabs.setTabText(index, page.record.label)
             self._tabs.setTabToolTip(index, page.record.label)
@@ -1081,12 +1093,23 @@ class EditorWindow(QMainWindow):
     def showEvent(self, event: QShowEvent) -> None:
         """Apply the initial zoom once the viewport has its real size."""
         super().showEvent(event)
+        if self._touchpad is None:
+            self._touchpad = touchpad_gestures(self)
         if not self._shown_once:
             self._shown_once = True
             if self._page_ref is not None:
                 self._page.present()
                 if self._may_focus:
                     self._canvas.setFocus()
+
+    @override
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Let go of the touchpad while there is nothing to move."""
+        super().hideEvent(event)
+        if self._touchpad is not None:
+            self._touchpad.close()
+            self._touchpad.deleteLater()
+            self._touchpad = None
 
     @override
     def changeEvent(self, event: QEvent) -> None:
@@ -1126,12 +1149,11 @@ class EditorWindow(QMainWindow):
 
     @override
     def event(self, event: QEvent) -> bool:
-        """Track activation (popups and overlays are not hosts) and the Ctrl key."""
+        """Track editor activation without treating popups/overlays as hosts."""
         if event.type() == QEvent.Type.WindowActivate and hasattr(self, "_workspace"):
             self._workspace.activated(self)
         if event.type() == QEvent.Type.WindowDeactivate and hasattr(self, "_tab_bar"):
             self._tab_bar.cancel_drag()
-        held_control().watch(event)
         return super().event(event)
 
     @override
@@ -1140,8 +1162,18 @@ class EditorWindow(QMainWindow):
         eventType: QByteArray | bytes | bytearray | memoryview,
         message: int,
     ) -> tuple[bool, int]:
-        """Watch the Ctrl key without consuming anything."""
-        held_control().watch_native(eventType, message)
+        """Move the image with two fingers on a touchpad."""
+        if self._touchpad is not None and eventType == b"windows_generic_MSG":
+            native = ctypes.wintypes.MSG.from_address(int(message))
+            if native.message == DM_POINTERHITTEST:
+                pointer = int(native.wParam) & 0xFFFF
+                page = self._page_ref
+                if (
+                    page is not None
+                    and is_touchpad(pointer)
+                    and page.canvas.takes_gestures
+                ):
+                    self._touchpad.begin(pointer, page.canvas)
         return False, 0
 
     def _delete_selected(self) -> None:

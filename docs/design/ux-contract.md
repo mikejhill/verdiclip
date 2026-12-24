@@ -141,7 +141,7 @@ no difference.
 | UX-NAV-05 | Status bar | Shows image size `W × H`, zoom %, cursor position in image pixels, and the current tool's one-line hint. |
 | UX-NAV-06 | Image has transparency | A checkerboard shows through transparent pixels on screen; exports keep the transparency. |
 | UX-NAV-07 | Right-click the image, or the menu key | On an annotation, it is selected and a menu offers Edit text (if it holds text), Copy, Delete, and restacking. Elsewhere the menu offers Paste, Select all, and zoom to fit. An annotation already in the selection keeps the whole selection. The menu key opens the menu for the selection. |
-| UX-NAV-08 | Touchpad, two fingers on the image | Moving them pans in any direction. Spreading or closing them zooms in steps of 10%, about 4× for a full spread, keeping the image point under the cursor fixed. `Ctrl` and a mouse wheel keep the larger step, at the latest once the held key repeats. |
+| UX-NAV-08 | Touchpad, two fingers on the image | It moves as in a Chromium browser. Moving them pans in any direction, pixel for pixel, and a flick glides to a stop. Spreading or closing them zooms continuously, keeping the image point under the cursor there. A gesture that has begun to zoom does not pan. With `Ctrl` or `Shift` held, two fingers act like the wheel. |
 | UX-NAV-07 | Any zoom level | Text in the image looks even. Whole-number screen scales (100%, 200%, …) and scales of 300% and up show hard pixel edges; other scales are smoothed, and zoomed-out views average pixels instead of dropping them. Screen scaling counts: 100% zoom on a 150% display is smoothed. |
 
 ## Editor: tools
@@ -253,7 +253,7 @@ what ran, what passed and what remains unverified:
 - [ ] Updates, from a checkout one release behind on `main`: Tray → Check for updates offers the release; installing it quits, pulls, syncs, and restarts without a console window, then says "Updated from A to B". The Start menu and Startup shortcuts still start it.
 - [ ] Universal capture modifiers with physical keys: `Ctrl`+click a web page scrolls from here, `Ctrl+Alt`+click from the top, `Alt`+drag copies without opening the editor, `Shift`+click saves only. The overlay label names the held action.
 - [ ] Touch through Windows, no touchscreen needed: `tests/ux/test_touch_native.py` passes (its docstring says how to run it).
-- [ ] Touchpad, editor: two fingers pan up, sideways and diagonally; a pinch zooms smoothly at the cursor; `Ctrl` and a mouse wheel zoom 25% a notch.
+- [ ] Touchpad, editor: two fingers pan up, sideways and diagonally without steps, and a flick glides; a pinch zooms without steps at the cursor; both feel like the same gesture in Edge or Chrome. `Ctrl` and a mouse wheel zoom 25% a notch.
 - [ ] Touchscreen, editor: draw, tap, and resize with one finger; pan and pinch with two (nothing is drawn, zoom follows the fingers); with the touch keyboard open, text near the bottom rises above it; hold on an annotation and pick Delete; crop with the on-screen buttons; edit text by double-tapping.
 - [ ] Touchscreen, no keyboard: tap a window and Capture it; drag an area, adjust it by a handle, Capture; hold on the overlay (nothing cancels); Cancel. After Cancel and Capture, nothing beneath the overlay was clicked. Scrolling capture started by touch shows **Stop and keep**, which is absent from the image.
 - [ ] Scrolling capture on real apps (Edge page, Explorer folder, Windows Settings page): sticky header once, no repeated or missing rows, panel restored; `Esc` mid-capture keeps the frames so far.

@@ -150,7 +150,6 @@ src/verdiclip/
 │   ├── tools.py         Tool protocol + one class per tool → emits Commands
 │   ├── canvas.py        CanvasView (custom paint, zoom/pan, selection UI)
 │   ├── touch.py         One finger acts with the tool, two pan and zoom
-│   ├── touchpad.py      Tells a touchpad pinch from Ctrl held by hand
 │   ├── inline_editors.py In-place text, counter, and box-label editors
 │   ├── resize_dialog.py Resize in pixels or percent, aspect ratio linked
 │   ├── style_bar.py     Stroke / fill / width / font controls
@@ -204,6 +203,7 @@ src/verdiclip/
 │   ├── startup.py       Run-at-login registration
 │   ├── com.py           The few COM calls the adapters share
 │   ├── touch_keyboard.py Where the touch keyboard covers the screen
+│   ├── touchpad.py      Two-finger pan and pinch from Direct Manipulation
 │   ├── capture_exclusion.py Hides a window from screen captures
 │   ├── launcher.py      Console-free way to start VerdiClip
 │   └── tab_drag.py      Bounded input lease for dragging tabs
