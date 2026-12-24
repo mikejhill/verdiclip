@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QImage,
     QKeyEvent,
     QMouseEvent,
+    QNativeGestureEvent,
     QPainter,
     QPaintEvent,
     QPen,
@@ -46,6 +47,7 @@ from verdiclip.editor.inline_editors import InlineEditors
 from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import CursorKind, Pointer, Tool
 from verdiclip.editor.touch import CanvasTouch
+from verdiclip.editor.touchpad import held_control
 from verdiclip.geometry import Point, Rect
 from verdiclip.platform.touch_keyboard import touch_keyboard
 from verdiclip.render.renderer import Renderer
@@ -55,6 +57,7 @@ from verdiclip.touch.contact import TOUCH_HANDLE_PX, TOUCH_SETTLE_MS, from_finge
 MIN_ZOOM: Final = 0.1
 MAX_ZOOM: Final = 16.0
 ZOOM_STEP: Final = 1.25
+PINCH_STEP: Final = 1.1  # A full spread is 12 to 18 notches: about 4x
 # Above this many screen pixels per image pixel, show hard pixel edges for
 # inspection even when the scale isn't a whole number
 PIXEL_GRID_SCALE: Final = 3.0
@@ -128,8 +131,7 @@ class CanvasView(QAbstractScrollArea):
             [
                 BarAction("Cancel", self._cancel_frame),
                 BarAction("Apply", self._apply_frame, primary=True),
-            ],
-            column=False,
+            ]
         )
         self._on_bar = False
         self._lift = 0  # How far the image is raised above the touch keyboard
@@ -615,6 +617,14 @@ class CanvasView(QAbstractScrollArea):
     @override
     def viewportEvent(self, event: QEvent) -> bool:
         """Take touches on the image; the text editors over it keep theirs."""
+        if (
+            isinstance(event, QNativeGestureEvent)
+            and event.gestureType() == Qt.NativeGestureType.ZoomNativeGesture
+        ):
+            # Qt before 6.13 leaves a touchpad pinch to Windows' Ctrl+wheel
+            self.set_zoom(self._zoom * (1 + event.value()), event.position())
+            event.accept()
+            return True
         if not isinstance(event, QTouchEvent):
             return super().viewportEvent(event)
         points = event.points()
@@ -790,11 +800,12 @@ class CanvasView(QAbstractScrollArea):
 
     @override
     def wheelEvent(self, event: QWheelEvent) -> None:
-        """Ctrl zooms at the cursor, Shift scrolls horizontally, else scroll."""
+        """Ctrl or a pinch zooms at the cursor, Shift scrolls sideways, else scroll."""
         mods = event.modifiers()
         steps = event.angleDelta().y() / 120
         if mods & Qt.KeyboardModifier.ControlModifier:
-            self.set_zoom(self._zoom * (ZOOM_STEP**steps), event.position())
+            step = PINCH_STEP if held_control().pinching() else ZOOM_STEP
+            self.set_zoom(self._zoom * step**steps, event.position())
             event.accept()
             return
         if mods & Qt.KeyboardModifier.ShiftModifier:

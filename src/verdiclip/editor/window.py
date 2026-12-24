@@ -10,7 +10,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, cast, override
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, QUrl, Signal
+from PySide6.QtCore import (
+    QByteArray,
+    QEvent,
+    QMimeData,
+    QPoint,
+    QSize,
+    Qt,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -66,6 +75,7 @@ from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.style_bar import FIELD_LAYOUT, KIND_TOOLS, StyleBar, TextFit
 from verdiclip.editor.tab_bar import DocumentTabBar
 from verdiclip.editor.tools import TOOL_TYPES, Tool
+from verdiclip.editor.touchpad import held_control
 from verdiclip.exceptions import AppError, CodecError
 from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
@@ -1116,12 +1126,23 @@ class EditorWindow(QMainWindow):
 
     @override
     def event(self, event: QEvent) -> bool:
-        """Track editor activation without treating popups/overlays as hosts."""
+        """Track activation (popups and overlays are not hosts) and the Ctrl key."""
         if event.type() == QEvent.Type.WindowActivate and hasattr(self, "_workspace"):
             self._workspace.activated(self)
         if event.type() == QEvent.Type.WindowDeactivate and hasattr(self, "_tab_bar"):
             self._tab_bar.cancel_drag()
+        held_control().watch(event)
         return super().event(event)
+
+    @override
+    def nativeEvent(
+        self,
+        eventType: QByteArray | bytes | bytearray | memoryview,
+        message: int,
+    ) -> tuple[bool, int]:
+        """Watch the Ctrl key without consuming anything."""
+        held_control().watch_native(eventType, message)
+        return False, 0
 
     def _delete_selected(self) -> None:
         self._session.delete_selected()

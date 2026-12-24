@@ -6,8 +6,10 @@ needs and cancels it.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
+from enum import Enum, auto
 from typing import Final, override
 
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
@@ -40,6 +42,14 @@ class BarAction:
     primary: bool = False
 
 
+class _Side(Enum):
+    """Where the bar sits relative to what it belongs to."""
+
+    BELOW = auto()
+    ABOVE = auto()
+    INSIDE = auto()
+
+
 class _BarButton(QPushButton):
     """A button the overlay presses for a finger, and Qt for a mouse."""
 
@@ -63,7 +73,7 @@ class _BarButton(QPushButton):
 
 
 class ActionBar(QFrame):
-    """A row, or for a longer list a column, of touch-sized buttons."""
+    """A row of touch-sized buttons, wrapped where the monitor is too narrow."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -73,8 +83,9 @@ class ActionBar(QFrame):
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self._buttons: list[_BarButton] = []
         self._held: _BarButton | None = None
-        self._column = False
         self._room = QSize()
+        self._placed: tuple[QRect, QRect] | None = None
+        self._side = _Side.BELOW
         self._grid = QGridLayout(self)
         self._grid.setContentsMargins(_GAP, _GAP, _GAP, _GAP)
         self._grid.setSpacing(_GAP)
@@ -85,49 +96,59 @@ class ActionBar(QFrame):
         """Return the buttons shown, in order."""
         return tuple(self._buttons)
 
-    def set_actions(self, actions: Sequence[BarAction], *, column: bool) -> None:
-        """Replace the buttons.
-
-        A column too tall for a small or highly scaled monitor becomes two.
-        """
+    def set_actions(self, actions: Sequence[BarAction]) -> None:
+        """Replace the buttons."""
         self._held = None
         for button in self._buttons:
             self._grid.removeWidget(button)
             button.hide()
             button.deleteLater()  # It may be the one being clicked
         self._buttons = [_BarButton(action, self) for action in actions]
-        self._column = column
         self._arrange(self._host.size())
 
     def _arrange(self, room: QSize) -> None:
-        """Lay the buttons out to fit ``room``."""
-        across = len(self._buttons)
-        if self._column:
-            tall = across * (BUTTON_HEIGHT + _GAP) + _GAP
-            across = 1 if tall <= room.height() else 2
-        while True:
+        """Lay the buttons out in as few even rows as fit ``room``."""
+        count = len(self._buttons)
+        for rows in range(1, count + 1):
+            across = math.ceil(count / rows)
             for index, button in enumerate(self._buttons):
                 self._grid.addWidget(button, index // across, index % across)
                 button.show()
             self._grid.activate()
-            if across == 1 or self.sizeHint().width() <= room.width():
+            if self.sizeHint().width() <= room.width():
                 break
-            across -= 1  # A narrow monitor: wrap instead of losing Capture
         self._room = room
         self.resize(self.sizeHint())
 
     def place(self, beside: QRect, within: QRect) -> None:
-        """Sit below ``beside``, else above it, else inside its bottom edge."""
+        """Sit below ``beside``, else above it, else inside its bottom edge.
+
+        Other buttons for the same place stay on the side the first ones took,
+        so a longer list never jumps across the selection.
+        """
         if within.size() != self._room:
             self._arrange(within.size())
+        if self._placed != (beside, within):
+            self._placed = (QRect(beside), QRect(within))
+            self._side = self._side_for(beside, within)
         x = beside.center().x() - self.width() // 2
         x = min(max(x, within.left() + _GAP), within.right() - self.width() - _GAP)
-        y = beside.bottom() + _GAP
-        if y + self.height() > within.bottom() - _GAP:
-            y = beside.top() - _GAP - self.height()
-            if y < within.top() + _GAP:
-                y = min(beside.bottom(), within.bottom()) - _GAP - self.height()
+        y = {
+            _Side.BELOW: beside.bottom() + _GAP,
+            _Side.ABOVE: beside.top() - _GAP - self.height(),
+            _Side.INSIDE: beside.bottom() - _GAP - self.height(),
+        }[self._side]
+        y = min(y, within.bottom() - _GAP - self.height())
         self.move(max(x, within.left()), max(y, within.top()))
+
+    def _side_for(self, beside: QRect, within: QRect) -> _Side:
+        """Return the first side with room for the bar."""
+        needed = self.height() + _GAP
+        if beside.bottom() + needed <= within.bottom() - _GAP:
+            return _Side.BELOW
+        if beside.top() - needed >= within.top() + _GAP:
+            return _Side.ABOVE
+        return _Side.INSIDE
 
     # A finger, forwarded by the overlay in overlay coordinates
 
