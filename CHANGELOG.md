@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.1](https://github.com/mikejhill/verdiclip/compare/v1.12.0...v1.12.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* **capture:** place the touch zoom box by the drag that starts it ([#270](https://github.com/mikejhill/verdiclip/issues/270)) ([52f6299](https://github.com/mikejhill/verdiclip/commit/52f6299a652cb448f234f16692595e183b5bdc51))
+
 ## [1.12.0](https://github.com/mikejhill/verdiclip/compare/v1.11.0...v1.12.0) (2026-12-24)
 
 
