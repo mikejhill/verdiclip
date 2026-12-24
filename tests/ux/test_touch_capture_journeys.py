@@ -40,6 +40,7 @@ from verdiclip.capture.overlay import SelectionOverlay
 from verdiclip.capture.scrolling import ScrollResult
 from verdiclip.capture.service import CaptureService
 from verdiclip.capture.stop_button import StopButton
+from verdiclip.capture.touch import ReadoutSpot
 from verdiclip.geometry import Point, Rect
 from verdiclip.settings import TouchControls
 from verdiclip.touch.contact import TOUCH_SETTLE_MS
@@ -366,22 +367,93 @@ def test_more_starts_a_scrolling_capture(
     assert service.by_touch
 
 
+def readout(monkeypatch: pytest.MonkeyPatch) -> list[Spot]:
+    """Record the corner of the readout each time the overlay paints it."""
+    seen: list[Spot] = []
+    place = ReadoutSpot.place
+
+    def record(
+        self: ReadoutSpot, box: Point, within: Rect, at: Point, dragged: Spot
+    ) -> Point:
+        spot = place(self, box, within, at, dragged)
+        middle = within.center
+        seen.append(
+            (-1 if spot.x < middle.x else 1, -1 if spot.y < middle.y else 1),
+        )
+        return spot
+
+    monkeypatch.setattr(ReadoutSpot, "place", record)
+    return seen
+
+
+def slide(finger: Finger, *path: Spot) -> None:
+    """Move through ``path``, painting at every step."""
+    for at in path:
+        finger.move(at)
+        finger.overlay.grab()
+
+
 @pytest.mark.parametrize("magnifier", [True, False])
-def test_readout_stays_away_from_the_finger(
+def test_readout_shows_opposite_the_dragged_corner(
     finger: Finger,
     magnifier: bool,  # noqa: FBT001 - test case
 ) -> None:
     """UX-TCH-06: the point being placed shows in the far corner while dragging."""
     overlay = finger.overlay
     overlay._show_magnifier = magnifier
-    finger.down((60, 60))
-    finger.move((160, 140))
+    finger.down((400, 400))
+    finger.move((500, 480))
     image = overlay.grab().toImage()
-    far = (overlay.width() - 28, overlay.height() - 26)
-    finger.move((165, 140))
-    finger.up((165, 140))
+    finger.move((505, 480))
+    finger.up((505, 480))
     lifted = overlay.grab().toImage()
-    assert image.pixelColor(*far) != lifted.pixelColor(*far)
+    assert image.pixelColor(28, 28) != lifted.pixelColor(28, 28)
+
+
+@pytest.mark.parametrize(
+    ("start", "corner"),
+    [((200, 200), (1, 1)), ((600, 600), (-1, -1)), ((600, 200), (-1, 1))],
+)
+def test_readout_follows_the_handle_not_the_finger(
+    finger: Finger, monkeypatch: pytest.MonkeyPatch, start: Spot, corner: Spot
+) -> None:
+    """UX-TCH-06: resizing from a corner shows the readout at the opposite one."""
+    finger.drag((200, 200), (600, 600))
+    seen = readout(monkeypatch)
+    finger.down(start)
+    slide(finger, (start[0] + 5, start[1] + 5), (390, 390), (410, 410), (390, 410))
+    assert set(seen) == {corner}
+    finger.up((390, 410))
+
+
+def test_readout_stays_put_across_the_middle(
+    finger: Finger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UX-TCH-06: crossing the middle of the screen does not move the readout."""
+    seen = readout(monkeypatch)
+    finger.down((300, 300))
+    slide(finger, (380, 390), (420, 390), (420, 420), (380, 420), (420, 390))
+    assert set(seen) == {(-1, -1)}
+    finger.up((420, 390))
+
+
+def test_readout_leaves_only_when_the_finger_comes_close(
+    finger: Finger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UX-TCH-06: a finger beside the readout moves it once, not back and forth."""
+    seen = readout(monkeypatch)
+    finger.down((400, 400))
+    slide(finger, (450, 450))
+    assert seen[-1] == (-1, -1)
+    slide(finger, (180, 180))  # Now the top-left corner is being dragged
+    assert seen[-1] == (1, 1)
+    slide(finger, (300, 300), (180, 180), (300, 300))
+    assert seen[-1] == (1, 1)
+    finger.up((300, 300))
+    finger.down((400, 400))
+    slide(finger, (450, 450))
+    assert seen[-1] == (-1, -1)
+    finger.up((450, 450))
 
 
 @pytest.mark.parametrize("key", [Qt.Key.Key_Return, Qt.Key.Key_Escape])
@@ -452,15 +524,44 @@ def test_buttons_are_large_and_on_screen(
     assert all(b.height() >= 48 and b.width() >= 48 for b in bar.buttons)
 
 
-def test_long_list_fits_a_short_monitor(finger: Finger, qtbot: QtBot) -> None:
-    """UX-TCH-05: the list uses two columns when one would leave the monitor."""
+@pytest.mark.parametrize(
+    ("size", "end"),
+    [((1600, 800), (700, 640)), ((700, 800), (600, 640)), ((800, 800), (700, 780))],
+)
+def test_more_stays_on_the_same_side(
+    finger: Finger, qtbot: QtBot, size: Spot, end: Spot
+) -> None:
+    """UX-TCH-05: the longer list never jumps to the other side of the area."""
+    finger.overlay.resize(*size)
+    finger.drag((100, 300), end)
+    bar = finger.overlay.action_bar
+    area = finger.area()
+    assert area is not None
+    before = bar.geometry()
+    below = before.top() > area.bottom
+    finger.press("More")
+    qtbot.waitUntil(lambda: "Back" in finger.labels())
+    after = bar.geometry()
+    assert finger.overlay.rect().contains(after)
+    assert (after.center().y() > area.center.y) == below
+    rows = {b.y() for b in bar.buttons}
+    assert len(rows) < len(bar.buttons)
+    if len(rows) == 1:
+        assert after.y() == before.y()
+    finger.press("Back")
+    qtbot.waitUntil(lambda: "Capture" in finger.labels())
+    assert bar.geometry() == before
+
+
+def test_long_list_wraps_into_even_rows(finger: Finger, qtbot: QtBot) -> None:
+    """UX-TCH-05: a list wider than the monitor uses as few rows as fit."""
     finger.overlay.resize(700, 400)
     finger.tap((200, 200))
     finger.press("More")
     qtbot.waitUntil(lambda: "Back" in finger.labels())
     bar = finger.overlay.action_bar
     assert finger.overlay.rect().contains(bar.geometry())
-    assert len({b.x() for b in bar.buttons}) == 2
+    assert 1 < len({b.y() for b in bar.buttons}) < len(bar.buttons)
 
 
 def test_buttons_wrap_on_a_narrow_monitor(finger: Finger) -> None:

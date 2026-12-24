@@ -128,8 +128,7 @@ class CanvasView(QAbstractScrollArea):
             [
                 BarAction("Cancel", self._cancel_frame),
                 BarAction("Apply", self._apply_frame, primary=True),
-            ],
-            column=False,
+            ]
         )
         self._on_bar = False
         self._lift = 0  # How far the image is raised above the touch keyboard

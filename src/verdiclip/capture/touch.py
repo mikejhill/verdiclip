@@ -16,6 +16,7 @@ from verdiclip.geometry import Point, Rect
 from verdiclip.touch.contact import HANDLE_REACH, TOUCH_SLOP
 
 MIN_AREA: Final = 3.0  # Physical pixels, like a mouse drag
+READOUT_CLEARANCE: Final = 72.0  # Logical pixels between the readout and a finger
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +136,17 @@ class TouchSelection:
         along = Point(travel.x * abs(self._handle.h), travel.y * abs(self._handle.v))
         return _clamped(placed + along, self._bounds)
 
+    @property
+    def corner(self) -> tuple[int, int]:
+        """Return the corner of the area being dragged: -1 left/top, 1 right/bottom.
+
+        An edge, or a drag straight along one, has no corner on one axis: 0.
+        """
+        if self._handle is not None:
+            return self._handle.h, self._handle.v
+        travel = self._travel()
+        return _sign(travel.x), _sign(travel.y)
+
     def pick(self, at: Point) -> None:
         """Select what lies under a tap at ``at``."""
         self._picked = Picked(at)
@@ -213,6 +225,60 @@ class TouchSelection:
             y = min(max(moved.y, bounds.top), bounds.bottom - moved.height)
             return Rect(x, y, moved.width, moved.height)
         return area if bounds is None else area.intersected(bounds)
+
+
+class ReadoutSpot:
+    """Choose a corner of the monitor for the readout and keep it there.
+
+    It starts opposite the corner being dragged and moves only when the finger
+    comes close, so it neither hides under the hand nor jumps about.
+    """
+
+    def __init__(self) -> None:
+        self._corner: tuple[int, int] | None = None
+
+    def reset(self) -> None:
+        """Choose afresh for the next contact."""
+        self._corner = None
+
+    def place(
+        self, box: Point, within: Rect, finger: Point, dragged: tuple[int, int]
+    ) -> Point:
+        """Return where a readout of size ``box`` goes inside ``within``."""
+        middle = within.center
+        h = -(dragged[0] or (1 if finger.x > middle.x else -1))
+        v = -(dragged[1] or (1 if finger.y > middle.y else -1))
+        choices = [(h, v), (-h, v), (h, -v), (-h, -v)]
+        if self._corner is not None:
+            choices.insert(0, self._corner)
+        spots = [(corner, self._spot(corner, box, within)) for corner in choices]
+        self._corner, spot = next(
+            ((c, at) for c, at in spots if not _near(finger, at, box)), spots[0]
+        )
+        return spot
+
+    @staticmethod
+    def _spot(corner: tuple[int, int], box: Point, within: Rect) -> Point:
+        """Return the top left of ``box`` in ``corner`` of ``within``."""
+        return Point(
+            within.left if corner[0] < 0 else within.right - box.x,
+            within.top if corner[1] < 0 else within.bottom - box.y,
+        )
+
+
+def _near(finger: Point, spot: Point, box: Point) -> bool:
+    """Return True if a readout at ``spot`` would be under or beside ``finger``."""
+    return Rect(
+        spot.x - READOUT_CLEARANCE,
+        spot.y - READOUT_CLEARANCE,
+        box.x + 2 * READOUT_CLEARANCE,
+        box.y + 2 * READOUT_CLEARANCE,
+    ).contains(finger)
+
+
+def _sign(value: float) -> int:
+    """Return -1, 0 or 1."""
+    return (value > 0) - (value < 0)
 
 
 def _too_thin(area: Rect) -> bool:

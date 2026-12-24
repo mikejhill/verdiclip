@@ -56,7 +56,7 @@ from verdiclip.capture.pointer import (
     system_pointer,
     to_logical,
 )
-from verdiclip.capture.touch import HANDLES, TouchSelection, touch_actions
+from verdiclip.capture.touch import HANDLES, ReadoutSpot, TouchSelection, touch_actions
 from verdiclip.geometry import Point, Rect
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import (
@@ -393,6 +393,7 @@ class SelectionOverlay(QWidget):
         self._more = False  # The buttons list the Settings → Modifiers actions
         self._bar_state: object = None
         self._bar = ActionBar(self)
+        self._readout = ReadoutSpot()
         self.setAttribute(Qt.WidgetAttribute.WA_AcceptTouchEvents)
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -519,15 +520,19 @@ class SelectionOverlay(QWidget):
             painter.drawRect(QRectF(at.x - size / 2, at.y - size / 2, size, size))
 
     def _paint_readout(self, painter: QPainter, finger: Point, focus: Point) -> None:
-        """Show the point being placed in the corner farthest from the finger."""
+        """Show the point being placed in a corner away from the finger."""
         if self._shared.touched != self._geometry:
             return
-        at = self._geometry.to_local(finger)
         size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
         margin = MAGNIFIER_OFFSET
-        x = margin if at.x > self.width() / 2 else self.width() - size - margin
         height = READOUT_HEIGHT + (size + READOUT_HEIGHT if self._show_magnifier else 0)
-        y = margin if at.y > self.height() / 2 else self.height() - height - margin
+        spot = self._readout.place(
+            Point(size, height),
+            Rect(margin, margin, self.width() - 2 * margin, self.height() - 2 * margin),
+            self._geometry.to_local(finger),
+            self._shared.touch.corner,
+        )
+        x, y = round(spot.x), round(spot.y)
         if self._show_magnifier:
             self._paint_loupe(painter, self._geometry.to_local(focus), x, y)
         picked = self._shared.touch.picked
@@ -1020,7 +1025,7 @@ class SelectionOverlay(QWidget):
         if state == self._bar_state:
             return
         self._bar_state = state
-        self._bar.set_actions(self.touch_buttons(), column=self._more)
+        self._bar.set_actions(self.touch_buttons())
         beside = self.rect()
         if picked is not None:
             window = self._window_at(picked.at)
@@ -1046,6 +1051,8 @@ class SelectionOverlay(QWidget):
         """Repaint when what this monitor shows has changed."""
         self._update_bar()
         touch = self._shared.touch
+        if touch.finger is None:
+            self._readout.reset()
         shown = (
             self._local_cursor(),
             self.selection(),
