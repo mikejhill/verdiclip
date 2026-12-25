@@ -875,6 +875,18 @@ class TestSpanningWindows:
         monitors.close()
 
 
+type Closing = list[SelectionOverlay]
+
+
+@pytest.fixture
+def closing() -> Iterator[Closing]:
+    """Overlays to close even if the test fails; a leftover takes later input."""
+    overlays: Closing = []
+    yield overlays
+    for overlay in overlays:
+        overlay.close()
+
+
 class TestHintLabel:
     """The label naming the window and what a click would do."""
 
@@ -886,6 +898,8 @@ class TestHintLabel:
         """Move the pointer; Qt drops a move to where it already is."""
         QTest.mouseMove(overlay, QPoint(at[0] + 1, at[1] + 1))
         QTest.mouseMove(overlay, QPoint(*at))
+        # Qt can still report a key an earlier test's click held
+        QTest.keyRelease(overlay, Qt.Key.Key_Control, Qt.KeyboardModifier.NoModifier)
 
     @staticmethod
     def _changed(before: QImage, after: QImage, area: QRect) -> bool:
@@ -893,10 +907,11 @@ class TestHintLabel:
 
     @pytest.mark.parametrize("title", ["Editor", LONG_TITLE])
     def test_modifier_hint_shows_on_a_window_filling_a_monitor(
-        self, title: str
+        self, title: str, closing: Closing
     ) -> None:
         """UX-CAP-04, UX-CAP-20: maximized without a taskbar, any title length."""
         monitors = TwoMonitors([FakeWindow(title, Rect(400, 0, 400, 300))])
+        closing.extend((monitors.left, monitors.right))
         right = monitors.right
         self._point(right, (200, 150))
         plain = right.grab().toImage()
@@ -908,11 +923,11 @@ class TestHintLabel:
         # Let go before asserting: Qt remembers the key for the next test
         QTest.keyRelease(right, Qt.Key.Key_Control, Qt.KeyboardModifier.NoModifier)
         assert self._changed(plain, held, self.BOTTOM_LEFT)
-        monitors.close()
 
-    def test_label_leaves_the_corner_the_pointer_is_in(self) -> None:
+    def test_label_leaves_the_corner_the_pointer_is_in(self, closing: Closing) -> None:
         """UX-CAP-04: pointing at the bottom left moves the label to the top."""
         monitors = TwoMonitors([FakeWindow("Editor", Rect(400, 0, 400, 300))])
+        closing.extend((monitors.left, monitors.right))
         right = monitors.right
         self._point(right, (200, 150))
         away = right.grab().toImage()
@@ -922,9 +937,8 @@ class TestHintLabel:
         near = right.grab().toImage()
         assert near.pixelColor(3, 15).lightness() < 100
         assert away.pixelColor(3, 15).lightness() > 150
-        monitors.close()
 
-    def test_magnifier_does_not_cover_the_label(self) -> None:
+    def test_magnifier_does_not_cover_the_label(self, closing: Closing) -> None:
         """UX-CAP-04, UX-CAP-06: the label moves out from under the magnifier."""
         screen = ScreenGeometry("only", Rect(0, 0, 400, 300), Rect(0, 0, 400, 300), 1.0)
         image = QImage(400, 300, QImage.Format.Format_RGB32)
@@ -936,13 +950,15 @@ class TestHintLabel:
             [FakeWindow("Editor", screen.physical)],
             show_magnifier=True,
         )
+        closing.append(overlay)
         overlay.show()
         self._point(overlay, (10, 124))  # The magnifier reaches y = 292
 
         assert overlay.grab().toImage().pixelColor(3, 15).lightness() < 100
-        overlay.close()
 
-    def test_scrolling_chooser_keeps_the_label_off_its_instructions(self) -> None:
+    def test_scrolling_chooser_keeps_the_label_off_its_instructions(
+        self, closing: Closing
+    ) -> None:
         """UX-CAP-17: the window's title shows above the strip at the bottom."""
         screen = ScreenGeometry("only", Rect(0, 0, 400, 300), Rect(0, 0, 400, 300), 1.0)
         image = QImage(400, 300, QImage.Format.Format_RGB32)
@@ -954,8 +970,8 @@ class TestHintLabel:
             [FakeWindow("Editor", screen.physical)],
             show_magnifier=False,
         )
+        closing.append(overlay)
         overlay.show()
         self._point(overlay, (200, 100))
 
         assert overlay.grab().toImage().pixelColor(3, 240).lightness() < 100
-        overlay.close()
