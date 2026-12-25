@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.3](https://github.com/mikejhill/verdiclip/compare/v1.12.2...v1.12.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **capture:** keep the window label and action hint visible ([#274](https://github.com/mikejhill/verdiclip/issues/274)) ([b59746b](https://github.com/mikejhill/verdiclip/commit/b59746b5cf340359dd559a57b94a8bb1c2436138))
+
 ## [1.12.2](https://github.com/mikejhill/verdiclip/compare/v1.12.1...v1.12.2) (2026-12-24)
 
 
