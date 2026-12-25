@@ -27,17 +27,17 @@ def test_warm_up_leaves_no_window_behind(
 ) -> None:
     """Nothing is shown and every throwaway widget is deleted."""
     _settle()
-    before = set(map(id, qapp.topLevelWidgets()))
+    # Keep the widgets themselves: a wrapper nothing holds is made anew, with
+    # another id, each time Qt is asked
+    before = qapp.topLevelWidgets()
     # An earlier test's tooltip fades on its own timer
-    shown = {id(w) for w in qapp.topLevelWidgets() if w.isVisible()}
+    shown = [w for w in before if w.isVisible()]
     with caplog.at_level(logging.INFO, logger=warmup.__name__):
         warmup.warm_up(EditorSettings(), OutputSettings())
     _settle()
-    assert not [
-        w for w in qapp.topLevelWidgets() if w.isVisible() and id(w) not in shown
-    ]
+    assert not [w for w in qapp.topLevelWidgets() if w.isVisible() and w not in shown]
     # Popups that older windows create lazily belong to those windows
-    extra = [w for w in qapp.topLevelWidgets() if id(_owner(w)) not in before]
+    extra = [w for w in qapp.topLevelWidgets() if _owner(w) not in before]
     assert not extra, [type(w).__name__ for w in extra]
     assert "Warmed up" in caplog.text
 
