@@ -29,7 +29,7 @@ from verdiclip.capture.scrolling import CANCELLED, ScrollResult
 from verdiclip.capture.service import WindowSource
 from verdiclip.capture.stop_button import StopButton
 from verdiclip.exceptions import AppError, CaptureError
-from verdiclip.geometry import Point
+from verdiclip.geometry import Point, Rect
 from verdiclip.platform.hotkeys import Hotkey, HotkeyService
 from verdiclip.touch.action_bar import BarAction
 from verdiclip.touch.contact import TOUCH_SLOP
@@ -38,6 +38,7 @@ _CANCEL_ACTION = "scroll_cancel"
 # Let the chooser disappear from the screen before the helper looks at it.
 _HANDOFF_MS = 150
 _MARKER_RADIUS: Final = 18
+_STRIP_HEIGHT: Final = 44  # The instructions along the bottom edge
 logger = logging.getLogger(__name__)
 
 
@@ -81,6 +82,10 @@ class PointOverlay(SelectionOverlay):
     def action(self) -> ClickAction:
         # The chooser has its own fixed meaning for modifiers; show no hint.
         return ClickAction()
+
+    @override
+    def label_room(self) -> Rect:
+        return Rect(0, 0, self.width(), max(self.height() - _STRIP_HEIGHT, 0))
 
     @override
     def _again(self, before: Point, at: Point) -> bool:
@@ -136,7 +141,7 @@ class PointOverlay(SelectionOverlay):
                 at = self.screen_geometry.to_local(picked.at)
                 painter.setPen(QPen(ACCENT, 3))
                 painter.drawEllipse(QPointF(at.x, at.y), _MARKER_RADIUS, _MARKER_RADIUS)
-            strip = self.rect().adjusted(0, self.height() - 44, 0, 0)
+            strip = self.rect().adjusted(0, self.height() - _STRIP_HEIGHT, 0, 0)
             painter.fillRect(strip, QColor(0, 0, 0, 220))
             painter.setPen(Qt.GlobalColor.white)
             painter.drawText(

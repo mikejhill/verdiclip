@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QImage, QPainter
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication
@@ -23,6 +23,7 @@ from verdiclip.capture.gestures import (
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import Capture, CaptureMode, ScreenGeometry
 from verdiclip.capture.overlay import SelectionOverlay, SharedSelection
+from verdiclip.capture.scroll_selection import PointOverlay
 from verdiclip.capture.service import CaptureService
 from verdiclip.exceptions import CaptureError
 from verdiclip.geometry import Point, Rect
@@ -872,3 +873,89 @@ class TestSpanningWindows:
         QTest.mouseMove(left, QPoint(50, 250))
         assert right.grab().toImage().pixelColor(50, 100) != undimmed
         monitors.close()
+
+
+class TestHintLabel:
+    """The label naming the window and what a click would do."""
+
+    LONG_TITLE = "A document with a very long name - " * 20
+    BOTTOM_LEFT = QRect(0, 260, 400, 40)
+
+    @staticmethod
+    def _point(overlay: SelectionOverlay, at: tuple[int, int]) -> None:
+        """Move the pointer; Qt drops a move to where it already is."""
+        QTest.mouseMove(overlay, QPoint(at[0] + 1, at[1] + 1))
+        QTest.mouseMove(overlay, QPoint(*at))
+
+    @staticmethod
+    def _changed(before: QImage, after: QImage, area: QRect) -> bool:
+        return before.copy(area) != after.copy(area)
+
+    @pytest.mark.parametrize("title", ["Editor", LONG_TITLE])
+    def test_modifier_hint_shows_on_a_window_filling_a_monitor(
+        self, title: str
+    ) -> None:
+        """UX-CAP-04, UX-CAP-20: maximized without a taskbar, any title length."""
+        monitors = TwoMonitors([FakeWindow(title, Rect(400, 0, 400, 300))])
+        right = monitors.right
+        self._point(right, (200, 150))
+        plain = right.grab().toImage()
+        assert plain.pixelColor(3, 285).lightness() < 100  # The label's background
+
+        QTest.keyPress(right, Qt.Key.Key_Control, Qt.KeyboardModifier.ControlModifier)
+
+        held = right.grab().toImage()
+        # Let go before asserting: Qt remembers the key for the next test
+        QTest.keyRelease(right, Qt.Key.Key_Control, Qt.KeyboardModifier.NoModifier)
+        assert self._changed(plain, held, self.BOTTOM_LEFT)
+        monitors.close()
+
+    def test_label_leaves_the_corner_the_pointer_is_in(self) -> None:
+        """UX-CAP-04: pointing at the bottom left moves the label to the top."""
+        monitors = TwoMonitors([FakeWindow("Editor", Rect(400, 0, 400, 300))])
+        right = monitors.right
+        self._point(right, (200, 150))
+        away = right.grab().toImage()
+
+        self._point(right, (5, 285))
+
+        near = right.grab().toImage()
+        assert near.pixelColor(3, 15).lightness() < 100
+        assert away.pixelColor(3, 15).lightness() > 150
+        monitors.close()
+
+    def test_magnifier_does_not_cover_the_label(self) -> None:
+        """UX-CAP-04, UX-CAP-06: the label moves out from under the magnifier."""
+        screen = ScreenGeometry("only", Rect(0, 0, 400, 300), Rect(0, 0, 400, 300), 1.0)
+        image = QImage(400, 300, QImage.Format.Format_RGB32)
+        image.fill(QColor(200, 200, 200))
+        overlay = SelectionOverlay(
+            screen,
+            QGuiApplication.primaryScreen(),
+            FrozenScreen(image, screen.physical),
+            [FakeWindow("Editor", screen.physical)],
+            show_magnifier=True,
+        )
+        overlay.show()
+        self._point(overlay, (10, 124))  # The magnifier reaches y = 292
+
+        assert overlay.grab().toImage().pixelColor(3, 15).lightness() < 100
+        overlay.close()
+
+    def test_scrolling_chooser_keeps_the_label_off_its_instructions(self) -> None:
+        """UX-CAP-17: the window's title shows above the strip at the bottom."""
+        screen = ScreenGeometry("only", Rect(0, 0, 400, 300), Rect(0, 0, 400, 300), 1.0)
+        image = QImage(400, 300, QImage.Format.Format_RGB32)
+        image.fill(QColor(200, 200, 200))
+        overlay = PointOverlay(
+            screen,
+            QGuiApplication.primaryScreen(),
+            FrozenScreen(image, screen.physical),
+            [FakeWindow("Editor", screen.physical)],
+            show_magnifier=False,
+        )
+        overlay.show()
+        self._point(overlay, (200, 100))
+
+        assert overlay.grab().toImage().pixelColor(3, 240).lightness() < 100
+        overlay.close()
