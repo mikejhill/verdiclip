@@ -47,6 +47,7 @@ from verdiclip.capture.gestures import (
     ClickTarget,
 )
 from verdiclip.capture.grabber import FrozenScreen
+from verdiclip.capture.label import label_text, place_label
 from verdiclip.capture.models import ScreenGeometry
 from verdiclip.capture.pointer import (
     PointerControl,
@@ -482,14 +483,15 @@ class SelectionOverlay(QWidget):
             area = self._shared.area()
             size = _size_label(area) if area is not None and here else ""
             hint = self.action().describe(dragging=True) if here else ""
-            self._reveal(painter, selection, _join(size, hint))
+            self._reveal(painter, selection, size, hint)
             return
         window = self._highlighted()
         if window is not None:
             # The title shows on the cursor's monitor; other monitors the
             # window reaches onto light up their part of it
-            label = _join(window.title, self.action().describe()) if here else ""
-            self._reveal(painter, self._geometry.local_rect(window.bounds), label)
+            title = window.title if here else ""
+            hint = self.action().describe() if here else ""
+            self._reveal(painter, self._geometry.local_rect(window.bounds), title, hint)
 
     def _paint_touch(self, painter: QPainter) -> None:
         """Show what Capture would take, and what a finger is covering."""
@@ -550,8 +552,10 @@ class SelectionOverlay(QWidget):
                 box, int(Qt.AlignmentFlag.AlignCenter.value), _size_label(picked.area)
             )
 
-    def _reveal(self, painter: QPainter, area: Rect, label: str) -> None:
-        """Undim ``area``, outline it, and show ``label`` (if any) beside it."""
+    def _reveal(
+        self, painter: QPainter, area: Rect, title: str, hint: str = ""
+    ) -> None:
+        """Undim ``area``, outline it, and label it with ``title`` and ``hint``."""
         rect = QRectF(area.x, area.y, area.width, area.height)
         painter.drawImage(
             rect,
@@ -566,19 +570,45 @@ class SelectionOverlay(QWidget):
         painter.setPen(QPen(ACCENT, 2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(rect)
-        if not label:
-            return
+        if title or hint:
+            self._paint_label(painter, area, title, hint)
+
+    def _paint_label(
+        self, painter: QPainter, area: Rect, title: str, hint: str
+    ) -> None:
+        """Name ``area`` and what finishing now would do, always on this monitor."""
         font = QFont("Segoe UI")
         font.setPixelSize(13)
         painter.setFont(font)
         metrics = painter.fontMetrics()
-        text = metrics.elidedText(label, Qt.TextElideMode.ElideRight, 480)
-        box = QRectF(0, 0, metrics.horizontalAdvance(text) + 12, metrics.height() + 6)
-        above = area.y - box.height() - 4
-        box.moveTo(max(0.0, area.x), above if above >= 0 else area.bottom + 4)
+        room = self.label_room()
+        text = label_text(title, hint, metrics, room.width - 12)
+        size = Point(metrics.horizontalAdvance(text) + 12, metrics.height() + 6)
+        spot = place_label(size, area, room, self._label_obstacles())
+        box = QRectF(spot.x, spot.y, size.x, size.y)
         painter.fillRect(box, QColor(20, 20, 20, 220))
         painter.setPen(Qt.GlobalColor.white)
         painter.drawText(box, int(Qt.AlignmentFlag.AlignCenter.value), text)
+
+    def label_room(self) -> Rect:
+        """Return the part of the overlay where a label can be read."""
+        return Rect(0, 0, self.width(), self.height())
+
+    def _label_obstacles(self) -> list[Rect]:
+        """Return what a label should not cover or be covered by."""
+        if self._shared.touch.active:
+            bar = self._bar.geometry()
+            shown = self._shows_bar()
+            return [Rect(bar.x(), bar.y(), bar.width(), bar.height())] if shown else []
+        cursor = self._local_cursor()
+        if cursor is None:
+            return []
+        if not self._show_magnifier:
+            return [Rect(cursor.x, cursor.y, 0, 0)]
+        x, y = self._magnifier_spot(cursor)
+        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
+        loupe = Rect(x, y, size, size + READOUT_HEIGHT)
+        return [Rect(cursor.x, cursor.y, 0, 0), loupe]
 
     def _paint_crosshair(self, painter: QPainter) -> None:
         """Draw guide lines through the cursor."""
@@ -592,6 +622,10 @@ class SelectionOverlay(QWidget):
 
     def _paint_magnifier(self, painter: QPainter, cursor: Point) -> None:
         """Draw a 4x loupe of the pixels around the cursor (UX-CAP-06)."""
+        self._paint_loupe(painter, cursor, *self._magnifier_spot(cursor))
+
+    def _magnifier_spot(self, cursor: Point) -> tuple[int, int]:
+        """Return the loupe's top left: beside ``cursor``, inside the monitor."""
         size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
         x = round(cursor.x) + MAGNIFIER_OFFSET
         y = round(cursor.y) + MAGNIFIER_OFFSET
@@ -599,7 +633,7 @@ class SelectionOverlay(QWidget):
             x = round(cursor.x) - MAGNIFIER_OFFSET - size
         if y + size + READOUT_HEIGHT > self.height():
             y = round(cursor.y) - MAGNIFIER_OFFSET - size - READOUT_HEIGHT
-        self._paint_loupe(painter, cursor, x, y)
+        return x, y
 
     def _paint_loupe(self, painter: QPainter, cursor: Point, x: int, y: int) -> None:
         """Draw the loupe for ``cursor`` with its corner at ``x``, ``y``."""
@@ -1127,8 +1161,3 @@ def _held(event: QKeyEvent, *, pressed: bool) -> Qt.KeyboardModifier:
 def _size_label(area: Rect) -> str:
     """Return the size of ``area`` in physical pixels."""
     return f"{int(area.width)} × {int(area.height)}"  # noqa: RUF001
-
-
-def _join(*parts: str) -> str:
-    """Join the non-empty ``parts`` of a label."""
-    return " · ".join(part for part in parts if part)
