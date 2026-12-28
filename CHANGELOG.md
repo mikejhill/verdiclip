@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.1](https://github.com/mikejhill/verdiclip/compare/v1.13.0...v1.13.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **editor:** focus a requested empty window after a menu or dialog closes ([#282](https://github.com/mikejhill/verdiclip/issues/282)) ([9c55187](https://github.com/mikejhill/verdiclip/commit/9c55187c0fe2459391a3f58612d90b2f2461c932))
+
 ## [1.13.0](https://github.com/mikejhill/verdiclip/compare/v1.12.3...v1.13.0) (2026-12-28)
 
 
