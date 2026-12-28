@@ -6,7 +6,7 @@ import math
 
 import pytest
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmapCache
 from PySide6.QtWidgets import QApplication
 
 from verdiclip.editor.icons import SIZE, IconFactory
@@ -24,6 +24,7 @@ def test_factory_glyphs_do_not_resolve_text_fonts(
 
     monkeypatch.setattr(QPainter, "setFont", forbidden)
     monkeypatch.setattr(QPainter, "drawText", forbidden)
+    QPixmapCache.clear()  # Draw them all again
     factory = IconFactory(QColor("#202020"))
     for tool in ToolId:
         assert not factory.tool(tool).isNull()

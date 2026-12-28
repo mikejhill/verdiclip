@@ -16,7 +16,6 @@ from PySide6.QtGui import (
     QIcon,
     QPainter,
     QPen,
-    QPixmap,
 )
 from PySide6.QtWidgets import (
     QColorDialog,
@@ -33,7 +32,7 @@ from verdiclip.document.annotations import AnnotationKind
 from verdiclip.document.rich_text import TextAttr, TextFormat
 from verdiclip.document.style import TRANSPARENT, Color, HAlign, Style, VAlign
 from verdiclip.editor.chrome import BAR_PADDING
-from verdiclip.editor.icons import IconFactory
+from verdiclip.editor.icons import IconFactory, cached_pixmap
 from verdiclip.editor.session import ToolId
 from verdiclip.render.renderer import QtConvert
 
@@ -157,20 +156,20 @@ class ColorButton(QToolButton):
     @staticmethod
     def swatch(color: Color) -> QIcon:
         """Return a rounded icon of ``color`` (diagonal slash for none)."""
-        pixmap = QPixmap(2 * SWATCH_SIZE, 2 * SWATCH_SIZE)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         none = color.is_transparent
-        painter.setPen(QPen(QColor(128, 136, 133), 2))
-        painter.setBrush(Qt.GlobalColor.white if none else QtConvert.color(color))
-        painter.drawRoundedRect(QRectF(pixmap.rect()).adjusted(2, 2, -2, -2), 9, 9)
-        if none:
-            painter.setPen(QPen(QColor(220, 0, 0), 3))
-            far = 2 * SWATCH_SIZE - 7
-            painter.drawLine(7, far, far, 7)
-        painter.end()
-        return QIcon(pixmap)
+        fill = QColor(Qt.GlobalColor.white) if none else QtConvert.color(color)
+        size = 2 * SWATCH_SIZE
+
+        def draw(painter: QPainter) -> None:
+            painter.setPen(QPen(QColor(128, 136, 133), 2))
+            painter.setBrush(fill)
+            painter.drawRoundedRect(QRectF(2, 2, size - 4, size - 4), 9, 9)
+            if none:
+                painter.setPen(QPen(QColor(220, 0, 0), 3))
+                painter.drawLine(7, size - 7, size - 7, 7)
+
+        name = "none" if none else f"{fill.rgba():08x}"
+        return QIcon(cached_pixmap(f"swatch-{name}", size, draw))
 
     def _build_menu(self) -> QMenu:
         """Return the palette menu."""

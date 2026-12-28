@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -14,6 +15,7 @@ from PySide6.QtGui import (
     QPainterPath,
     QPen,
     QPixmap,
+    QPixmapCache,
     QPolygonF,
 )
 
@@ -26,6 +28,31 @@ GEAR_TIP_RADIUS: Final = 20.0
 GEAR_ROOT_RADIUS: Final = 14.5
 GEAR_TIP_HALF_ANGLE: Final = 11.0  # Degrees either side of a tooth's center
 GEAR_ROOT_HALF_ANGLE: Final = 19.0
+
+
+def cached_pixmap(
+    name: str, size: int, draw: Callable[[QPainter], None], pen: QPen | None = None
+) -> QPixmap:
+    """Return a square pixmap painted by ``draw``, kept in Qt's pixmap cache.
+
+    Every editor window needs dozens of small pictures before it can show.
+    """
+    key = f"verdiclip-{name}"
+    pixmap = QPixmap()
+    if QPixmapCache.find(key, pixmap):
+        return pixmap
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    try:
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if pen is not None:
+            painter.setPen(pen)
+        draw(painter)
+    finally:
+        painter.end()
+    QPixmapCache.insert(key, pixmap)
+    return pixmap
 
 
 class IconFactory:
@@ -48,20 +75,11 @@ class IconFactory:
 
     def _tool_pixmap(self, tool: ToolId) -> QPixmap:
         """Return the glyph for ``tool`` in this factory's ink."""
-        pixmap, painter = self._canvas()
-        try:
-            self._draw_tool(painter, tool)
-        finally:
-            painter.end()
-        return pixmap
+        return self._drawn(f"tool-{tool}", lambda p: self._draw_tool(p, tool))
 
     def action(self, name: str) -> QIcon:
         """Return the icon for a command action (copy_image, save, undo, ...)."""
-        pixmap, painter = self._canvas()
-        try:
-            self._draw_action(painter, name)
-        finally:
-            painter.end()
+        pixmap = self._drawn(f"action-{name}", lambda p: self._draw_action(p, name))
         return self._icon(pixmap)
 
     def brand(self, size: int = 64) -> QIcon:
@@ -74,25 +92,25 @@ class IconFactory:
 
     def style(self, name: str) -> QIcon:
         """Return the icon for a style-bar toggle (align_left, shadow, ...)."""
-        pixmap, painter = self._canvas()
-        try:
-            self._draw_style(painter, name)
-        finally:
-            painter.end()
+        pixmap = self._drawn(f"style-{name}", lambda p: self._draw_style(p, name))
         return self._icon(pixmap)
 
     # Internals
 
+    def _drawn(self, glyph: str, draw: Callable[[QPainter], None]) -> QPixmap:
+        """Return ``glyph`` in this ink; each window shares one drawing of it."""
+        return cached_pixmap(f"{glyph}-{self._ink.rgba():08x}", SIZE, draw, self._pen())
+
     @staticmethod
     def _icon(pixmap: QPixmap) -> QIcon:
         """Return an icon that fades when disabled; Qt's own barely changes."""
-        faded = QPixmap(pixmap.size())
-        faded.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(faded)
-        painter.setOpacity(DISABLED_OPACITY)
-        painter.drawPixmap(0, 0, pixmap)
-        painter.end()
+
+        def fade(painter: QPainter) -> None:
+            painter.setOpacity(DISABLED_OPACITY)
+            painter.drawPixmap(0, 0, pixmap)
+
         icon = QIcon(pixmap)
+        faded = cached_pixmap(f"faded-{pixmap.cacheKey()}", SIZE, fade)
         icon.addPixmap(faded, QIcon.Mode.Disabled)
         return icon
 
@@ -136,17 +154,7 @@ class IconFactory:
                     )
                 )
 
-    def _canvas(self) -> tuple[QPixmap, QPainter]:
-        """Return a transparent pixmap and a painter set up with the ink pen."""
-        pixmap = QPixmap(SIZE, SIZE)
-        pixmap.fill(Qt.GlobalColor.transparent)
-        painter = QPainter(pixmap)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(self._pen(3.5))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        return pixmap, painter
-
-    def _pen(self, width: float) -> QPen:
+    def _pen(self, width: float = 3.5) -> QPen:
         """Return an ink pen."""
         return QPen(
             self._ink,

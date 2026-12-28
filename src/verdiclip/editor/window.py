@@ -886,7 +886,6 @@ class EditorWindow(QMainWindow):
                 lambda t=tool_id: self.activate_tool(t),
             )
             action.setCheckable(True)
-            action.setIcon(self._icons.tool(tool_id))
             action.setToolTip(
                 f"{tool_type.label} ({tool_type.shortcut}) — {tool_type.hint}"
             )
