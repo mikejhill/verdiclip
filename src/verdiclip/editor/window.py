@@ -42,14 +42,17 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPushButton,
     QStackedWidget,
     QTabWidget,
     QToolBar,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
 from verdiclip import APP_NAME, DOCS_URL
+from verdiclip.design import set_role
 from verdiclip.document.annotations import CounterMarker, LabeledBox, TextNote
 from verdiclip.document.rich_text import TextAttr, TextFormat
 from verdiclip.document.style import Style
@@ -102,12 +105,14 @@ TOOL_GROUPS: Final = (
     (ToolId.TEXT, ToolId.COUNTER),
     (ToolId.HIGHLIGHT, ToolId.OBFUSCATE),
 )
+# At the right end of the menu bar; the last is the primary action
 ACTION_GROUPS: Final = (
-    ("copy_image", "save"),
-    ("undo", "redo"),
-    ("image",),
-    ("settings",),
+    ("undo", "redo", "image"),
+    ("settings", "save", "copy_image"),
 )
+PRIMARY_ACTION: Final = "copy_image"
+ZOOM_ACTIONS: Final = ("zoom_out", "zoom_in")
+SELECT_NOTE: Final = "Select an annotation to change its style"
 IMAGE_ACTIONS: Final = (
     "rotate_left",
     "rotate_right",
@@ -132,6 +137,8 @@ EMPTY_WINDOW_ACTIONS: Final = frozenset(
 EMPTY_HINT: Final = (
     "No image open. Capture a screenshot, open an image (Ctrl+O), or drop one here."
 )
+EMPTY_TITLE: Final = "No image open"
+EMPTY_TEXT: Final = "Capture a screenshot, open an image (Ctrl+O), or drop one here."
 IMAGE_FILTER: Final = "Images (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp)"
 
 
@@ -171,12 +178,10 @@ class EditorWindow(QMainWindow):
         self._tabs.setTabBar(self._tab_bar)
         self._tabs.setDocumentMode(True)
         self._tabs.setAccessibleName("Open captures")
-        self._empty = QLabel(EMPTY_HINT)
-        self._empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._empty.setWordWrap(True)
-        self._empty.setAccessibleName("No image open")
+        self._empty = QWidget()
         self._center = QStackedWidget(self)
-        self._icons = IconFactory(self.palette().windowText().color())
+        chrome = ChromeStyle(self.palette())
+        self._icons = IconFactory(self.palette().windowText().color(), chrome.accent)
         self._style_bar = StyleBar(self, target=self._sizes.target)
         self._tool_actions: dict[ToolId, QAction] = {}
         self._actions: dict[str, QAction] = {}
@@ -728,6 +733,7 @@ class EditorWindow(QMainWindow):
         self._center.addWidget(self._empty)
         self.setCentralWidget(self._center)
         self._build_actions()
+        self._build_empty_state()
         self._build_menus()
         self._build_toolbars()
         self._build_status_bar()
@@ -1017,7 +1023,7 @@ class EditorWindow(QMainWindow):
         self.canvas_menu(on_mark=on_mark, by_touch=by_touch).popup(at)
 
     def _build_toolbars(self) -> None:
-        """Create the grouped tool palette, the icon action bar, and the style bar."""
+        """Create the tool palette, the actions beside the menus, and the style bar."""
         palette = QToolBar("Tools", self)
         palette.setMovable(False)
         palette.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
@@ -1034,34 +1040,75 @@ class EditorWindow(QMainWindow):
         for group in ACTION_GROUPS:
             for name in group:
                 actions.addAction(self._actions[name])
-            actions.addSeparator()
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, actions)
+            if group is not ACTION_GROUPS[-1]:
+                actions.addSeparator()
+        # Sharing the menus' row leaves the whole next row to the style bar
+        self.menuBar().setCornerWidget(actions, Qt.Corner.TopRightCorner)
+        primary = actions.widgetForAction(self._actions[PRIMARY_ACTION])
+        if isinstance(primary, QToolButton):
+            primary.setObjectName("primaryAction")
+            primary.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         image_button = actions.widgetForAction(self._actions["image"])
         if isinstance(image_button, QToolButton):
             image_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._style_bar)
-        # One fixed height for the top row so switching tools never moves the canvas
-        height = max(self._style_bar.tallest_height(), self._sizes.button + 8)
-        actions.setMinimumHeight(height)
-        self._style_bar.setMinimumHeight(height)
         self._chrome_bars = (palette, actions, self._style_bar)
         self._apply_chrome()
 
     def _apply_chrome(self) -> None:
         """Restyle toolbars and redraw icons for the current theme."""
         chrome = ChromeStyle(self.palette())
-        self._icons = IconFactory(self.palette().windowText().color())
+        ink = self.palette().windowText().color()
+        self._icons = IconFactory(ink, chrome.accent)
         for bar in self._chrome_bars:
             compact = bar is self._style_bar
             size = self._sizes.compact_button if compact else self._sizes.button
             menus = TOUCH_MENU_SHEET if self._large_controls else ""
-            bar.setStyleSheet(chrome.toolbar_sheet(size) + menus)
+            fields = chrome.field_sheet(self._sizes.target)
+            bar.setStyleSheet(chrome.toolbar_sheet(size) + fields + menus)
+        # One height for every tool, so switching tools never moves the canvas
+        self._style_bar.setMinimumHeight(self._style_bar.tallest_height())
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
         for group in ACTION_GROUPS:
             for name in group:
-                self._actions[name].setIcon(self._icons.action(name))
+                self._set_action_icon(name, self._icons)
+        for name in ZOOM_ACTIONS:
+            self._set_action_icon(name, self._icons)
+        self._set_action_icon(PRIMARY_ACTION, IconFactory(chrome.on_accent))
+        self.statusBar().setStyleSheet(chrome.status_sheet(self._sizes.target))
+
+    def _set_action_icon(self, name: str, icons: IconFactory) -> None:
+        """Draw a toolbar icon; the menus stay text only, except for tools."""
+        action = self._actions[name]
+        action.setIcon(icons.action(name))
+        action.setIconVisibleInMenu(False)
+
+    def _build_empty_state(self) -> None:
+        """Say how to get an image into a window that has none (UX-TAB-07)."""
+        mark = QLabel()
+        mark.setPixmap(self._icons.brand().pixmap(QSize(56, 56)))
+        title = QLabel(EMPTY_TITLE)
+        set_role(title, "title")
+        text = QLabel(EMPTY_TEXT)
+        text.setWordWrap(True)
+        text.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        text.setAccessibleName(EMPTY_TITLE)
+        set_role(text, "muted")
+        button = QPushButton("Open image…")
+        button.setDefault(True)
+        button.setMinimumHeight(self._sizes.target)
+        button.clicked.connect(self._actions["open"].trigger)
+        layout = QVBoxLayout(self._empty)
+        layout.setSpacing(10)
+        layout.addStretch(1)
+        layout.addWidget(mark, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(title, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addWidget(text)
+        layout.addSpacing(6)
+        layout.addWidget(button, alignment=Qt.AlignmentFlag.AlignHCenter)
+        layout.addStretch(1)
 
     def _build_status_bar(self) -> None:
         """Create the status bar: hint, position, size, zoom."""
@@ -1086,7 +1133,15 @@ class EditorWindow(QMainWindow):
         self._zoom.setMinimumHeight(self._sizes.target)
         if self._large_controls:
             menu.setStyleSheet(TOUCH_MENU_SHEET)
-        status.addPermanentWidget(self._zoom)
+        self._zoom.setObjectName("zoom")
+        for name, widget in (
+            ("zoom_out", QToolButton()),
+            (None, self._zoom),
+            ("zoom_in", QToolButton()),
+        ):
+            if name is not None:
+                widget.setDefaultAction(self._actions[name])
+            status.addPermanentWidget(widget)
 
     def _initial_size(self) -> QSize:
         """Return a window size that fits the image within 85% of the screen."""
@@ -1425,10 +1480,18 @@ class EditorWindow(QMainWindow):
             if isinstance(first, TextNote):
                 fit = TextFit.AUTO if first.auto_fit else TextFit.FIXED
             tool = KIND_TOOLS[first.kind]
+            self._style_bar.describe(
+                self._tools[tool].label
+                if len(selected) == 1
+                else f"{len(selected)} selected"
+            )
             self._style_bar.show_for(FIELD_LAYOUT[tool], first.style, fit)
             self._show_typing_format()
             return
         tool = self._current_tool_id()
+        self._style_bar.describe(
+            self._tools[tool].label, SELECT_NOTE if tool is ToolId.SELECT else ""
+        )
         self._style_bar.show_for(FIELD_LAYOUT[tool], self._session.styles.get(tool))
         self._show_typing_format()
 
@@ -1444,6 +1507,7 @@ class EditorWindow(QMainWindow):
         if self._page_ref is None:
             self.setWindowTitle(self._application_label)
             self._hint.setText(EMPTY_HINT)
+            self._style_bar.describe("")
             for label in (self._position, self._size, self._zoom):
                 label.setText("")
             return

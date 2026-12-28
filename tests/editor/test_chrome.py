@@ -2,78 +2,77 @@
 
 from __future__ import annotations
 
-from PySide6.QtGui import QColor, QPalette
+import pytest
+from PySide6.QtGui import QColor
 
-from verdiclip.editor.chrome import ACCENT, ChromeStyle
+from verdiclip.design import DARK, LIGHT, Tokens, build_palette
+from verdiclip.editor.chrome import ChromeStyle
 
 
-def palette(window: str, text: str) -> QPalette:
-    """Return a palette with the given window and text colors."""
-    result = QPalette()
-    result.setColor(QPalette.ColorRole.Window, QColor(window))
-    result.setColor(QPalette.ColorRole.WindowText, QColor(text))
-    return result
+def chrome(tokens: Tokens) -> ChromeStyle:
+    """Return the chrome of a window in one theme."""
+    return ChromeStyle(build_palette(tokens))
 
 
 class TestChromeStyle:
     """Tests for ChromeStyle."""
 
-    def test_light_theme_gets_light_backdrop(self) -> None:
-        """UX-G-08: light windows put the image on a light-gray backdrop."""
-        chrome = ChromeStyle(palette("#f3f3f3", "#000000"))
-
-        assert not chrome.is_dark
-        assert chrome.backdrop.lightness() > 180
-
-    def test_dark_theme_gets_dark_backdrop(self) -> None:
-        """UX-G-08: dark windows keep a dark backdrop distinct from the window."""
-        chrome = ChromeStyle(palette("#1e1e1e", "#ffffff"))
-
-        assert chrome.is_dark
-        assert chrome.backdrop.lightness() < 80
-        assert chrome.backdrop != QColor("#1e1e1e")
-
-    def test_checked_tool_uses_soft_accent_not_dark_block(self) -> None:
-        """The selected tool is tinted with the accent in both themes."""
-        accent = f"rgba({ACCENT.red()}, {ACCENT.green()}, {ACCENT.blue()}"
-
-        light = ChromeStyle(palette("#f3f3f3", "#000000")).toolbar_sheet()
-        dark = ChromeStyle(palette("#1e1e1e", "#ffffff")).toolbar_sheet(26)
-
-        assert f"QToolButton:checked {{ background: {accent}, 0.16)" in light
-        assert f"{accent}, 0.4)" in dark
-        assert "min-width: 26px" in dark
-
-    def test_backdrop_is_one_step_off_the_window(self) -> None:
-        """The backdrop is the window color lightened (dark) or darkened (light)."""
-        light, dark = QColor("#f3f3f3"), QColor("#1e1e1e")
-
-        assert ChromeStyle(palette("#f3f3f3", "#000")).backdrop == light.darker(112)
-        assert ChromeStyle(palette("#1e1e1e", "#fff")).backdrop == dark.lighter(125)
+    def test_backdrop_recedes_behind_the_window(self) -> None:
+        """UX-G-08: the canvas is a step darker than the bars in either theme."""
+        for tokens in (LIGHT, DARK):
+            style = chrome(tokens)
+            assert style.backdrop.lightness() < QColor(tokens.window).lightness()
+        assert chrome(LIGHT).backdrop.lightness() > 180
+        assert chrome(DARK).backdrop.lightness() < 40
 
     def test_dark_means_lightness_below_the_midpoint(self) -> None:
         """Lightness 127 counts as dark and 128 as light."""
-        below = QColor.fromHsl(0, 0, 127).name()
-        at = QColor.fromHsl(0, 0, 128).name()
+        palette = build_palette(LIGHT)
+        palette.setColor(palette.ColorRole.Window, QColor.fromHsl(0, 0, 127))
+        assert ChromeStyle(palette).is_dark
+        palette.setColor(palette.ColorRole.Window, QColor.fromHsl(0, 0, 128))
+        assert not ChromeStyle(palette).is_dark
 
-        assert ChromeStyle(palette(below, "#fff")).is_dark
-        assert not ChromeStyle(palette(at, "#000")).is_dark
+    @pytest.mark.parametrize(("tokens", "tint"), [(LIGHT, 0.14), (DARK, 0.22)])
+    def test_checked_tool_is_tinted_with_the_accent(
+        self, tokens: Tokens, tint: float
+    ) -> None:
+        """The selected tool gets a soft tint of the palette's accent."""
+        accent = QColor(tokens.accent)
+        red, green, blue = accent.red(), accent.green(), accent.blue()
 
-    def test_sheet_states_derive_from_text_and_accent(self) -> None:
-        """Hover and press tint the text color; checked tools get an accent outline."""
-        accent = f"rgba({ACCENT.red()}, {ACCENT.green()}, {ACCENT.blue()}"
+        sheet = chrome(tokens).toolbar_sheet(26)
 
-        light = ChromeStyle(palette("#f3f3f3", "#102030")).toolbar_sheet()
-        dark = ChromeStyle(palette("#1e1e1e", "#ffffff")).toolbar_sheet()
-
-        assert "QToolButton:hover { background: rgba(16, 32, 48, 0.08); }" in light
-        assert "QToolButton:pressed { background: rgba(16, 32, 48, 0.14); }" in light
-        assert f"border-color: {accent}, 0.75); }}" in light
-        assert f"border-color: {accent}, 1.0); }}" in dark
-        assert "min-width: 28px; min-height: 28px;" in light
-        assert "QToolButton:disabled { background: transparent; }" in light
         assert (
-            "QToolButton#qt_toolbar_ext_button { min-width: 0; min-height: 0;"
-            " padding: 0; }"
-        ) in light
-        assert light.startswith("QToolBar { spacing: 2px; padding: 2px; }")
+            f"QToolButton:checked {{ background: rgba({red}, {green}, {blue}, {tint});"
+            in sheet
+        )
+        assert "min-width: 26px; min-height: 26px;" in sheet
+
+    def test_primary_action_is_filled(self) -> None:
+        """The one primary action stands out, with ink made for the accent."""
+        style = chrome(DARK)
+
+        assert style.accent == QColor(DARK.accent)
+        assert style.on_accent == QColor(DARK.on_accent)
+        assert (
+            f"QToolButton#primaryAction {{ background: {DARK.accent.lower()};"
+            f" color: {DARK.on_accent.lower()};"
+        ) in style.toolbar_sheet()
+
+    def test_hover_and_press_tint_the_text_color(self) -> None:
+        """Hover and press follow the palette, so contrast themes work too."""
+        text = QColor(LIGHT.text)
+        ink = f"rgba({text.red()}, {text.green()}, {text.blue()}"
+
+        sheet = chrome(LIGHT).toolbar_sheet()
+
+        assert f"QToolButton:hover {{ background: {ink}, 0.08); }}" in sheet
+        assert f"QToolButton:pressed {{ background: {ink}, 0.14); }}" in sheet
+
+    def test_only_touch_windows_enlarge_fields(self) -> None:
+        """UX-TCH-14: fields grow to the target, counting their frame."""
+        assert ChromeStyle.field_sheet(0) == ""
+        assert "min-height: 36px; min-width: 44px;" in ChromeStyle.field_sheet(44)
+        assert "min-height: 44px; min-width: 44px;" in chrome(LIGHT).status_sheet(44)
+        assert "min-height: 18px; min-width: 0px;" in chrome(LIGHT).status_sheet()

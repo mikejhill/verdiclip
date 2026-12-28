@@ -22,6 +22,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QFrame, QLineEdit, QPlainTextEdit, QTextEdit, QWidget
 
+from verdiclip.design import MARK
 from verdiclip.document.annotations import (
     Annotation,
     CounterMarker,
@@ -717,7 +718,7 @@ class InlineEditors:
         background = "transparent" if transparent else "rgba(255,255,255,0.85)"
         widget.setStyleSheet(
             f"background: {background}; color: {color};"
-            f" border: {EDITOR_FRAME}px dashed #0078d7;"
+            f" border: {EDITOR_FRAME}px dashed {MARK.name()};"
         )
         self._widget = widget
         self.reposition()

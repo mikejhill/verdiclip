@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QActionGroup,
@@ -15,6 +15,7 @@ from PySide6.QtGui import (
     QFont,
     QIcon,
     QPainter,
+    QPen,
     QPixmap,
 )
 from PySide6.QtWidgets import (
@@ -31,10 +32,23 @@ from PySide6.QtWidgets import (
 from verdiclip.document.annotations import AnnotationKind
 from verdiclip.document.rich_text import TextAttr, TextFormat
 from verdiclip.document.style import TRANSPARENT, Color, HAlign, Style, VAlign
+from verdiclip.editor.chrome import BAR_PADDING
 from verdiclip.editor.icons import IconFactory
 from verdiclip.editor.session import ToolId
 from verdiclip.render.renderer import QtConvert
 
+# By name, so the menu reads (and is read aloud) as colors rather than codes
+PALETTE_NAMES: Final = (
+    "Red",
+    "Orange",
+    "Yellow",
+    "Green",
+    "Blue",
+    "Purple",
+    "Black",
+    "Gray",
+    "White",
+)
 PALETTE: Final = (
     Color(0xE5, 0x1C, 0x23),
     Color(0xFF, 0x98, 0x00),
@@ -49,7 +63,7 @@ PALETTE: Final = (
 # Room before a field's label, so it doesn't sit on the separator before it
 LABEL_MARGINS: Final = (8, 0, 2, 0)
 # Icon size for color swatches and the bar's toggle buttons
-SWATCH_SIZE: Final = 16
+SWATCH_SIZE: Final = 18
 
 
 class StyleField(StrEnum):
@@ -104,7 +118,7 @@ FIELD_LAYOUT: Final[dict[str, FieldLabels]] = {
     ToolId.ARROW: _LINE,
     ToolId.FREEHAND: _LINE,
     ToolId.TEXT: FieldLabels(
-        stroke="Text",
+        stroke="Color",
         fill="Background",
         outline="Outline",
         width="Width",
@@ -142,19 +156,19 @@ class ColorButton(QToolButton):
 
     @staticmethod
     def swatch(color: Color) -> QIcon:
-        """Return a square icon of ``color`` (diagonal slash for none)."""
-        pixmap = QPixmap(20, 20)
+        """Return a rounded icon of ``color`` (diagonal slash for none)."""
+        pixmap = QPixmap(2 * SWATCH_SIZE, 2 * SWATCH_SIZE)
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
-        painter.setPen(QColor(110, 110, 110))
-        if color.is_transparent:
-            painter.setBrush(Qt.GlobalColor.white)
-            painter.drawRect(1, 1, 17, 17)
-            painter.setPen(QColor(220, 0, 0))
-            painter.drawLine(2, 17, 17, 2)
-        else:
-            painter.setBrush(QtConvert.color(color))
-            painter.drawRect(1, 1, 17, 17)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        none = color.is_transparent
+        painter.setPen(QPen(QColor(128, 136, 133), 2))
+        painter.setBrush(Qt.GlobalColor.white if none else QtConvert.color(color))
+        painter.drawRoundedRect(QRectF(pixmap.rect()).adjusted(2, 2, -2, -2), 9, 9)
+        if none:
+            painter.setPen(QPen(QColor(220, 0, 0), 3))
+            far = 2 * SWATCH_SIZE - 7
+            painter.drawLine(7, far, far, 7)
         painter.end()
         return QIcon(pixmap)
 
@@ -164,8 +178,8 @@ class ColorButton(QToolButton):
         if self._allow_none:
             none = menu.addAction(self.swatch(TRANSPARENT), "None")
             none.triggered.connect(lambda: self._choose(TRANSPARENT))
-        for color in PALETTE:
-            action = menu.addAction(self.swatch(color), color.hex)
+        for name, color in zip(PALETTE_NAMES, PALETTE, strict=True):
+            action = menu.addAction(self.swatch(color), name)
             action.triggered.connect(lambda _=False, c=color: self._choose(c))
         menu.addSeparator()
         more = menu.addAction("More colors…")
@@ -223,6 +237,11 @@ class StyleBar(QToolBar):
         self.setMovable(False)
         self.setIconSize(QSize(SWATCH_SIZE, SWATCH_SIZE))
         self._updating = False
+        self._subject = QLabel()  # What the bar's controls belong to
+        self._subject.setObjectName("subject")
+        self._subject.setContentsMargins(*LABEL_MARGINS)
+        self._note = QLabel()
+        self._note.setObjectName("note")
         self._stroke_label = QLabel()
         self._stroke = ColorButton(allow_none=False)
         self._fill_label = QLabel()
@@ -271,12 +290,11 @@ class StyleBar(QToolBar):
 
     def tallest_height(self) -> int:
         """Return the bar height with every field shown (so it never resizes)."""
-        widgets = (self._font, self._font_size, self._width, self._stroke)
+        widgets = [self.widgetForAction(action) for action in self.actions()]
+        for widget in widgets:
+            widget.ensurePolished()  # Style sheets set sizes, even before showing
         tallest = max(max(w.sizeHint().height(), w.minimumHeight()) for w in widgets)
-        margins = self.contentsMargins()
-        layout = self.layout()
-        spacing = layout.spacing() if layout is not None else 0
-        return tallest + margins.top() + margins.bottom() + 2 * spacing
+        return tallest + 2 * BAR_PADDING
 
     def show_for(
         self, labels: FieldLabels, style: Style, fit: TextFit = TextFit.NONE
@@ -314,6 +332,13 @@ class StyleBar(QToolBar):
         finally:
             self._updating = False
 
+    def describe(self, subject: str, note: str = "") -> None:
+        """Name what the controls belong to, with ``note`` where there are none."""
+        self._subject.setText(subject)
+        self._note.setText(note)
+        self._subject_end.setVisible(bool(subject))
+        self._note_action.setVisible(bool(note))
+
     def show_text_format(self, fmt: TextFormat) -> None:
         """Check B, I, and U as ``fmt`` has them (the words being typed)."""
         updating = self._updating
@@ -328,6 +353,9 @@ class StyleBar(QToolBar):
 
     def _build(self) -> None:
         """Add widgets and wire their edits."""
+        self.addWidget(self._subject)
+        self._subject_end = self.addSeparator()
+        self._note_action = self.addWidget(self._note)
         self._group(StyleField.STROKE, self._stroke_label, self._stroke)
         self._group(StyleField.FILL, self._fill_label, self._fill)
         self._group(StyleField.OUTLINE, self._outline_label, self._outline)

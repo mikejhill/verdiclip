@@ -17,6 +17,7 @@ from verdiclip.editor.style_bar import (
     FIELD_LAYOUT,
     LABEL_MARGINS,
     PALETTE,
+    PALETTE_NAMES,
     ColorButton,
     StyleBar,
     TextFit,
@@ -28,9 +29,9 @@ def test_field_labels_keep_clear_of_the_separator_before_them(qtbot: QtBot) -> N
     bar = StyleBar()
     qtbot.addWidget(bar)
 
-    labels = bar.findChildren(QLabel)
+    labels = [x for x in bar.findChildren(QLabel) if x.objectName() != "note"]
 
-    assert len(labels) == 4  # Line, fill, outline, and width
+    assert len(labels) == 5  # The tool, then line, fill, outline, and width
     for label in labels:
         margins = label.contentsMargins()
         assert margins.left() == LABEL_MARGINS[0] > 0
@@ -72,7 +73,7 @@ def test_color_choices_change_their_own_field(
     button = getattr(bar, name)
     assert isinstance(button, ColorButton)
 
-    _menu_action(button, PALETTE[4].hex).trigger()
+    _menu_action(button, PALETTE_NAMES[4]).trigger()
 
     assert len(changes) == 1
     assert changes[0](Style()) == replace(Style(), **{field: PALETTE[4]})
@@ -181,7 +182,7 @@ def test_labels_follow_the_tool(qtbot: QtBot) -> None:
     qtbot.addWidget(bar)
 
     bar.show_for(FIELD_LAYOUT[ToolId.TEXT], Style())
-    assert bar._stroke_label.text() == "Text"
+    assert bar._stroke_label.text() == "Color"
     assert bar._fill_label.text() == "Background"
     assert bar._outline_label.text() == "Outline"
     assert bar._width_label.text() == "Width"
@@ -242,7 +243,7 @@ class TestColorButton:
         qtbot.addWidget(button)
         assert _menu_texts(button) == [
             "None",
-            *(c.hex for c in PALETTE),
+            *PALETTE_NAMES,
             "More colors…",
         ]
         menu = button.menu()
@@ -253,7 +254,7 @@ class TestColorButton:
         """A stroke can't be none."""
         button = ColorButton(allow_none=False)
         qtbot.addWidget(button)
-        assert _menu_texts(button)[0] == PALETTE[0].hex
+        assert _menu_texts(button)[0] == PALETTE_NAMES[0]
         assert "None" not in _menu_texts(button)
 
     def test_none_chooses_transparent(self, qtbot: QtBot) -> None:
@@ -272,11 +273,11 @@ class TestColorButton:
     def test_swatches_differ_by_color(self, qtbot: QtBot) -> None:
         """A swatch is drawn in its color; none gets a slash on white."""
         del qtbot
-        red = ColorButton.swatch(PALETTE[0]).pixmap(20, 20).toImage()
-        none = ColorButton.swatch(TRANSPARENT).pixmap(20, 20).toImage()
+        red = ColorButton.swatch(PALETTE[0]).pixmap(36, 36).toImage()
+        none = ColorButton.swatch(TRANSPARENT).pixmap(36, 36).toImage()
 
-        assert red.pixelColor(10, 10) == QColor(PALETTE[0].hex)
-        assert none.pixelColor(5, 5) == QColor("white")
-        assert none.pixelColor(10, 9) == QColor(220, 0, 0)
+        assert red.pixelColor(18, 18) == QColor(PALETTE[0].hex)
+        assert none.pixelColor(10, 10) == QColor("white")
+        assert none.pixelColor(18, 18) == QColor(220, 0, 0)
         assert red.pixelColor(0, 0).alpha() == 0  # Transparent margin
-        assert red.pixelColor(1, 1) == QColor(110, 110, 110)  # Gray border
+        assert red.pixelColor(18, 2) == QColor(128, 136, 133)  # Gray border

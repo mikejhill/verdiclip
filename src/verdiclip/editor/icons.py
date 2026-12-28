@@ -30,20 +30,29 @@ GEAR_ROOT_HALF_ANGLE: Final = 19.0
 class IconFactory:
     """Draw simple, consistent icons for tools and actions."""
 
-    def __init__(self, ink: QColor) -> None:
+    def __init__(self, ink: QColor, chosen: QColor | None = None) -> None:
         self._ink = ink
+        self._chosen = chosen  # Ink of the active tool, if it differs
         # Contrasting color for glyph details drawn on top of ink
         light_ink = ink.lightness() > 128  # noqa: PLR2004 — midpoint of 0-255
         self._paper = QColor(30, 30, 30) if light_ink else QColor(255, 255, 255)
 
     def tool(self, tool: ToolId) -> QIcon:
         """Return the icon for ``tool``."""
+        icon = QIcon(self._tool_pixmap(tool))
+        if self._chosen is not None:
+            chosen = IconFactory(self._chosen)._tool_pixmap(tool)
+            icon.addPixmap(chosen, QIcon.Mode.Normal, QIcon.State.On)
+        return icon
+
+    def _tool_pixmap(self, tool: ToolId) -> QPixmap:
+        """Return the glyph for ``tool`` in this factory's ink."""
         pixmap, painter = self._canvas()
         try:
             self._draw_tool(painter, tool)
         finally:
             painter.end()
-        return QIcon(pixmap)
+        return pixmap
 
     def action(self, name: str) -> QIcon:
         """Return the icon for a command action (copy_image, save, undo, ...)."""
@@ -119,7 +128,7 @@ class IconFactory:
         pixmap.fill(Qt.GlobalColor.transparent)
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(self._pen(4))
+        painter.setPen(self._pen(3.5))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         return pixmap, painter
 
@@ -157,7 +166,7 @@ class IconFactory:
             )
         )
 
-    def _draw_tool(self, p: QPainter, tool: ToolId) -> None:  # noqa: C901, PLR0912 — one glyph per tool
+    def _draw_tool(self, p: QPainter, tool: ToolId) -> None:  # noqa: C901 — one glyph per tool
         """Draw the glyph for ``tool``."""
         if tool is ToolId.SELECT:
             p.setBrush(self._ink)
@@ -182,15 +191,14 @@ class IconFactory:
                 QPolygonF([QPointF(6, 14), QPointF(34, 14), QPointF(34, 42)])
             )
         elif tool is ToolId.RECTANGLE:
-            p.drawRect(QRectF(8, 12, 32, 24))
+            p.drawRoundedRect(QRectF(7, 10, 34, 28), 5, 5)
         elif tool is ToolId.ELLIPSE:
-            p.drawEllipse(QRectF(7, 11, 34, 26))
+            p.drawEllipse(QRectF(7, 9, 34, 30))
         elif tool is ToolId.LINE:
             p.drawLine(QPointF(9, 39), QPointF(39, 9))
         elif tool is ToolId.ARROW:
-            p.drawLine(QPointF(9, 39), QPointF(33, 15))
-            p.setBrush(self._ink)
-            p.drawPolygon(QPolygonF([QPointF(40, 8), QPointF(24, 14), QPointF(34, 24)]))
+            p.drawLine(QPointF(9, 39), QPointF(38, 10))
+            p.drawPolyline(QPolygonF([QPointF(20, 9), QPointF(39, 9), QPointF(39, 28)]))
         elif tool is ToolId.TEXT:
             self._draw_t(p, QRectF(12, 11, 24, 27))
         elif tool is ToolId.COUNTER:
@@ -216,21 +224,39 @@ class IconFactory:
                 )
             )
         elif tool is ToolId.HIGHLIGHT:
-            p.fillRect(QRectF(6, 18, 36, 14), QColor(255, 235, 59, 200))
-            p.drawLine(QPointF(10, 25), QPointF(38, 25))
+            self._draw_highlighter(p)
         elif tool is ToolId.OBFUSCATE:
-            p.setPen(Qt.PenStyle.NoPen)
-            for row in range(4):
-                for col in range(4):
-                    shade = 90 + 40 * ((row + col) % 3)
-                    p.fillRect(
-                        QRectF(8 + col * 8, 8 + row * 8, 8, 8),
-                        QColor(shade, shade, shade),
-                    )
+            self._draw_mosaic(p)
         else:
             path = QPainterPath(QPointF(8, 34))
             path.cubicTo(QPointF(16, 6), QPointF(24, 44), QPointF(40, 12))
             p.drawPath(path)
+
+    def _draw_highlighter(self, p: QPainter) -> None:
+        """A marker over the stroke it leaves."""
+        p.save()
+        stroke = self._pen(6)
+        stroke.setColor(QColor(250, 204, 21))
+        p.setPen(stroke)
+        p.drawLine(QPointF(9, 41), QPointF(39, 41))
+        p.restore()
+        p.drawPolygon(
+            QPolygonF(
+                [QPointF(32, 6), QPointF(41, 15), QPointF(25, 31), QPointF(16, 22)]
+            )
+        )
+        p.drawPolyline(QPolygonF([QPointF(16, 22), QPointF(13, 33), QPointF(25, 31)]))
+
+    def _draw_mosaic(self, p: QPainter) -> None:
+        """Pixels: the image as the obfuscate tool leaves it."""
+        p.drawRoundedRect(QRectF(7, 7, 34, 34), 5, 5)
+        p.setPen(Qt.PenStyle.NoPen)
+        faint = QColor(self._ink)
+        faint.setAlpha(110)
+        for row in range(3):
+            for col in range(3):
+                color = self._ink if (row + col) % 2 == 0 else faint
+                p.fillRect(QRectF(12 + col * 8, 12 + row * 8, 8, 8), color)
 
     def _draw_action(self, p: QPainter, name: str) -> None:
         """Draw the glyph for action ``name``."""
@@ -241,8 +267,188 @@ class IconFactory:
             "redo": lambda q: self._draw_curved_arrow(q, mirror=True),
             "settings": self._draw_gear,
             "image": self._draw_rotate_frame,
+            "zoom_in": lambda q: self._draw_plus(q, upright=True),
+            "zoom_out": lambda q: self._draw_plus(q, upright=False),
+            "region": self._draw_region,
+            "window": self._draw_window,
+            "fullscreen": self._draw_monitor,
+            "repeat": self._draw_repeat,
+            "scrolling": self._draw_scrolling,
+            "new_window": self._draw_new_window,
+            "open": self._draw_picture,
+            "folder": self._draw_folder,
+            "update": self._draw_download,
+            "about": self._draw_info,
+            "exit": self._draw_exit,
+            "general": self._draw_sliders,
+            "hotkeys": self._draw_keyboard,
+            "modifiers": self._draw_pointer_click,
+            "editor": self._draw_pencil,
+            "output": self._draw_folder,
         }
         drawers[name](p)
+
+    @staticmethod
+    def _draw_plus(p: QPainter, *, upright: bool) -> None:
+        """A plus, or a minus without the upright stroke."""
+        p.drawLine(QPointF(12, 24), QPointF(36, 24))
+        if upright:
+            p.drawLine(QPointF(24, 12), QPointF(24, 36))
+
+    @staticmethod
+    def _draw_region(p: QPainter) -> None:
+        """Four capture corners around a dot."""
+        for x, y, dx, dy in (
+            (8, 8, 1, 1),
+            (40, 8, -1, 1),
+            (8, 40, 1, -1),
+            (40, 40, -1, -1),
+        ):
+            p.drawPolyline(
+                QPolygonF(
+                    [QPointF(x, y + 9 * dy), QPointF(x, y), QPointF(x + 9 * dx, y)]
+                )
+            )
+        p.drawEllipse(QPointF(24, 24), 5, 5)
+
+    @staticmethod
+    def _draw_window(p: QPainter) -> None:
+        """A window with a title bar."""
+        p.drawRoundedRect(QRectF(7, 9, 34, 30), 5, 5)
+        p.drawLine(QPointF(7, 18), QPointF(41, 18))
+
+    @staticmethod
+    def _draw_monitor(p: QPainter) -> None:
+        """A monitor on its stand."""
+        p.drawRoundedRect(QRectF(6, 8, 36, 25), 4, 4)
+        p.drawLine(QPointF(24, 33), QPointF(24, 41))
+        p.drawLine(QPointF(16, 41), QPointF(32, 41))
+
+    @staticmethod
+    def _draw_repeat(p: QPainter) -> None:
+        """A circular arrow."""
+        # Qt counts sixteenths of a degree, counterclockwise from three o'clock
+        p.drawArc(QRectF(9, 9, 30, 30), 20 * 16, 290 * 16)
+        p.drawPolyline(QPolygonF([QPointF(39, 8), QPointF(38, 19), QPointF(27, 18)]))
+
+    @staticmethod
+    def _draw_scrolling(p: QPainter) -> None:
+        """A tall page with an arrow running down it."""
+        p.drawRoundedRect(QRectF(11, 6, 26, 36), 5, 5)
+        p.drawLine(QPointF(24, 14), QPointF(24, 33))
+        p.drawPolyline(QPolygonF([QPointF(18, 27), QPointF(24, 33), QPointF(30, 27)]))
+
+    def _draw_new_window(self, p: QPainter) -> None:
+        """A window holding a plus."""
+        p.drawRoundedRect(QRectF(7, 7, 34, 34), 6, 6)
+        p.drawLine(QPointF(24, 16), QPointF(24, 32))
+        p.drawLine(QPointF(16, 24), QPointF(32, 24))
+
+    @staticmethod
+    def _draw_picture(p: QPainter) -> None:
+        """A framed landscape."""
+        p.drawRoundedRect(QRectF(7, 9, 34, 30), 5, 5)
+        p.drawEllipse(QPointF(17, 18), 2.5, 2.5)
+        p.drawPolyline(
+            QPolygonF(
+                [
+                    QPointF(9, 35),
+                    QPointF(20, 26),
+                    QPointF(26, 31),
+                    QPointF(32, 23),
+                    QPointF(40, 31),
+                ]
+            )
+        )
+
+    @staticmethod
+    def _draw_folder(p: QPainter) -> None:
+        """A folder with its tab."""
+        p.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(7, 10),
+                    QPointF(19, 10),
+                    QPointF(23, 15),
+                    QPointF(41, 15),
+                    QPointF(41, 38),
+                    QPointF(7, 38),
+                ]
+            )
+        )
+
+    @staticmethod
+    def _draw_download(p: QPainter) -> None:
+        """An arrow landing in a tray."""
+        p.drawLine(QPointF(24, 7), QPointF(24, 29))
+        p.drawPolyline(QPolygonF([QPointF(15, 21), QPointF(24, 30), QPointF(33, 21)]))
+        p.drawPolyline(
+            QPolygonF(
+                [QPointF(8, 32), QPointF(8, 40), QPointF(40, 40), QPointF(40, 32)]
+            )
+        )
+
+    @staticmethod
+    def _draw_info(p: QPainter) -> None:
+        """The letter i in a circle, drawn as strokes."""
+        p.drawEllipse(QRectF(7, 7, 34, 34))
+        p.drawLine(QPointF(24, 22), QPointF(24, 33))
+        p.drawPoint(QPointF(24, 15.5))
+
+    @staticmethod
+    def _draw_exit(p: QPainter) -> None:
+        """An arrow leaving through a door."""
+        p.drawPolyline(
+            QPolygonF([QPointF(21, 8), QPointF(9, 8), QPointF(9, 40), QPointF(21, 40)])
+        )
+        p.drawLine(QPointF(19, 24), QPointF(40, 24))
+        p.drawPolyline(QPolygonF([QPointF(32, 16), QPointF(40, 24), QPointF(32, 32)]))
+
+    def _draw_sliders(self, p: QPainter) -> None:
+        """Three sliders at different settings."""
+        p.setBrush(self._ink)
+        for y, knob in ((12, 31), (24, 17), (36, 28)):
+            p.drawLine(QPointF(8, y), QPointF(40, y))
+            p.drawEllipse(QPointF(knob, y), 3, 3)
+
+    @staticmethod
+    def _draw_keyboard(p: QPainter) -> None:
+        """A keyboard: two keys' rows and a space bar."""
+        p.drawRoundedRect(QRectF(5, 12, 38, 25), 5, 5)
+        for x in (13, 20.5, 28, 35.5):
+            p.drawPoint(QPointF(x, 20))
+        p.drawLine(QPointF(16, 29), QPointF(32, 29))
+
+    @staticmethod
+    def _draw_pointer_click(p: QPainter) -> None:
+        """A pointer with the rays of a click."""
+        p.drawPolygon(
+            QPolygonF(
+                [QPointF(20, 20), QPointF(41, 27), QPointF(31, 31), QPointF(27, 41)]
+            )
+        )
+        for start, end in (
+            ((16, 6), (17, 11)),
+            ((6, 16), (11, 17)),
+            ((8, 8), (12, 12)),
+        ):
+            p.drawLine(QPointF(*start), QPointF(*end))
+
+    @staticmethod
+    def _draw_pencil(p: QPainter) -> None:
+        """A pencil."""
+        p.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(33, 7),
+                    QPointF(41, 15),
+                    QPointF(17, 39),
+                    QPointF(7, 41),
+                    QPointF(9, 31),
+                ]
+            )
+        )
+        p.drawLine(QPointF(27, 13), QPointF(35, 21))
 
     def _draw_copy(self, p: QPainter) -> None:
         """Two stacked pages; the back one shows only its exposed edges."""

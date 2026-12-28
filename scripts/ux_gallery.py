@@ -18,10 +18,10 @@ from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import (
     QColor,
     QGuiApplication,
+    QIcon,
     QImage,
     QMouseEvent,
     QPainter,
-    QPalette,
 )
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtTest import QTest
@@ -41,9 +41,11 @@ from verdiclip.document.document import Document
 from verdiclip.document.style import HIGHLIGHT_YELLOW, RED, WHITE, Color, Style
 from verdiclip.document.transform import Rotate
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
+from verdiclip.editor.contracts import EditorOptions
 from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.resize_dialog import ResizeDialog
 from verdiclip.editor.session import EditorSession, ToolId
+from verdiclip.editor.style_bar import ColorButton
 from verdiclip.editor.window import EditorWindow
 from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
@@ -51,7 +53,9 @@ from verdiclip.platform.associations import EXTENSIONS
 from verdiclip.settings import Settings, Theme
 from verdiclip.shell.default_app_dialog import DefaultAppDialog
 from verdiclip.shell.settings_dialog import SettingsDialog
+from verdiclip.shell.skill_dialog import SkillDialog
 from verdiclip.shell.theme import ThemeManager
+from verdiclip.shell.tray import TrayCommands, TrayIcon
 
 type Scene = Callable[[], QWidget]
 
@@ -64,12 +68,6 @@ README_IMAGES: Final = {
     "dark-settings-capture": "settings-capture.png",
     "dark-settings-modifiers": "settings-modifiers.png",
     "dark-settings-general": "settings-general.png",
-}
-
-# Windows 11's default accent, as each mode shows it
-DEFAULT_ACCENT: Final = {
-    Theme.LIGHT: QColor(0, 95, 184),
-    Theme.DARK: QColor(96, 205, 255),
 }
 
 
@@ -95,18 +93,10 @@ class Gallery:
         written: list[Path] = []
         for theme in (Theme.LIGHT, Theme.DARK):
             ThemeManager.apply(theme)
-            self._use_default_accent(theme)
             QApplication.processEvents()
             for name, scene in self._scenes().items():
                 written.append(self._render(f"{theme.value}-{name}", scene))
         return written
-
-    @staticmethod
-    def _use_default_accent(theme: Theme) -> None:
-        """Use Windows' default accent so docs don't show this PC's personal color."""
-        palette = QApplication.palette()
-        palette.setColor(QPalette.ColorRole.Accent, DEFAULT_ACCENT[theme])
-        QApplication.setPalette(palette)
 
     # Scenes
 
@@ -127,13 +117,22 @@ class Gallery:
             "settings-hotkeys": lambda: self._settings_tab("Hotkeys"),
             "settings-modifiers": lambda: self._settings_tab("Modifiers"),
             "settings-general": lambda: self._settings_tab("General"),
+            "settings-output": lambda: self._settings_tab("Output"),
+            "settings-editor": lambda: self._settings_tab("Editor"),
+            "editor-empty": self._empty_editor,
+            "editor-touch": lambda: self._editor(ToolId.TEXT, select=False, touch=True),
+            "color-menu": self._color_menu,
+            "tray-menu": self._tray_menu,
+            "skill-dialog": SkillDialog,
             "default-app-guide": lambda: DefaultAppDialog(
                 EXTENSIONS, lambda: {e: e == ".png" for e in EXTENSIONS}
             ),
             "capture-overlay": self._overlay,
         }
 
-    def _editor(self, tool: ToolId, *, select: bool) -> EditorWindow:
+    def _editor(
+        self, tool: ToolId, *, select: bool, touch: bool = False
+    ) -> EditorWindow:
         """Return an editor over a sample screenshot with a few annotations."""
         session = EditorSession(Document(self._sample()), self._settings.editor)
         callout = Style(fill=Color(255, 255, 255), width=3, font_size=15)
@@ -149,12 +148,48 @@ class Gallery:
             rect=Rect(484, 292, 183, 22), style=Style(fill=HIGHLIGHT_YELLOW)
         )
         session.history.execute(AddAnnotations([mark, box, arrow, *steps], "Sample"))
-        window = create_editor_window(session, ImageDelivery(self._settings.output))
+        window = create_editor_window(
+            session,
+            ImageDelivery(self._settings.output),
+            EditorOptions(large_controls=touch),
+        )
         window.resize(1000, 640)
         window.activate_tool(tool)
         if select:
             session.selection.set([box.id])
         return window
+
+    def _empty_editor(self) -> QWidget:
+        """Return an editor whose last tab has closed."""
+        window = self._editor(ToolId.SELECT, select=False)
+        window.set_keep_open_when_empty(keep=True)
+        window.session.history.mark_delivered()
+        window.close_tab()
+        return window
+
+    @staticmethod
+    def _color_menu() -> QWidget:
+        """Return the fill color menu."""
+        button = ColorButton(allow_none=True)
+        menu = button.menu()
+        menu.setParent(None)
+        return menu
+
+    @staticmethod
+    def _tray_menu() -> QWidget:
+        """Return the tray menu with the default hotkeys."""
+
+        def nothing() -> None:
+            """Stand in for each command."""
+
+        commands = TrayCommands(
+            *([nothing] * 10), update=nothing, capture_scrolling=nothing
+        )
+        tray = TrayIcon(QIcon(), commands)
+        tray.rebuild_menu({"region": "PrtSc", "window": "Alt+PrtSc"})
+        menu = tray.menu
+        menu.setProperty("tray", tray)  # Keep its owner alive while it is shown
+        return menu
 
     def _rotated_editor(self) -> QWidget:
         """Return the sample editor after Rotate left and Fit, with the box selected."""
@@ -209,7 +244,7 @@ class Gallery:
             self._after_show()
             self._after_show = None
             QTest.qWait(50)
-        if isinstance(widget, EditorWindow):
+        if isinstance(widget, EditorWindow) and widget.pages:
             QTest.mouseMove(widget.canvas.viewport(), QPoint(500, 300))
         if isinstance(widget, SelectionOverlay):
             # Off-screen widgets don't get synthetic cursor moves; send one directly.
@@ -227,7 +262,7 @@ class Gallery:
         QApplication.processEvents()
         path = self._out / f"{name}.png"
         widget.grab().save(str(path))
-        if isinstance(widget, EditorWindow):
+        if isinstance(widget, EditorWindow) and widget.pages:
             # Sample edits are throwaway; never prompt about unsaved changes
             widget.session.history.mark_delivered()
         widget.close()

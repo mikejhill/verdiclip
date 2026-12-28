@@ -22,14 +22,14 @@ BUTTON_HEIGHT: Final = 48
 _BUTTON_WIDTH: Final = 88
 _GAP: Final = 8
 _SHEET: Final = f"""
-QFrame#touchActions {{ background: rgb(32, 32, 32); border: 1px solid rgb(96, 96, 96);
-  border-radius: 8px; }}
+QFrame#touchActions {{ background: rgb(23, 27, 26); border: 1px solid rgb(74, 84, 80);
+  border-radius: 12px; }}
 QPushButton {{ min-height: {BUTTON_HEIGHT}px; min-width: {_BUTTON_WIDTH}px;
-  max-height: {BUTTON_HEIGHT}px; padding: 0 12px; border: none; border-radius: 6px;
-  background: rgb(58, 58, 58); color: white; font-size: 15px; }}
-QPushButton:pressed {{ background: rgb(88, 88, 88); }}
-QPushButton[primary="true"] {{ background: rgb(0, 120, 215); font-weight: 600; }}
-QPushButton[primary="true"]:pressed {{ background: rgb(0, 90, 165); }}
+  max-height: {BUTTON_HEIGHT}px; padding: 0 12px; border: none; border-radius: 8px;
+  background: rgb(50, 57, 55); color: white; font-size: 15px; }}
+QPushButton:pressed {{ background: rgb(74, 84, 80); }}
+QPushButton[primary="true"] {{ background: #087F64; font-weight: 600; }}
+QPushButton[primary="true"]:pressed {{ background: #075C49; }}
 """
 
 

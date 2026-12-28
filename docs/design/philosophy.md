@@ -132,6 +132,7 @@ src/verdiclip/
 ├── ctl_cli.py         `verdiclip ctl` arguments, parameters and help (the usage reference)
 ├── exceptions.py      AppError hierarchy
 ├── settings.py        Frozen Settings dataclasses + SettingsStore (JSON ⇄ dataclasses, migration)
+├── design.py          Colors, palette and style sheet every window shares (visual-design.md)
 ├── geometry.py        Point / Rect value objects (pure Python)
 ├── startup_lifetime.py Startup cleanup that never hides the original error
 ├── document/          Pure model, no widgets
@@ -214,6 +215,8 @@ src/verdiclip/
     ├── settings_dialog.py, hotkey_field.py Settings and the hotkey editor
     ├── default_app_dialog.py, skill_dialog.py Default image app and skill install guides
     ├── warmup.py        Pre-pays first-use costs of the overlay and editor
+    ├── sidebar_tabs.py  Settings' sidebar
+    ├── popup_corners.py Rounded menus on Windows 11 (platform/window_corners.py)
     ├── theme.py         Light / dark / match-Windows
     └── tray.py          TrayIcon + menu
 

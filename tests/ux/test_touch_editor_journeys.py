@@ -462,6 +462,7 @@ class TestHandles:
     ) -> None:
         """Handles are redrawn to suit whatever touched last."""
         fingers.user.window.session.selection.set([box.id])
+        QApplication.processEvents()
         small = fingers.user.screen_pixels()
         fingers.tap(fingers.at(60, 80))
         large = fingers.user.screen_pixels()
@@ -554,7 +555,7 @@ class TestLargeControls:
         assert min(w.width() for w in controls) >= 44
         assert large.tab_bar.tabRect(0).height() >= 44
         assert large.menuBar().height() >= 44
-        assert regular.menuBar().height() < 40
+        assert regular.menuBar().height() < large.menuBar().height()
 
     def test_switching_tools_does_not_move_the_canvas(
         self, windows: tuple[EditorWindow, EditorWindow]

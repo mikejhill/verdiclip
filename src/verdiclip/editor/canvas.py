@@ -35,6 +35,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QAbstractScrollArea, QWidget
 
+from verdiclip.design import MARK
 from verdiclip.document.annotations import (
     Annotation,
     HandleRole,
@@ -80,7 +81,10 @@ KEYBOARD_POLL_MS: Final = 200
 KEYBOARD_GAP: Final = 12
 TOUCH_TOLERANCE_PX: Final = 10.0  # Handles reach twice this: a 40 px target
 FIT_MARGIN_PX: Final = 24
-ACCENT: Final = QColor(0, 120, 215)
+# Growth of each layer of the soft shadow that lifts the image off the backdrop
+SHADOW_SPREADS: Final = tuple(range(9, -1, -1))
+SHADOW_LAYER: Final = QColor(0, 0, 0, 5)
+FRAME_FILL: Final = QColor(MARK.red(), MARK.green(), MARK.blue(), 30)
 CHECKER_LIGHT: Final = QColor(204, 204, 204)
 CHECKER_DARK: Final = QColor(153, 153, 153)
 
@@ -346,6 +350,11 @@ class CanvasView(QAbstractScrollArea):
         doc = self._session.document
         crop = doc.crop
         crop_view = self.rect_to_view(crop)
+        for spread in SHADOW_SPREADS:
+            painter.fillRect(
+                crop_view.adjusted(-spread, 3 - spread, spread, 3 + spread),
+                SHADOW_LAYER,
+            )
         painter.fillRect(crop_view, self._checker_brush())
         painter.save()
         painter.setClipRect(crop_view)
@@ -438,11 +447,12 @@ class CanvasView(QAbstractScrollArea):
             for part in self._outside(crop_view, frame_view):
                 painter.fillRect(part, QColor(0, 0, 0, 120))
             painter.restore()
-        painter.setPen(QPen(ACCENT, 1, Qt.PenStyle.DashLine))
+        self._dash(painter, frame_view)
+        painter.setPen(Qt.PenStyle.NoPen)
         if dims:
             painter.setBrush(Qt.BrushStyle.NoBrush)
         else:
-            painter.setBrush(QColor(0, 120, 215, 30))
+            painter.setBrush(FRAME_FILL)
         painter.drawRect(frame_view)
 
     @staticmethod
@@ -469,19 +479,29 @@ class CanvasView(QAbstractScrollArea):
 
     def _paint_outline(self, painter: QPainter, annotation: Annotation) -> None:
         """Paint a dashed selection outline around ``annotation``."""
-        painter.setPen(QPen(ACCENT, 1, Qt.PenStyle.DashLine))
+        self._dash(painter, self.rect_to_view(annotation.bounds).adjusted(-2, -2, 2, 2))
+
+    @staticmethod
+    def _dash(painter: QPainter, rect: QRectF) -> None:
+        """Outline ``rect`` in dashes with light gaps, to show on any image."""
         painter.setBrush(Qt.BrushStyle.NoBrush)
-        painter.drawRect(self.rect_to_view(annotation.bounds).adjusted(-2, -2, 2, 2))
+        painter.setPen(QPen(QColor(255, 255, 255, 190), 1))
+        painter.drawRect(rect)
+        painter.setPen(QPen(MARK, 1, Qt.PenStyle.DashLine))
+        painter.drawRect(rect)
 
     def _paint_handles(self, painter: QPainter, annotation: Annotation) -> None:
         """Paint the grab handles of the single selected annotation."""
-        painter.setPen(QPen(ACCENT, 1))
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(QPen(MARK, 1.5))
         painter.setBrush(QBrush(Qt.GlobalColor.white))
         size = TOUCH_HANDLE_PX if self._touched else HANDLE_SIZE_PX
         half = size / 2
         for pos in annotation.handles().values():
             center = self.to_view(pos)
-            painter.drawRect(QRectF(center.x() - half, center.y() - half, size, size))
+            painter.drawEllipse(center, half, half)
+        painter.restore()
 
     @staticmethod
     def _checker_brush() -> QBrush:
