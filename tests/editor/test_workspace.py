@@ -13,6 +13,7 @@ from PySide6.QtGui import QGuiApplication, QImage
 from PySide6.QtTest import QSignalSpy
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QFileDialog,
     QLabel,
     QMenu,
@@ -1572,9 +1573,18 @@ def test_duplicate_capture_returns_original_host_without_duplicate_document(
 
 
 def test_empty_window_waits_for_an_open_menu_then_appears(
-    workspace: Workspace, tmp_path: Path, qtbot: QtBot
+    workspace: Workspace,
+    sample_image: QImage,
+    tmp_path: Path,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """UX-TAB-08: an empty window never dismisses a menu, and isn't forgotten."""
+    """UX-TAB-08: an empty window never dismisses a menu, and isn't forgotten.
+
+    Once shown it has focus, so the next image lands in it.
+    """
+    editor = open_document(workspace, sample_image, tmp_path)
+    qtbot.waitUntil(lambda: QApplication.activeWindow() is editor)
     menu = QMenu()
     qtbot.addWidget(menu)
     menu.addAction("Item")
@@ -1587,11 +1597,50 @@ def test_empty_window_waits_for_an_open_menu_then_appears(
     workspace.present_retained()
     assert menu.isVisible()
     assert not window.isVisible()
+    # The offscreen platform activates any shown window, so note the request itself
+    activated: list[bool] = []
+    monkeypatch.setattr(window, "activateWindow", lambda: activated.append(True))
 
     menu.close()
-    qtbot.waitUntil(window.isVisible)
+    qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
+    assert window.isVisible()
+    assert activated == [True]
     assert window.pages == ()
     assert not workspace._presentation_timer.isActive()
+
+    target = open_document(workspace, sample_image, tmp_path, title="B")
+    assert target is window
+    assert len(editor.pages) == 1
+
+
+def test_empty_window_behind_its_own_dialog_is_reused(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path, qtbot: QtBot
+) -> None:
+    """UX-TAB-08: a dialog over the empty window doesn't cause a second one."""
+    delivery = ImageDelivery(OutputSettings(directory=tmp_path))
+    window = workspace.open_empty(delivery, EditorOptions())
+    editor = open_document(workspace, sample_image, tmp_path, new=False)
+    assert editor is window
+    other = open_document(workspace, sample_image, tmp_path, title="B", new=True)
+    window.set_keep_open_when_empty(keep=True)
+    closed = window.close_tab()
+    assert closed
+    dialog = QDialog(window)
+    dialog.setModal(True)
+    dialog.show()
+    assert QApplication.activeModalWidget() is dialog
+
+    again = workspace.open_empty(delivery, EditorOptions())
+    workspace.present_retained()
+
+    assert again is window
+    assert set(workspace.windows) == {window, other}
+    assert dialog.isVisible()
+
+    other.activateWindow()
+    dialog.close()
+    qtbot.waitUntil(lambda: workspace.windows[0] is window)
+    qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
 
 
 def test_empty_window_that_cannot_be_shown_is_retired(
