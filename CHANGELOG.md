@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0](https://github.com/mikejhill/verdiclip/compare/v1.13.1...v1.14.0) (2026-12-28)
+
+
+### Features
+
+* redesign the interface with one shared look ([#284](https://github.com/mikejhill/verdiclip/issues/284)) ([ba2076d](https://github.com/mikejhill/verdiclip/commit/ba2076dead444a6651179fef47f3d9bb72ccaea7))
+
 ## [1.13.1](https://github.com/mikejhill/verdiclip/compare/v1.13.0...v1.13.1) (2026-12-28)
 
 
