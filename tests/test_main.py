@@ -31,7 +31,7 @@ from verdiclip.exceptions import AppError
 from verdiclip.geometry import Rect
 from verdiclip.platform.hotkeys import HotkeyService
 from verdiclip.settings import Settings, SettingsStore
-from verdiclip.shell.instance import SingleInstance
+from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT, SingleInstance
 
 
 @dataclass(frozen=True, slots=True)
@@ -462,3 +462,72 @@ def test_gui_readiness_failure_retires_real_qt_owners_without_exec(
     assert len(qt_entry_owners.shutdowns) == 2
     assert len(qt_entry_owners.starts) == 2
     assert len(qt_entry_owners.app_ids) == 2
+
+
+def test_open_without_files_shows_an_empty_window_in_a_new_instance(
+    qt_entry_owners: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UX-TAB-08: `verdiclip open` starts the app and opens an empty window."""
+    owners = qt_entry_owners
+    opened: list[object] = []
+
+    class Controller:
+        """Start nothing, and note each empty window asked for."""
+
+        workspace = SimpleNamespace(windows=(), documents=())
+        automation_enabled = True
+        automation_actions = None
+
+        def __init__(self, *_args: object) -> None:
+            pass
+
+        def start(self) -> None:
+            """Start without failing."""
+
+        def shutdown(self) -> None:
+            """Own nothing to release."""
+
+        def handle_forwarded(self, _arguments: list[str]) -> None:
+            raise AssertionError("No other launch runs in this test")
+
+        def open_file(self, _path: object) -> object:
+            raise AssertionError("No file was asked for")
+
+        def open_empty_window(self) -> None:
+            opened.append(self)
+
+    monkeypatch.setattr(entry, "AppController", Controller)
+    monkeypatch.setattr(owners.qapp, "exec", lambda: 0)
+
+    tray = owners.application._run_gui(owners.request, owners.store)
+    assert (tray, len(opened)) == (0, 0)
+
+    request = entry.CommandLine().parse(["open"])
+    assert owners.application._run_gui(request, owners.store) == 0
+    assert len(opened) == 1
+
+
+@pytest.mark.parametrize(
+    ("args", "forwarded"),
+    [([], []), (["open"], [NEW_WINDOW_ARGUMENT])],
+    ids=["tray", "open"],
+)
+def test_open_without_files_asks_the_running_instance(
+    qt_entry_owners: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    args: list[str],
+    forwarded: list[str],
+) -> None:
+    """UX-TAB-08: a running app is asked for the window; a bare launch isn't."""
+    sent: list[list[str]] = []
+
+    def forward(_self: SingleInstance, arguments: list[str]) -> bool:
+        sent.append(arguments)
+        return True
+
+    monkeypatch.setattr(SingleInstance, "forward", forward)
+    request = entry.CommandLine().parse(args)
+
+    assert qt_entry_owners.application._run_gui(request, qt_entry_owners.store) == 0
+    assert sent == [forwarded]
+    assert qt_entry_owners.starts == []

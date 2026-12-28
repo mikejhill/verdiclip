@@ -14,6 +14,8 @@ from PySide6.QtNetwork import QLocalServer, QLocalSocket
 logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT_MS: Final = 500
+# Forwarded instead of files to ask for an editor window with no image
+NEW_WINDOW_ARGUMENT: Final = "--new-window"
 
 
 class SingleInstance(QObject):

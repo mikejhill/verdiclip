@@ -121,6 +121,7 @@ IMAGE_MENU: Final = ("paste", "select_all", None, "zoom_fit")
 # Commands that work with no image open; every other action needs a document
 EMPTY_WINDOW_ACTIONS: Final = frozenset(
     {
+        "new_window",
         "open",
         "settings",
         "close",
@@ -138,6 +139,7 @@ class EditorWindow(QMainWindow):
     """Edit one document and deliver it."""
 
     open_image_requested = Signal(object)  # Path
+    new_window_requested = Signal()
     settings_requested = Signal()
     about_requested = Signal()
 
@@ -760,6 +762,12 @@ class EditorWindow(QMainWindow):
     def _build_actions(self) -> None:
         """Create every command action with its shortcut."""
         self._add_action(
+            "new_window",
+            "&New window",
+            QKeySequence.StandardKey.New,
+            self.new_window_requested.emit,
+        )
+        self._add_action(
             "open", "&Open image…", QKeySequence.StandardKey.Open, self._open
         )
         self._add_action("save", "&Save", QKeySequence.StandardKey.Save, self.save)
@@ -922,6 +930,7 @@ class EditorWindow(QMainWindow):
             bar.setStyleSheet(TOUCH_MENU_BAR_SHEET)
         layout = {
             "&File": [
+                "new_window",
                 "open",
                 None,
                 "save",

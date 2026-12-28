@@ -1569,3 +1569,45 @@ def test_duplicate_capture_returns_original_host_without_duplicate_document(
     assert page not in other.pages
     assert page.record.session.history.state_id == state
     assert len(workspace.windows) == 2
+
+
+def test_empty_window_waits_for_an_open_menu_then_appears(
+    workspace: Workspace, tmp_path: Path, qtbot: QtBot
+) -> None:
+    """UX-TAB-08: an empty window never dismisses a menu, and isn't forgotten."""
+    menu = QMenu()
+    qtbot.addWidget(menu)
+    menu.addAction("Item")
+    menu.popup(QPoint(0, 0))
+    assert QApplication.activePopupWidget() is menu
+
+    window = workspace.open_empty(
+        ImageDelivery(OutputSettings(directory=tmp_path)), EditorOptions()
+    )
+    workspace.present_retained()
+    assert menu.isVisible()
+    assert not window.isVisible()
+
+    menu.close()
+    qtbot.waitUntil(window.isVisible)
+    assert window.pages == ()
+    assert not workspace._presentation_timer.isActive()
+
+
+def test_empty_window_that_cannot_be_shown_is_retired(
+    workspace: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UX-TAB-08: a failed show leaves no hidden window behind."""
+
+    def fail_show(_self: EditorWindow) -> None:
+        raise RuntimeError("Owned fixture show failure")
+
+    monkeypatch.setattr(EditorWindow, "show", fail_show)
+
+    with pytest.raises(RuntimeError, match="Owned fixture"):
+        workspace.open_empty(
+            ImageDelivery(OutputSettings(directory=tmp_path)), EditorOptions()
+        )
+
+    assert workspace.windows == ()
+    assert not workspace._presentation_timer.isActive()

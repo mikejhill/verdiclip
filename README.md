@@ -111,6 +111,8 @@ It works with panels that support Windows UI Automation scrolling, which covers 
 
 ## Annotate
 
+Every capture opens in the editor. To start from an empty editor window instead, choose **New editor window** in the tray menu or press `Ctrl+N` in an open editor, then capture, open (`Ctrl+O`) or drop an image.
+
 | Tool | Key | Tool | Key |
 | --- | --- | --- | --- |
 | Select | `V` | Text | `T` |
@@ -196,13 +198,14 @@ Saved PNG and JPEG files record a few facts about the screenshot, so photo apps 
 Two command families:
 
 - `verdiclip ctl …` drives the **running app** (everything, including scrolling captures and editing). Use this for scripts and AI agents.
-- `verdiclip capture …` and `verdiclip open …` work **without the app running**: a one-shot capture to a file or the clipboard, or opening images in the editor.
+- `verdiclip capture …` and `verdiclip open …` work **without the app running**: a one-shot capture to a file or the clipboard, or opening images (or an empty window) in the editor.
 
 ```bash
 verdiclip capture screen -o shot.png        # Standalone: every monitor
 verdiclip capture region --region 0,0,1280,720 --clipboard
 verdiclip capture window --delay 3
 verdiclip open picture.png                  # Opens in the running instance if there is one
+verdiclip open                              # An editor window with no image
 ```
 
 ### Driving the running app (`verdiclip ctl`)

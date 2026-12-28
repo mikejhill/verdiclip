@@ -97,7 +97,7 @@ from verdiclip.shell.default_app_dialog import (
     DONE_TEXT,
     PENDING_TEXT,
 )
-from verdiclip.shell.instance import SingleInstance
+from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT, SingleInstance
 from verdiclip.shell.settings_dialog import SettingsDialog
 from verdiclip.shell.tray import TrayIcon
 from verdiclip.update.install import (
@@ -309,7 +309,6 @@ def make_app(
         for record in app.controller.workspace.documents:
             record.session.history.mark_delivered()
         for editor in app.controller.editors:
-            editor.session.history.mark_delivered()
             editor.close()
         statuses = [
             status
@@ -1684,6 +1683,68 @@ class TestKeepEmptyWindow:
 
         assert not editor.isVisible()
         assert app.controller.editors == ()
+
+
+class TestEmptyWindow:
+    """UX-TAB-08: a window can be opened with no image."""
+
+    def _picture(self, folder: Path) -> Path:
+        path = folder / "pic.png"
+        QImage(20, 20, QImage.Format.Format_RGB32).save(str(path))
+        return path
+
+    def test_tray_opens_an_empty_window_that_takes_the_next_image(
+        self, make_app: AppFactory, qtbot: QtBot, tmp_path: Path
+    ) -> None:
+        """UX-TAB-08: tray → New editor window, then an opened image lands in it."""
+        app = make_app()
+
+        app.controller.tray.action("new_window").trigger()
+
+        (window,) = app.controller.editors
+        qtbot.waitExposed(window)
+        assert window.pages == ()
+        assert window.windowTitle() == "VerdiClip"
+        assert app.controller.open_image(self._picture(tmp_path)) is window
+        assert len(window.pages) == 1
+
+    def test_ctrl_n_adds_one_empty_window_beside_open_images(
+        self, make_app: AppFactory, qtbot: QtBot, tmp_path: Path
+    ) -> None:
+        """UX-TAB-08: Ctrl+N leaves the image alone; repeating reuses the window."""
+        app = make_app()
+        editor = app.controller.open_image(self._picture(tmp_path))
+        assert editor is not None
+        qtbot.waitExposed(editor)
+        editor.activateWindow()
+        qtbot.waitUntil(lambda: QApplication.activeWindow() is editor)
+
+        QTest.keyClick(editor.canvas, Qt.Key.Key_N, Qt.KeyboardModifier.ControlModifier)
+
+        assert len(app.controller.editors) == 2
+        empty = next(w for w in app.controller.editors if w is not editor)
+        assert empty.isVisible()
+        assert empty.pages == ()
+        assert len(editor.pages) == 1
+
+        empty.action("new_window").trigger()
+        editor.action("new_window").trigger()
+
+        assert len(app.controller.editors) == 2
+        assert empty.close()
+        assert app.controller.editors == (editor,)
+
+    def test_second_launch_without_files_opens_an_empty_window(
+        self, make_app: AppFactory
+    ) -> None:
+        """UX-TAB-08: `verdiclip open` reaches the running app."""
+        app = make_app()
+
+        app.controller.handle_forwarded([NEW_WINDOW_ARGUMENT])
+
+        (window,) = app.controller.editors
+        assert window.isVisible()
+        assert window.pages == ()
 
 
 class TestRememberedStyles:

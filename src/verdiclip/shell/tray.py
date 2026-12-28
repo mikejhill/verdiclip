@@ -28,6 +28,7 @@ class TrayCommands:
     capture_window: Callable[[], None]
     capture_fullscreen: Callable[[], None]
     repeat_last: Callable[[], None]
+    new_window: Callable[[], object]
     open_image: Callable[[], None]
     open_folder: Callable[[], None]
     settings: Callable[[], None]
@@ -126,7 +127,7 @@ class TrayIcon(QSystemTrayIcon):
             if c.capture_scrolling is not None
             else []
         )
-        entries: list[tuple[str, str, Callable[[], None]] | None] = [
+        entries: list[tuple[str, str, Callable[[], object]] | None] = [
             ("region", "Universal capture", c.capture_region),
             ("window", "Capture active window", c.capture_window),
             ("fullscreen", "Capture full screen", c.capture_fullscreen),
@@ -144,6 +145,7 @@ class TrayIcon(QSystemTrayIcon):
                 else []
             ),
             None,
+            ("new_window", "New editor window", c.new_window),
             ("open", "Open image…", c.open_image),
             ("folder", "Open screenshots folder", c.open_folder),
             None,

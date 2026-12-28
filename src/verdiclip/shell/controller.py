@@ -65,6 +65,7 @@ from verdiclip.settings import (
 )
 from verdiclip.shell.automation_capture import AutomationCaptures, WindowList
 from verdiclip.shell.default_app_dialog import DefaultAppDialog
+from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT
 from verdiclip.shell.settings_dialog import HOTKEY_FIELDS, SettingsDialog
 from verdiclip.shell.theme import ThemeManager
 from verdiclip.shell.tray import CHECK_UPDATES_LABEL, TrayCommands, TrayIcon
@@ -267,6 +268,9 @@ class AppController(QObject):
 
     def handle_forwarded(self, arguments: list[str]) -> None:
         """Act on arguments sent by a second launch."""
+        if NEW_WINDOW_ARGUMENT in arguments:
+            self.open_empty_window()
+            return
         files = [Path(a) for a in arguments if a and not a.startswith("-")]
         if files:
             for path in files:
@@ -738,9 +742,21 @@ class AppController(QObject):
         editor.open_image_requested.connect(
             lambda path, host=editor: self.open_image(path, target=host)
         )
+        editor.new_window_requested.connect(self.open_empty_window)
         editor.settings_requested.connect(lambda e=editor: self.show_settings(e))
         editor.about_requested.connect(lambda e=editor: self._show_about(e))
         self._editors.append(editor)
+
+    def open_empty_window(self) -> EditorWindow:
+        """Open an editor window with no image, or show the one there is (UX-TAB-08)."""
+        return self._workspace.open_empty(
+            ImageDelivery(self._settings.output),
+            EditorOptions(
+                confirm_close=self._settings.editor.confirm_unsaved_close,
+                keep_open_when_empty=self._settings.editor.keep_window_open_when_empty,
+                large_controls=self._large_controls(),
+            ),
+        )
 
     def open_image(
         self, path: Path, *, target: EditorWindow | None = None
@@ -805,6 +821,7 @@ class AppController(QObject):
             capture_window=lambda: self._request_capture("window"),
             capture_fullscreen=lambda: self._request_capture("fullscreen"),
             repeat_last=lambda: self._request_capture("repeat"),
+            new_window=self.open_empty_window,
             open_image=self._ask_open_image,
             open_folder=self.open_screenshots_folder,
             settings=self.show_settings,

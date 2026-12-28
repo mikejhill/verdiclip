@@ -39,7 +39,7 @@ from verdiclip.platform.startup import StartupRegistration, WinRegRunKey
 from verdiclip.platform.windows import WindowLocator
 from verdiclip.settings import SettingsStore
 from verdiclip.shell.controller import AppController, ShellIntegration
-from verdiclip.shell.instance import SingleInstance
+from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT, SingleInstance
 from verdiclip.shell.tooltips import TooltipWrapper
 from verdiclip.startup_lifetime import StartupLifetime
 from verdiclip.update.feed import ReleaseFeed
@@ -99,11 +99,17 @@ class Application:
         app.setApplicationVersion(VERSION)
         app.setQuitOnLastWindowClosed(False)
         TooltipWrapper.install(app)
-        files = [str(p.resolve()) for p in request.files]
+        # `verdiclip open` with no files asks for an editor window with no image
+        new_window = request.command is Command.OPEN and not request.files
+        forwarded = (
+            [NEW_WINDOW_ARGUMENT]
+            if new_window
+            else [str(p.resolve()) for p in request.files]
+        )
         with StartupLifetime() as lifetime:
             instance = SingleInstance()
             lifetime.callback(instance.close)
-            if instance.forward(files):
+            if instance.forward(forwarded):
                 logger.info("Forwarded to the running instance")
                 return 0
             instance.listen()
@@ -157,6 +163,8 @@ class Application:
             controller.start()
             for path in request.files:
                 controller.open_image(path)
+            if new_window:
+                controller.open_empty_window()
             return app.exec()
 
     def _run_capture(self, request: CliRequest, store: SettingsStore) -> int:
