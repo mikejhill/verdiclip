@@ -26,6 +26,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
     QPen,
     QPixmap,
@@ -82,8 +83,8 @@ KEYBOARD_GAP: Final = 12
 TOUCH_TOLERANCE_PX: Final = 10.0  # Handles reach twice this: a 40 px target
 FIT_MARGIN_PX: Final = 24
 # Growth of each layer of the soft shadow that lifts the image off the backdrop
-SHADOW_SPREADS: Final = tuple(range(9, -1, -1))
-SHADOW_LAYER: Final = QColor(0, 0, 0, 5)
+SHADOW_SPREADS: Final = (18, 14, 11, 9, 7, 5, 4, 3)
+SHADOW_LAYER: Final = QColor(0, 0, 0, 6)
 FRAME_FILL: Final = QColor(MARK.red(), MARK.green(), MARK.blue(), 30)
 CHECKER_LIGHT: Final = QColor(204, 204, 204)
 CHECKER_DARK: Final = QColor(153, 153, 153)
@@ -345,16 +346,26 @@ class CanvasView(QAbstractScrollArea):
         finally:
             painter.end()
 
+    @staticmethod
+    def _paint_shadow(painter: QPainter, image: QRectF) -> None:
+        """Shade the backdrop around ``image``, and never the pixels under it."""
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        for spread in SHADOW_SPREADS:
+            ring = QPainterPath()
+            ring.addRoundedRect(
+                image.adjusted(-spread, 3 - spread, spread, 3 + spread), spread, spread
+            )
+            ring.addRect(image)  # Odd-even filling leaves this part out
+            painter.fillPath(ring, SHADOW_LAYER)
+        painter.restore()
+
     def _paint_document(self, painter: QPainter) -> None:
         """Paint the cropped image with annotations in image coordinates."""
         doc = self._session.document
         crop = doc.crop
         crop_view = self.rect_to_view(crop)
-        for spread in SHADOW_SPREADS:
-            painter.fillRect(
-                crop_view.adjusted(-spread, 3 - spread, spread, 3 + spread),
-                SHADOW_LAYER,
-            )
+        self._paint_shadow(painter, crop_view)
         painter.fillRect(crop_view, self._checker_brush())
         painter.save()
         painter.setClipRect(crop_view)
