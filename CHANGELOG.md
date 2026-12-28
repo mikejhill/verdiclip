@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.13.0](https://github.com/mikejhill/verdiclip/compare/v1.12.3...v1.13.0) (2026-12-28)
+
+
+### Features
+
+* open an editor window with no image ([#280](https://github.com/mikejhill/verdiclip/issues/280)) ([bd1172d](https://github.com/mikejhill/verdiclip/commit/bd1172ddb4ee7538cbc8f38749e93a499916eba8))
+
 ## [1.12.3](https://github.com/mikejhill/verdiclip/compare/v1.12.2...v1.12.3) (2026-12-25)
 
 
