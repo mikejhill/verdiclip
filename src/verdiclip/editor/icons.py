@@ -20,6 +20,7 @@ from PySide6.QtGui import (
 from verdiclip.editor.session import ToolId
 
 SIZE: Final = 48  # Drawn at 2x and scaled down for crisp high-DPI icons
+DISABLED_OPACITY: Final = 0.35
 GEAR_TEETH: Final = 6
 GEAR_TIP_RADIUS: Final = 20.0
 GEAR_ROOT_RADIUS: Final = 14.5
@@ -39,7 +40,7 @@ class IconFactory:
 
     def tool(self, tool: ToolId) -> QIcon:
         """Return the icon for ``tool``."""
-        icon = QIcon(self._tool_pixmap(tool))
+        icon = self._icon(self._tool_pixmap(tool))
         if self._chosen is not None:
             chosen = IconFactory(self._chosen)._tool_pixmap(tool)
             icon.addPixmap(chosen, QIcon.Mode.Normal, QIcon.State.On)
@@ -61,7 +62,7 @@ class IconFactory:
             self._draw_action(painter, name)
         finally:
             painter.end()
-        return QIcon(pixmap)
+        return self._icon(pixmap)
 
     def brand(self, size: int = 64) -> QIcon:
         """Return the capture-corner V, keeping its SVG for every display scale."""
@@ -78,9 +79,22 @@ class IconFactory:
             self._draw_style(painter, name)
         finally:
             painter.end()
-        return QIcon(pixmap)
+        return self._icon(pixmap)
 
     # Internals
+
+    @staticmethod
+    def _icon(pixmap: QPixmap) -> QIcon:
+        """Return an icon that fades when disabled; Qt's own barely changes."""
+        faded = QPixmap(pixmap.size())
+        faded.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(faded)
+        painter.setOpacity(DISABLED_OPACITY)
+        painter.drawPixmap(0, 0, pixmap)
+        painter.end()
+        icon = QIcon(pixmap)
+        icon.addPixmap(faded, QIcon.Mode.Disabled)
+        return icon
 
     def _draw_style(self, p: QPainter, name: str) -> None:
         """Draw the glyph for style toggle ``name``."""
@@ -267,6 +281,8 @@ class IconFactory:
             "redo": lambda q: self._draw_curved_arrow(q, mirror=True),
             "settings": self._draw_gear,
             "image": self._draw_rotate_frame,
+            "more_right": lambda q: self._draw_chevrons(q, down=False),
+            "more_down": lambda q: self._draw_chevrons(q, down=True),
             "zoom_in": lambda q: self._draw_plus(q, upright=True),
             "zoom_out": lambda q: self._draw_plus(q, upright=False),
             "region": self._draw_region,
@@ -287,6 +303,15 @@ class IconFactory:
             "output": self._draw_folder,
         }
         drawers[name](p)
+
+    @staticmethod
+    def _draw_chevrons(p: QPainter, *, down: bool) -> None:
+        """Two chevrons toward the controls that did not fit."""
+        for start in (12.0, 24.0):
+            points = [(start, 12.0), (start + 12, 24.0), (start, 36.0)]
+            p.drawPolyline(
+                QPolygonF([QPointF(y, x) if down else QPointF(x, y) for x, y in points])
+            )
 
     @staticmethod
     def _draw_plus(p: QPainter, *, upright: bool) -> None:

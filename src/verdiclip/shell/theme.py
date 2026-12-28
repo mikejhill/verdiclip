@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import ClassVar, Final
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication, QStyleFactory
 
 from verdiclip.design import DARK, LIGHT, Tokens, build_palette, build_sheet
@@ -39,7 +39,6 @@ class ThemeManager:
             accessibility.contrastPreferenceChanged.connect(cls.refresh_style)
             cls._watching = True
         cls._theme = theme
-        hints.setColorScheme(cls.SCHEMES[theme])
         cls.refresh_style()
 
     @classmethod
@@ -55,6 +54,8 @@ class ThemeManager:
         hints = QGuiApplication.styleHints()
         contrast = hints.accessibility().contrastPreference()
         native = contrast is Qt.ContrastPreference.HighContrast
+        # Forcing light or dark would also change the contrast theme's colors
+        hints.setColorScheme(cls.SCHEMES[Theme.SYSTEM if native else cls._theme])
         dark = cls._theme is Theme.DARK or (
             cls._theme is Theme.SYSTEM and hints.colorScheme() is Qt.ColorScheme.Dark
         )
@@ -67,7 +68,7 @@ class ThemeManager:
         if native:
             app.setStyleSheet("")
             app.setStyle(QStyleFactory.create(cls._native_style))
-            app.setPalette(app.style().standardPalette())
+            app.setPalette(QPalette())  # An empty one stands for Windows' own
             return
         if app.style().name() != BASE_STYLE:
             app.setStyle(QStyleFactory.create(BASE_STYLE))

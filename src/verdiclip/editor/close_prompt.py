@@ -79,7 +79,6 @@ class ClosePrompt:
     def build(self, parent: QWidget | None) -> QMessageBox:
         """Return the dialog, not yet shown: S saves, N discards, Esc cancels."""
         box = QMessageBox(parent)
-        box.setIcon(QMessageBox.Icon.Question)
         box.setWindowTitle("Unsaved changes")
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setText(self.message)

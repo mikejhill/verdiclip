@@ -1071,6 +1071,14 @@ class EditorWindow(QMainWindow):
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
+        for bar in self._chrome_bars:
+            # Qt draws the "more controls" arrow in black on every theme
+            more = bar.findChild(QToolButton, "qt_toolbar_ext_button")
+            if more is not None:
+                upright = bar.orientation() is Qt.Orientation.Vertical
+                more.setIcon(
+                    self._icons.action("more_down" if upright else "more_right")
+                )
         for group in ACTION_GROUPS:
             for name in group:
                 self._set_action_icon(name, self._icons)

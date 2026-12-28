@@ -117,3 +117,21 @@ def test_fixed_glyphs_keep_shape_and_contrast_at_requested_raster_scales(
             (36, 36, 43, 43),
         ):
             assert has_color(image, corner, ink)
+
+
+@pytest.mark.parametrize("glyph", ["save", "more_right", "more_down"])
+def test_disabled_icons_fade(qapp: QApplication, glyph: str) -> None:
+    """An unavailable action looks it, whatever the ink."""
+    del qapp
+    icon = IconFactory(QColor("#E9EEEC")).action(glyph)
+
+    def strongest(mode: QIcon.Mode) -> int:
+        image = icon.pixmap(QSize(SIZE, SIZE), 1.0, mode).toImage()
+        return max(
+            image.pixelColor(x, y).alpha()
+            for x in range(image.width())
+            for y in range(image.height())
+        )
+
+    assert strongest(QIcon.Mode.Normal) > 200
+    assert 40 < strongest(QIcon.Mode.Disabled) < 120

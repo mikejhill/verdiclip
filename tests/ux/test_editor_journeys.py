@@ -1528,6 +1528,33 @@ class TestLook:
         user.shortcut("Ctrl+A")
         assert subject.text() == "2 selected"
 
+    def test_separators_only_stand_between_controls(self, user: User) -> None:
+        """UX-SEL-12: no tool leaves a stray line at the end of the style bar."""
+        bar = next(
+            b
+            for b in user.window.findChildren(QToolBar)
+            if b.findChild(QLabel, "subject") is not None
+        )
+        for tool in ToolId:
+            user.window.activate_tool(tool)
+            shown = [a for a in bar.actions() if a.isVisible()]
+            assert not shown[-1].isSeparator(), tool
+
+    def test_hidden_tools_arrow_is_drawn_in_the_theme_ink(self, user: User) -> None:
+        """UX-G-12: the arrow to tools that don't fit is as clear as the tools."""
+        ink = user.window.palette().windowText().color()
+        arrows = user.window.findChildren(QToolButton, "qt_toolbar_ext_button")
+        assert arrows
+        for arrow in arrows:
+            image = arrow.icon().pixmap(48, 48).toImage()
+            drawn = {
+                image.pixelColor(x, y).name()
+                for x in range(image.width())
+                for y in range(image.height())
+                if image.pixelColor(x, y).alpha() == 255
+            }
+            assert drawn == {ink.name()}
+
     def test_zoom_buttons_beside_the_percentage(self, user: User) -> None:
         """UX-NAV-05: the status bar zooms with one click either way."""
         before = user.window.canvas.zoom

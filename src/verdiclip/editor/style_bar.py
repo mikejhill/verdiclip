@@ -314,6 +314,7 @@ class StyleBar(QToolBar):
             for field, actions in self._actions.items():
                 for action in actions:
                     action.setVisible(field in fields)
+            self._drop_last_separator()
             self._stroke_label.setText(labels.stroke)
             self._fill_label.setText(labels.fill)
             self._outline_label.setText(labels.outline)
@@ -331,6 +332,12 @@ class StyleBar(QToolBar):
             self.show_text_format(TextFormat.of(style))
         finally:
             self._updating = False
+
+    def _drop_last_separator(self) -> None:
+        """Hide the separator after the last group: it separates nothing."""
+        shown = [a for a in self.actions() if a.isVisible()]
+        if shown[-1].isSeparator():
+            shown[-1].setVisible(False)
 
     def describe(self, subject: str, note: str = "") -> None:
         """Name what the controls belong to, with ``note`` where there are none."""

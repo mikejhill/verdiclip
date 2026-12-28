@@ -717,6 +717,7 @@ class SettingsDialog(QDialog):
             METADATA_COPYRIGHT_TIP
         )
         extras_form.setVerticalSpacing(ROW_SPACING)
+        extras_form.setHorizontalSpacing(16)
         self._embed_metadata.toggled.connect(extras.setEnabled)
         note = QLabel(
             "Applies to PNG and JPEG files. Copies to the clipboard never "

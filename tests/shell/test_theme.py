@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QGuiApplication, QPalette
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
@@ -42,6 +42,11 @@ class FakeHints:
         """Return the Windows mode."""
         return self._scheme
 
+    def setColorScheme(self, scheme: Qt.ColorScheme) -> None:  # noqa: N802 — Qt's name
+        """Record a forced mode; Unknown leaves Windows' own."""
+        if scheme is not Qt.ColorScheme.Unknown:
+            self._scheme = scheme
+
     def accessibility(self) -> FakeAccessibility:
         """Return the accessibility settings."""
         return self._accessibility
@@ -52,6 +57,9 @@ def restore_theme(
     qapp: QApplication, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
     """Leave the app as other tests expect it."""
+    # Dialogs that earlier tests closed still exist, and restyling hundreds of
+    # them takes minutes
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     yield
     del qapp
     monkeypatch.undo()
@@ -119,7 +127,8 @@ class TestThemeManager:
         ThemeManager.refresh_style()
 
         assert qapp.styleSheet() == ""
-        assert window_color() != DARK.window
+        # No color of ours is left, so every one is the platform's
+        assert QApplication.palette().resolveMask() == 0
 
         monkeypatch.undo()
         ThemeManager.refresh_style()

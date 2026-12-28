@@ -193,11 +193,16 @@ QAbstractSpinBox::up-arrow {{ image: {image("chevron-up")}; width: 12px;
   height: 12px; }}
 QAbstractSpinBox::down-arrow {{ image: {image("chevron-down")}; width: 12px;
   height: 12px; }}
+QAbstractSpinBox::up-arrow:disabled, QAbstractSpinBox::up-arrow:off {{
+  image: {image("chevron-up-disabled")}; }}
+QAbstractSpinBox::down-arrow:disabled, QAbstractSpinBox::down-arrow:off {{
+  image: {image("chevron-down-disabled")}; }}
 QComboBox {{ combobox-popup: 0; padding-right: 24px; }}
 QComboBox::drop-down {{ subcontrol-origin: border;
   subcontrol-position: center right; width: 26px; border: none; }}
 QComboBox::down-arrow {{ image: {image("chevron-down")}; width: 14px;
   height: 14px; }}
+QComboBox::down-arrow:disabled {{ image: {image("chevron-down-disabled")}; }}
 QComboBox QAbstractItemView {{ background: {t.card}; color: {t.text};
   border: 1px solid {t.border}; padding: 4px; outline: none;
   selection-background-color: {t.accent}; selection-color: {t.on_accent}; }}
@@ -232,7 +237,7 @@ QGroupBox {{ background: {t.card}; border: 1px solid {t.border};
   border-radius: {CARD_RADIUS}px; margin-top: 24px; padding: 4px 6px; }}
 QGroupBox[title=""] {{ margin-top: 8px; }}
 QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left;
-  left: 2px; padding: 2px 0; color: {t.muted}; }}
+  left: 0; padding: 2px 0; color: {t.muted}; }}
 
 QMenuBar {{ background: {t.window}; }}
 QMenuBar::item {{ padding: 5px 10px; margin: 9px 0 9px 2px; border-radius: 5px;
