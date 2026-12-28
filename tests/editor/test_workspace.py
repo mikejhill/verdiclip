@@ -1599,7 +1599,13 @@ def test_empty_window_waits_for_an_open_menu_then_appears(
     assert not window.isVisible()
     # The offscreen platform activates any shown window, so note the request itself
     activated: list[bool] = []
-    monkeypatch.setattr(window, "activateWindow", lambda: activated.append(True))
+    activate = window.activateWindow
+
+    def record_activation() -> None:
+        activated.append(True)
+        activate()
+
+    monkeypatch.setattr(window, "activateWindow", record_activation)
 
     menu.close()
     qtbot.waitUntil(lambda: QApplication.activeWindow() is window)
