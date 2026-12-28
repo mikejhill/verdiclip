@@ -11,6 +11,7 @@ from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QApplication,
     QCheckBox,
     QComboBox,
@@ -676,8 +677,8 @@ def test_every_page_fits_or_scrolls(qtbot: QtBot) -> None:
         assert page is not None
         for group in page.findChildren(QGroupBox):
             for field in group.findChildren(QLineEdit):
-                if field.objectName() == "qt_spinbox_lineedit":
-                    continue  # Its spin box sets its height
+                if isinstance(field.parent(), (QComboBox, QAbstractSpinBox)):
+                    continue  # The box around it sets its height
                 assert field.height() >= field.minimumSizeHint().height(), index
                 assert group.rect().contains(
                     field.mapTo(group, field.rect().bottomRight())
