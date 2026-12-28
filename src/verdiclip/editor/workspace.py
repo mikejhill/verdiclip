@@ -268,7 +268,11 @@ class Workspace(QObject):
             if empty is None:
                 target.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             self._pending_empty.add(target)
-            self._present_host(target, activate=True)
+            if self._protected_ui():
+                self._pending_presentations.add(target)
+                self._presentation_timer.start()
+            else:
+                self._present_host(target, activate=True)
         except (RuntimeError, MemoryError):
             self._pending_empty.discard(target)
             self._retire_failed_admission(target, created=empty is None)
@@ -382,15 +386,14 @@ class Workspace(QObject):
                 continue
             if not host.eligible:
                 continue
-            if not host.pages and host not in self._pending_empty:
-                self._pending_presentations.discard(host)
-                continue
-            if host.isVisible():
+            # The user asked for this window, so unlike a capture it takes focus
+            requested = host in self._pending_empty
+            if not requested and (not host.pages or host.isVisible()):
                 self._pending_presentations.discard(host)
                 continue
             try:
-                with host.presentation_policy(activate=False):
-                    self._present_host(host, activate=False)
+                with host.presentation_policy(activate=requested):
+                    self._present_host(host, activate=requested)
             except (RuntimeError, MemoryError) as error:
                 self._presentation_timer.stop()
                 self.presentation_failed.emit(
