@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from verdiclip.design import DIALOG_MARGIN, FIELD_HEIGHT
 from verdiclip.document.transform import MAX_DIMENSION
 
 MAX_PERCENT: Final = 1000
@@ -71,16 +72,21 @@ class ResizeDialog(QDialog):
         form = QFormLayout()
         current = f"Current size: {width} × {height} px"  # noqa: RUF001
         form.addRow(QLabel(current))
-        form.addRow("Width:", self._width)
-        form.addRow("Height:", self._height)
-        form.addRow("Scale:", self._percent)
+        form.addRow("Width", self._width)
+        form.addRow("Height", self._height)
+        form.addRow("Scale", self._percent)
         form.addRow(self._keep_aspect)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
+        for field in (self._width, self._height, self._percent):
+            form.labelForField(field).setMinimumHeight(FIELD_HEIGHT)
+        form.setHorizontalSpacing(16)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(*[DIALOG_MARGIN] * 4)
+        layout.setSpacing(16)
         layout.addLayout(form)
         layout.addWidget(buttons)
         self._width.valueChanged.connect(self._on_width)

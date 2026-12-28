@@ -20,7 +20,8 @@ from verdiclip.editor.session import EditorSession
 from verdiclip.editor.window import EditorWindow
 from verdiclip.geometry import Point
 from verdiclip.output.delivery import ImageDelivery
-from verdiclip.settings import EditorSettings, OutputSettings
+from verdiclip.settings import EditorSettings, OutputSettings, Theme
+from verdiclip.shell.theme import ThemeManager
 
 type Modifiers = Qt.KeyboardModifier
 
@@ -32,8 +33,10 @@ DRAG_STEPS = 6
 def _application(qapp: QApplication) -> QApplication:
     """Every journey builds widgets, so make sure a QApplication exists.
 
-    Without it a test that runs first, or alone, aborts the process.
+    Without it a test that runs first, or alone, aborts the process. Journeys see
+    the app as users do, so it wears the real theme, whose sizes differ from Qt's.
     """
+    ThemeManager.apply(Theme.SYSTEM)
     return qapp
 
 

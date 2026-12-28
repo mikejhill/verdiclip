@@ -31,6 +31,8 @@ from shiboken6 import isValid
 from verdiclip.editor.tab_preview import TabDragPreview
 from verdiclip.platform.tab_drag import NativeTabDrag, Win32CaptureApi
 
+CLOSE_GLYPH = 20
+
 
 class DocumentTabBar(QTabBar):
     """Present palette-aware document tabs with separate gesture ownership."""
@@ -45,6 +47,10 @@ class DocumentTabBar(QTabBar):
         super().__init__()
         self._height = height
         self._close_target = close_target
+        if close_target:
+            # Enlarges what a finger can hit, not the cross
+            inset = (close_target - CLOSE_GLYPH) // 2
+            self.setStyleSheet(f"QTabBar::close-button {{ padding: {inset}px; }}")
         self.setAccessibleName("Capture tabs")
         self.setExpanding(False)
         self.setUsesScrollButtons(True)
@@ -303,7 +309,14 @@ class DocumentTabBar(QTabBar):
 
             if self.currentIndex() >= 0:
                 active = self.tabRect(self.currentIndex()).adjusted(12, 0, -12, -5)
-                painter.setPen(QPen(self.palette().highlight().color(), 3))
+                painter.setPen(
+                    QPen(
+                        self.palette().highlight().color(),
+                        2,
+                        Qt.PenStyle.SolidLine,
+                        Qt.PenCapStyle.RoundCap,
+                    )
+                )
                 painter.drawLine(active.bottomLeft(), active.bottomRight())
                 if self.hasFocus():
                     painter.setPen(

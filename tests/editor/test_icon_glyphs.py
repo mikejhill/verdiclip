@@ -6,7 +6,7 @@ import math
 
 import pytest
 from PySide6.QtCore import QSize
-from PySide6.QtGui import QColor, QIcon, QImage, QPainter
+from PySide6.QtGui import QColor, QIcon, QImage, QPainter, QPixmapCache
 from PySide6.QtWidgets import QApplication
 
 from verdiclip.editor.icons import SIZE, IconFactory
@@ -24,6 +24,7 @@ def test_factory_glyphs_do_not_resolve_text_fonts(
 
     monkeypatch.setattr(QPainter, "setFont", forbidden)
     monkeypatch.setattr(QPainter, "drawText", forbidden)
+    QPixmapCache.clear()  # Draw them all again
     factory = IconFactory(QColor("#202020"))
     for tool in ToolId:
         assert not factory.tool(tool).isNull()
@@ -117,3 +118,21 @@ def test_fixed_glyphs_keep_shape_and_contrast_at_requested_raster_scales(
             (36, 36, 43, 43),
         ):
             assert has_color(image, corner, ink)
+
+
+@pytest.mark.parametrize("glyph", ["save", "more_right", "more_down"])
+def test_disabled_icons_fade(qapp: QApplication, glyph: str) -> None:
+    """An unavailable action looks it, whatever the ink."""
+    del qapp
+    icon = IconFactory(QColor("#E9EEEC")).action(glyph)
+
+    def strongest(mode: QIcon.Mode) -> int:
+        image = icon.pixmap(QSize(SIZE, SIZE), 1.0, mode).toImage()
+        return max(
+            image.pixelColor(x, y).alpha()
+            for x in range(image.width())
+            for y in range(image.height())
+        )
+
+    assert strongest(QIcon.Mode.Normal) > 200
+    assert 40 < strongest(QIcon.Mode.Disabled) < 120

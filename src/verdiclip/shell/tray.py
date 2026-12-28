@@ -11,7 +11,10 @@ from PySide6.QtGui import QAction, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon, QWidget
 
 from verdiclip import APP_NAME, VERSION
+from verdiclip.editor.icons import IconFactory
 
+# Entries whose icon goes by another name
+ICONS: Final = {"copy_scroll_error": "copy_image"}
 CHECK_UPDATES_LABEL: Final = "Check for updates"
 UNIVERSAL_TIP: Final = (
     "Drag for an area, click for a window. Hold Ctrl, Alt or Shift as you "
@@ -53,6 +56,8 @@ class TrayIcon(QSystemTrayIcon):
         self._commands = commands
         self._menu = QMenu()
         self._menu.setToolTipsVisible(True)
+        # Windows may have switched modes since the menu was last open
+        self._menu.aboutToShow.connect(self.refresh_icons)
         self._actions: dict[str, QAction] = {}
         self._hotkey_labels: Mapping[str, str] = {}
         self._update_label = CHECK_UPDATES_LABEL
@@ -66,6 +71,12 @@ class TrayIcon(QSystemTrayIcon):
         self.setContextMenu(self._menu)
         self.activated.connect(self._on_activated)
         self.rebuild_menu({})
+
+    def refresh_icons(self) -> None:
+        """Draw the menu's icons in the current theme's ink."""
+        icons = IconFactory(self._menu.palette().text().color())
+        for name, action in self._actions.items():
+            action.setIcon(icons.action(ICONS.get(name, name)))
 
     @property
     def menu(self) -> QMenu:
@@ -167,6 +178,7 @@ class TrayIcon(QSystemTrayIcon):
                 action.setToolTip(UNIVERSAL_TIP)
             if name == "update":
                 action.setEnabled(not self._update_checking)
+        self.refresh_icons()
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         """Universal capture on click; the folder on double-click (UX-TRY-02)."""

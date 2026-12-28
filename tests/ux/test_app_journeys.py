@@ -32,6 +32,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QMessageBox,
+    QPushButton,
     QSystemTrayIcon,
     QWidget,
 )
@@ -1665,6 +1666,14 @@ class TestKeepEmptyWindow:
             if label.accessibleName() == "No image open"
         )
         assert placeholder.isVisible()
+        opened: list[bool] = []
+        editor.action("open").triggered.disconnect()
+        editor.action("open").triggered.connect(lambda: opened.append(True))
+        button = next(
+            b for b in editor.findChildren(QPushButton) if b.text() == "Open image…"
+        )
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+        assert opened == [True]
         assert not editor.action("save").isEnabled()
         assert not editor.action("undo").isEnabled()
         assert editor.action("open").isEnabled()
@@ -1777,7 +1786,7 @@ class TestRememberedStyles:
         app = make_app()
         first = self._open(app, qtbot)
         first.activate_tool(ToolId.RECTANGLE)
-        self._pick_fill(first, "#ffeb3b")
+        self._pick_fill(first, "Yellow")
         first.close()
 
         second = self._open(app, qtbot)
@@ -1792,7 +1801,7 @@ class TestRememberedStyles:
         app = make_app()
         first = self._open(app, qtbot)
         first.activate_tool(ToolId.RECTANGLE)
-        self._pick_fill(first, "#ffeb3b")
+        self._pick_fill(first, "Yellow")
         current = app.controller.settings
         green = Color(0, 160, 0)
         app.controller.apply_settings(

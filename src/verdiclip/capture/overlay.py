@@ -32,6 +32,7 @@ from PySide6.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
     QPen,
     QScreen,
@@ -63,6 +64,7 @@ from verdiclip.capture.touch import (
     place_readout,
     touch_actions,
 )
+from verdiclip.design import CAPTURE_MARK, PANEL, PANEL_TEXT
 from verdiclip.geometry import Point, Rect
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import (
@@ -81,7 +83,8 @@ MAGNIFIER_ZOOM: Final = 4
 MAGNIFIER_OFFSET: Final = 24
 READOUT_HEIGHT: Final = 20
 DIM: Final = QColor(0, 0, 0, 110)
-ACCENT: Final = QColor(0, 120, 215)
+LABEL_PADDING: Final = 10
+PANEL_RADIUS: Final = 6
 RETICLE: Final = QColor(255, 0, 0, 140)
 _CTRL: Final = Qt.KeyboardModifier.ControlModifier
 _ALT: Final = Qt.KeyboardModifier.AltModifier
@@ -518,12 +521,12 @@ class SelectionOverlay(QWidget):
 
     def _paint_handles(self, painter: QPainter, area: Rect) -> None:
         """Draw the handles of a drawn area that are on this monitor."""
-        painter.setPen(QPen(ACCENT, 2))
+        painter.setPen(QPen(CAPTURE_MARK, 2))
         painter.setBrush(Qt.GlobalColor.white)
         size = TOUCH_HANDLE_PX
         for handle in HANDLES:
             at = self._geometry.to_local(handle.on(area))
-            painter.drawRect(QRectF(at.x - size / 2, at.y - size / 2, size, size))
+            painter.drawEllipse(QPointF(at.x, at.y), size / 2, size / 2)
 
     def _paint_readout(self, painter: QPainter, finger: Point, focus: Point) -> None:
         """Show the point being placed in a corner away from the finger."""
@@ -546,8 +549,7 @@ class SelectionOverlay(QWidget):
         picked = self._shared.touch.picked
         if picked is not None and picked.area is not None:
             box = QRectF(x, y + height - READOUT_HEIGHT, size, READOUT_HEIGHT)
-            painter.fillRect(box, QColor(20, 20, 20, 220))
-            painter.setPen(Qt.GlobalColor.white)
+            paint_panel(painter, box)
             painter.drawText(
                 box, int(Qt.AlignmentFlag.AlignCenter.value), _size_label(picked.area)
             )
@@ -567,7 +569,7 @@ class SelectionOverlay(QWidget):
                 area.height * self._geometry.scale,
             ),
         )
-        painter.setPen(QPen(ACCENT, 2))
+        painter.setPen(QPen(CAPTURE_MARK, 2))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawRect(rect)
         if title or hint:
@@ -582,12 +584,13 @@ class SelectionOverlay(QWidget):
         painter.setFont(font)
         metrics = painter.fontMetrics()
         room = self.label_room()
-        text = label_text(title, hint, metrics, room.width - 12)
-        size = Point(metrics.horizontalAdvance(text) + 12, metrics.height() + 6)
+        text = label_text(title, hint, metrics, room.width - 2 * LABEL_PADDING)
+        size = Point(
+            metrics.horizontalAdvance(text) + 2 * LABEL_PADDING, metrics.height() + 10
+        )
         spot = place_label(size, area, room, self._label_obstacles())
         box = QRectF(spot.x, spot.y, size.x, size.y)
-        painter.fillRect(box, QColor(20, 20, 20, 220))
-        painter.setPen(Qt.GlobalColor.white)
+        paint_panel(painter, box)
         painter.drawText(box, int(Qt.AlignmentFlag.AlignCenter.value), text)
 
     def label_room(self) -> Rect:
@@ -644,19 +647,28 @@ class SelectionOverlay(QWidget):
         )
         size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
         target = QRectF(x, y, size, size)
+        frame = QRectF(x, y, size, size + READOUT_HEIGHT)
+        rounded = QPainterPath()
+        rounded.addRoundedRect(frame, PANEL_RADIUS, PANEL_RADIUS)
         painter.save()
+        painter.setClipPath(rounded)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, on=False)
         painter.drawImage(target, patch)
-        painter.restore()
         self._paint_reticle(painter, target)
-        # Dark outer and light inner edge so the loupe reads on any content
-        painter.setPen(QPen(QColor(20, 20, 20, 230), 1))
-        painter.drawRect(target.adjusted(-2, -2, 2, 2))
-        painter.setPen(QPen(Qt.GlobalColor.white, 2))
-        painter.drawRect(target)
         coords = QRectF(x, y + size, size, READOUT_HEIGHT)
-        painter.fillRect(coords, QColor(20, 20, 20, 220))
-        painter.setPen(Qt.GlobalColor.white)
+        painter.fillRect(coords, PANEL)
+        painter.restore()
+        # Dark outer and light inner edge so the loupe reads on any content
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        for grow, color, width in ((1.5, PANEL, 1.5), (0.0, Qt.GlobalColor.white, 2)):
+            painter.setPen(QPen(color, width))
+            painter.drawRoundedRect(
+                frame.adjusted(-grow, -grow, grow, grow), PANEL_RADIUS, PANEL_RADIUS
+            )
+        painter.restore()
+        painter.setPen(PANEL_TEXT)
         painter.drawText(coords, int(Qt.AlignmentFlag.AlignCenter.value), f"{px}, {py}")
 
     @staticmethod
@@ -1156,6 +1168,17 @@ def _held(event: QKeyEvent, *, pressed: bool) -> Qt.KeyboardModifier:
     if flag is None:
         return held
     return held | flag if pressed else held & ~flag
+
+
+def paint_panel(painter: QPainter, box: QRectF) -> None:
+    """Fill ``box`` as a dark rounded panel and leave the pen set for its text."""
+    painter.save()
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(PANEL)
+    painter.drawRoundedRect(box, PANEL_RADIUS, PANEL_RADIUS)
+    painter.restore()
+    painter.setPen(PANEL_TEXT)
 
 
 def _size_label(area: Rect) -> str:

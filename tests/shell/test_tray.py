@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from PySide6.QtGui import QColor, QIcon, QPixmap
+from PySide6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PySide6.QtWidgets import QApplication, QSystemTrayIcon
 from pytestqt.qtbot import QtBot
 
@@ -265,3 +265,27 @@ class TestClicks:
     def test_the_menu_is_the_context_menu(self, tray: TrayIcon) -> None:
         """Right-click shows the same menu the tray exposes."""
         assert tray.contextMenu() is tray.menu
+
+
+def test_menu_icons_take_the_theme_ink_when_opened(tray: TrayIcon) -> None:
+    """UX-TRY-03: every entry has an icon, legible after Windows switches modes."""
+    entries = [a for a in tray.menu.actions() if not a.isSeparator()]
+    assert not any(a.icon().isNull() for a in entries)
+
+    def ink() -> str:
+        image = tray.action("exit").icon().pixmap(32, 32).toImage()
+        return max(
+            (
+                image.pixelColor(x, y)
+                for x in range(image.width())
+                for y in range(image.height())
+            ),
+            key=QColor.alpha,
+        ).name()
+
+    for color in ("#111111", "#eeeeee"):
+        palette = tray.menu.palette()
+        palette.setColor(QPalette.ColorRole.Text, QColor(color))
+        tray.menu.setPalette(palette)
+        tray.menu.aboutToShow.emit()
+        assert ink() == color

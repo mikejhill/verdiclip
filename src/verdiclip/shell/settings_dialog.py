@@ -7,9 +7,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Final, override
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -18,14 +19,15 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFontComboBox,
     QFormLayout,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
+    QScrollArea,
     QSpinBox,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -37,6 +39,7 @@ from verdiclip.capture.gestures import (
     ClickTarget,
     combo_label,
 )
+from verdiclip.design import FIELD_HEIGHT, set_role
 from verdiclip.editor.style_bar import ColorButton
 from verdiclip.exceptions import HotkeyError
 from verdiclip.output.naming import FilenamePattern
@@ -56,6 +59,8 @@ from verdiclip.settings import (
     UpdateSettings,
 )
 from verdiclip.shell.hotkey_field import HotkeyField
+from verdiclip.shell.sidebar_tabs import ROW as SIDEBAR_ROW
+from verdiclip.shell.sidebar_tabs import SidebarTabs
 from verdiclip.shell.skill_dialog import SkillDialog
 
 HOTKEY_FIELDS: Final = (
@@ -75,7 +80,10 @@ TOUCH_LABELS: Final = {
     TouchControls.ALWAYS: "Always",
     TouchControls.NEVER: "Never",
 }
-ERROR_STYLE: Final = "color: #c62828;"
+ROW_SPACING: Final = 8
+PAGE_WIDTH: Final = 540
+SCREEN_MARGIN: Final = 80  # Title bar, and room to see it is a window
+PAGE_MARGINS: Final = (20, 16, 20, 8)
 HOTKEY_TIPS: Final = {
     "region": (
         "Drag an area or click a window. Hold Ctrl, Alt or Shift as you finish "
@@ -199,7 +207,7 @@ class SettingsDialog(QDialog):
         self._pattern_tokens = QLabel(
             "Use {date}, {time}, {title} and {counter}. Hover for details."
         )
-        self._pattern_tokens.setStyleSheet("color: palette(mid);")
+        set_role(self._pattern_tokens, "muted")
         self._pattern_tokens.setToolTip(FILENAME_TIP)
         self._format = QComboBox()
         self._quality = QSpinBox()
@@ -360,25 +368,104 @@ class SettingsDialog(QDialog):
 
     def _build(self) -> None:
         """Lay out the tabs."""
-        tabs = QTabWidget()
+        tabs = SidebarTabs()
         # Starting a capture (hotkeys, then the keys held as it finishes)
         # before where it goes, then the file and the editor
-        tabs.addTab(self._general_tab(), "General")
-        tabs.addTab(self._hotkey_tab(), "Hotkeys")
-        tabs.addTab(self._modifiers_tab(), "Modifiers")
-        tabs.addTab(self._capture_tab(), "Capture")
-        tabs.addTab(self._output_tab(), "Output")
-        tabs.addTab(self._editor_tab(), "Editor")
+        for title, glyph, build in (
+            ("General", "general", self._general_tab),
+            ("Hotkeys", "hotkeys", self._hotkey_tab),
+            ("Modifiers", "modifiers", self._modifiers_tab),
+            ("Capture", "region", self._capture_tab),
+            ("Output", "output", self._output_tab),
+            ("Editor", "editor", self._editor_tab),
+        ):
+            tabs.add_page(self._page(title, build()), title, glyph)
         tabs.currentChanged.connect(self._cancel_recordings)
         self._buttons.accepted.connect(self.accept)
         self._buttons.rejected.connect(self.reject)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 12, 0, 12)
         layout.addWidget(tabs)
-        layout.addWidget(self._buttons)
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 20, 0)
+        footer.addWidget(self._buttons)
+        layout.addLayout(footer)
+        self._fit_pages(tabs)
+
+    @staticmethod
+    def _page(title: str, body: QWidget) -> QWidget:
+        """Return ``body`` under its heading."""
+        heading = QLabel(title)
+        set_role(heading, "title")
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(*PAGE_MARGINS)
+        layout.setSpacing(4)
+        layout.addWidget(heading)
+        for form in body.findChildren(QFormLayout):
+            for row in range(form.rowCount()):
+                item = form.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                if item is not None and (label := item.widget()) is not None:
+                    # As tall as a field, so the two texts share a baseline
+                    label.setMinimumHeight(FIELD_HEIGHT)
+        inner = body.layout()
+        if inner is not None:
+            inner.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(body, 1)
+        page = QScrollArea()
+        page.setWidgetResizable(True)
+        page.setFrameShape(QFrame.Shape.NoFrame)
+        page.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        page.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        page.setWidget(content)
+        return page
+
+    def _fit_pages(self, tabs: SidebarTabs) -> None:
+        """Open tall enough for the longest page, or as tall as the screen allows."""
+        heights = []
+        for index in range(tabs.count()):
+            page = tabs.widget(index)
+            content = page.widget() if isinstance(page, QScrollArea) else None
+            layout = content.layout() if content is not None else None
+            if content is None or layout is None:
+                continue
+            for child in content.findChildren(QWidget):
+                child.ensurePolished()  # Style sheet sizes, before the first show
+                if isinstance(child, (QComboBox, QAbstractSpinBox)):
+                    child.installEventFilter(self)
+                    child.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+            heights.append(layout.totalHeightForWidth(PAGE_WIDTH))
+        room = self.screen().availableGeometry().height() - SCREEN_MARGIN
+        footer = self._buttons.sizeHint().height() + 2 * PAGE_MARGINS[1]
+        tabs.setMinimumWidth(PAGE_WIDTH + SIDEBAR_ROW.width())
+        self.resize(self.sizeHint().width(), min(max(heights) + footer, room))
+
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Let the wheel scroll the page, not change a field it passes over."""
+        if (
+            event.type() == QEvent.Type.Wheel
+            and isinstance(watched, QWidget)
+            and not watched.hasFocus()
+        ):
+            event.ignore()
+            return True
+        return super().eventFilter(watched, event)
+
+    @staticmethod
+    def _card(title: str) -> tuple[QGroupBox, QFormLayout]:
+        """Return a titled card and the form inside it."""
+        card = QGroupBox(title)
+        form = QFormLayout(card)
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(10)
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignVCenter)
+        return card, form
 
     def _capture_tab(self) -> QWidget:
         """Return the Capture tab."""
         actions = QVBoxLayout()
+        actions.setSpacing(ROW_SPACING // 2)
         for box in (self._open_editor, self._copy, self._save):
             box.toggled.connect(self._validate)
             actions.addWidget(box)
@@ -403,19 +490,36 @@ class SettingsDialog(QDialog):
             "Shows an enlarged view of the pixels under the pointer while you "
             "drag an area."
         )
+        selecting, selecting_form = self._card("While selecting")
+        selecting_form.addRow(self._magnifier)
+        after, after_form = self._card("After capturing")
+        after_form.addRow(actions)
+        after_form.addRow("Open in the editor as", self._destination)
+        after_form.addRow(self._notify)
+        return self._stack(selecting, after)
+
+    @staticmethod
+    def _stack(*cards: QWidget) -> QWidget:
+        """Return ``cards`` one under another, at the top of the page."""
         tab = QWidget()
-        form = QFormLayout(tab)
-        form.addRow("While selecting:", self._magnifier)
-        form.addRow("After capturing:", actions)
-        form.addRow("Open in the editor as:", self._destination)
-        form.addRow("Notifications:", self._notify)
+        layout = QVBoxLayout(tab)
+        layout.setSpacing(4)
+        for card in cards:
+            layout.addWidget(card)
+        layout.addStretch(1)
         return tab
 
     def _modifiers_tab(self) -> QWidget:
         """Return the table of what each modifier does in universal capture."""
         help_text = QLabel(MODIFIERS_HELP)
         help_text.setWordWrap(True)
-        grid = QGridLayout()
+        set_role(help_text, "muted")
+        card = QGroupBox()
+        grid = QGridLayout(card)
+        grid.setHorizontalSpacing(16)
+        grid.setVerticalSpacing(8)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(2, 1)
         grid.addWidget(QLabel("<b>Keys</b>"), 0, 0)
         grid.addWidget(QLabel("<b>Click captures</b>"), 0, 1)
         grid.addWidget(QLabel("<b>Send to</b>"), 0, 2)
@@ -455,7 +559,7 @@ class SettingsDialog(QDialog):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         layout.addWidget(help_text)
-        layout.addLayout(grid)
+        layout.addWidget(card)
         layout.addLayout(reset_row)
         layout.addStretch(1)
         return tab
@@ -472,8 +576,8 @@ class SettingsDialog(QDialog):
         """Return the General tab: appearance, Windows, updates, then ctl."""
         for value, label in THEME_LABELS.items():
             self._theme.addItem(label, value.value)
-        appearance = QGroupBox("Appearance")
-        QFormLayout(appearance).addRow("Theme:", self._theme)
+        appearance, appearance_form = self._card("Appearance")
+        appearance_form.addRow("Theme", self._theme)
 
         self._make_default.setToolTip(
             "Adds VerdiClip to Open with, opens Windows Settings, and shows "
@@ -512,12 +616,7 @@ class SettingsDialog(QDialog):
         automation_layout.addWidget(self._automation)
         automation_layout.addLayout(self._left_aligned(self._install_skill))
 
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        for group in (appearance, windows, updates, automation):
-            layout.addWidget(group)
-        layout.addStretch(1)
-        return tab
+        return self._stack(appearance, windows, updates, automation)
 
     @staticmethod
     def _left_aligned(widget: QWidget) -> QHBoxLayout:
@@ -537,14 +636,13 @@ class SettingsDialog(QDialog):
 
     def _hotkey_tab(self) -> QWidget:
         """Return the Hotkeys tab with live validation."""
-        tab = QWidget()
-        form = QFormLayout(tab)
-        form.addRow(
-            QLabel(
-                "Type a combination such as Ctrl+Shift+PrtSc, or click Record "
-                "and press it. Leave empty to disable."
-            )
+        help_text = QLabel(
+            "Type a combination such as Ctrl+Shift+PrtSc, or click Record "
+            "and press it. Leave empty to disable."
         )
+        help_text.setWordWrap(True)
+        set_role(help_text, "muted")
+        card, form = self._card("")
         for name, label in HOTKEY_FIELDS:
             field = HotkeyField(capture=self._key_capture)
             status = QLabel()
@@ -555,17 +653,19 @@ class SettingsDialog(QDialog):
             self._hotkey_status[name] = status
             field.setToolTip(HOTKEY_TIPS[name])
             row = QHBoxLayout()
+            row.setSpacing(ROW_SPACING)
             row.addWidget(field, 1)
             row.addWidget(status)
-            form.addRow(f"{label}:", row)
+            form.addRow(label, row)
             form.labelForField(row).setToolTip(HOTKEY_TIPS[name])
-        return tab
+        return self._stack(help_text, card)
 
     def _output_tab(self) -> QWidget:
         """Return the Output tab."""
         browse = QPushButton("Browse…")
         browse.clicked.connect(self._browse)
         folder_row = QHBoxLayout()
+        folder_row.setSpacing(ROW_SPACING)
         folder_row.addWidget(self._folder, 1)
         folder_row.addWidget(browse)
         for fmt in ImageFormat:
@@ -582,22 +682,15 @@ class SettingsDialog(QDialog):
         self._pattern.setToolTip(FILENAME_TIP)
         self._pattern.setPlaceholderText("{date}_{time}_{title}")
         self._quality.setToolTip("Higher looks better and makes larger files.")
-        tab = QWidget()
-        form = QFormLayout(tab)
-        form.addRow("Folder:", folder_row)
-        form.addRow("File name:", self._pattern)
+        files, form = self._card("Files")
+        form.addRow("Folder", folder_row)
+        form.addRow("File name", self._pattern)
         form.labelForField(self._pattern).setToolTip(FILENAME_TIP)
         form.addRow("", self._pattern_preview)
         form.addRow("", self._pattern_tokens)
-        form.addRow("Format:", self._format)
-        form.addRow("JPEG quality:", self._quality)
-        form.setContentsMargins(0, 0, 0, 0)
-        outer = QWidget()
-        layout = QVBoxLayout(outer)
-        layout.addWidget(tab)
-        layout.addWidget(self._metadata_group())
-        layout.addStretch(1)
-        return outer
+        form.addRow("Format", self._format)
+        form.addRow("JPEG quality", self._quality)
+        return self._stack(files, self._metadata_group())
 
     def _metadata_group(self) -> QGroupBox:
         """Return the group that chooses what saved files record."""
@@ -611,26 +704,27 @@ class SettingsDialog(QDialog):
         extras_label = QLabel(
             "Also record (these can identify you or what was on screen):"
         )
-        extras_label.setWordWrap(True)
         extras = self._metadata_extras
         extras_form = QFormLayout(extras)
         extras_form.setContentsMargins(20, 0, 0, 0)
         extras_form.addRow(extras_label)
         extras_form.addRow(self._metadata_title)
         extras_form.addRow(self._metadata_computer)
-        extras_form.addRow("Author:", self._metadata_author)
+        extras_form.addRow("Author", self._metadata_author)
         extras_form.labelForField(self._metadata_author).setToolTip(METADATA_AUTHOR_TIP)
-        extras_form.addRow("Copyright:", self._metadata_copyright)
+        extras_form.addRow("Copyright", self._metadata_copyright)
         extras_form.labelForField(self._metadata_copyright).setToolTip(
             METADATA_COPYRIGHT_TIP
         )
+        extras_form.setVerticalSpacing(ROW_SPACING)
+        extras_form.setHorizontalSpacing(16)
         self._embed_metadata.toggled.connect(extras.setEnabled)
         note = QLabel(
             "Applies to PNG and JPEG files. Copies to the clipboard never "
             "include metadata. Hover for details."
         )
         note.setWordWrap(True)
-        note.setStyleSheet("color: palette(mid);")
+        set_role(note, "muted")
         note.setToolTip(METADATA_TIP)
         group = QGroupBox("Metadata in saved files")
         group_layout = QVBoxLayout(group)
@@ -668,26 +762,20 @@ class SettingsDialog(QDialog):
         self._font_size.setRange(6, 200)
         help_text = QLabel(EDITOR_HELP)
         help_text.setWordWrap(True)
-        style = QGroupBox("New annotations")
-        form = QFormLayout(style)
+        set_role(help_text, "muted")
+        style, form = self._card("New annotations")
         form.addRow(help_text)
-        form.addRow("Color:", self._stroke)
-        form.addRow("Line width:", self._width)
-        form.addRow("Font:", self._font)
-        form.addRow("Font size:", self._font_size)
-        touch = QGroupBox("Touch")
-        QFormLayout(touch).addRow("Large touch controls:", self._touch_controls)
+        form.addRow("Color", self._stroke)
+        form.addRow("Line width", self._width)
+        form.addRow("Font", self._font)
+        form.addRow("Font size", self._font_size)
+        touch, touch_form = self._card("Touch")
+        touch_form.addRow("Large touch controls", self._touch_controls)
         closing = QGroupBox("Closing")
         closing_layout = QVBoxLayout(closing)
         closing_layout.addWidget(self._confirm_close)
         closing_layout.addWidget(self._keep_empty)
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        layout.addWidget(style)
-        layout.addWidget(touch)
-        layout.addWidget(closing)
-        layout.addStretch(1)
-        return tab
+        return self._stack(style, touch, closing)
 
     # Behavior
 
@@ -775,17 +863,17 @@ class SettingsDialog(QDialog):
                 canonical = self._canonical_hotkey(edit.text())
             except HotkeyError as err:
                 status.setText(str(err))
-                status.setStyleSheet(ERROR_STYLE)
+                set_role(status, "error")
                 valid = False
                 continue
             if canonical and canonical in seen:
                 status.setText(f"Also used by {seen[canonical]}")
-                status.setStyleSheet(ERROR_STYLE)
+                set_role(status, "error")
                 valid = False
                 continue
             seen[canonical] = dict(HOTKEY_FIELDS)[name]
             status.setText("Valid" if canonical else "Off")
-            status.setStyleSheet("")
+            set_role(status, "muted")
         valid = self._validate_pattern() and valid
         valid = self._validate_actions() and valid
         self._buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(valid)
@@ -795,7 +883,7 @@ class SettingsDialog(QDialog):
         chosen = any(b.isChecked() for b in (self._open_editor, self._copy, self._save))
         self._after_status.setText("" if chosen else "Choose at least one action.")
         self._after_status.setVisible(not chosen)
-        self._after_status.setStyleSheet(ERROR_STYLE)
+        set_role(self._after_status, "error")
         return chosen
 
     def _validate_pattern(self) -> bool:
@@ -804,14 +892,14 @@ class SettingsDialog(QDialog):
             pattern = FilenamePattern(self._pattern.text())
         except ValueError as err:
             self._pattern_preview.setText(str(err))
-            self._pattern_preview.setStyleSheet(ERROR_STYLE)
+            set_role(self._pattern_preview, "error")
             return False
         fmt = ImageFormat(self._format.currentData() or ImageFormat.PNG.value)
         example = pattern.resolve(
             Path(), fmt, moment=datetime.now().astimezone(), title="Notepad"
         )
         self._pattern_preview.setText(f"Example: {example.name}")
-        self._pattern_preview.setStyleSheet("color: palette(mid);")
+        set_role(self._pattern_preview, "muted")
         return True
 
     def _browse(self) -> None:

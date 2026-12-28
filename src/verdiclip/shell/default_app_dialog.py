@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from verdiclip import APP_NAME
+from verdiclip.design import DIALOG_MARGIN
 from verdiclip.exceptions import AppError
 
 logger = logging.getLogger(__name__)
@@ -64,6 +65,7 @@ class DefaultAppDialog(QDialog):
         self._summary = QLabel()
         self._states: dict[str, QLabel] = {}
         self._open_settings = QPushButton("Open Windows Settings again")
+        self._open_settings.setAutoDefault(False)
         self._open_settings.clicked.connect(self.open_settings_requested)
         self._buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         self._buttons.rejected.connect(self.reject)
@@ -119,6 +121,8 @@ class DefaultAppDialog(QDialog):
             grid.addWidget(QLabel(extension), row, 0)
             grid.addWidget(state, row, 1)
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(*[DIALOG_MARGIN] * 4)
+        layout.setSpacing(12)
         layout.addWidget(self._steps)
         layout.addLayout(grid)
         layout.addWidget(self._summary)

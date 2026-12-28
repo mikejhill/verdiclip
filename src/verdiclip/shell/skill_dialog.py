@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from verdiclip.automation.skills import AGENTS, Installed, SkillScope, install_skill
+from verdiclip.design import DIALOG_MARGIN, set_role
 
 AGENT_LABELS: Final = {
     "claude": "Claude Code",
@@ -28,7 +29,6 @@ AGENT_LABELS: Final = {
     "copilot": "GitHub Copilot",
     "agents": "Other agents that read .agents/skills",
 }
-ERROR_STYLE: Final = "color: #c62828;"
 
 type Installer = Callable[[list[str], SkillScope, Path | None], list[Installed]]
 
@@ -69,6 +69,8 @@ class SkillDialog(QDialog):
             "&Install", QDialogButtonBox.ButtonRole.ActionRole
         )
         layout = QVBoxLayout(self)
+        layout.setContentsMargins(*[DIALOG_MARGIN] * 4)
+        layout.setSpacing(8)
         layout.addWidget(intro)
         for box in self._agents.values():
             box.toggled.connect(self._validate)
@@ -81,6 +83,7 @@ class SkillDialog(QDialog):
         layout.addLayout(folder)
         layout.addWidget(self._status)
         layout.addWidget(self._buttons)
+        self._install_button.setDefault(True)
         self._project.toggled.connect(self._validate)
         self._folder.textChanged.connect(self._validate)
         self._browse.clicked.connect(self._choose_folder)
@@ -149,12 +152,12 @@ class SkillDialog(QDialog):
         self._install_button.setEnabled(not problem)
         if problem:
             self._show(problem, error=True)
-        elif self._status.styleSheet():
+        elif self._status.property("role") == "error":
             self._show("", error=False)
 
     def _show(self, text: str, *, error: bool) -> None:
         self._status.setText(text)
-        self._status.setStyleSheet(ERROR_STYLE if error else "")
+        set_role(self._status, "error" if error else "")
 
     def _choose_folder(self) -> None:
         chosen = QFileDialog.getExistingDirectory(

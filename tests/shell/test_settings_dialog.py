@@ -7,9 +7,12 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
     QCheckBox,
     QComboBox,
     QGroupBox,
@@ -37,7 +40,7 @@ from verdiclip.settings import (
     TouchControls,
     UpdateSettings,
 )
-from verdiclip.shell.settings_dialog import ERROR_STYLE, HOTKEY_FIELDS, SettingsDialog
+from verdiclip.shell.settings_dialog import HOTKEY_FIELDS, SettingsDialog
 
 
 @pytest.fixture
@@ -608,7 +611,7 @@ class TestLayoutAndHelp:
         error = next(
             label
             for label in dialog.findChildren(QLabel)
-            if label.text() == "" and label.styleSheet() == ERROR_STYLE
+            if label.text() == "" and label.property("role") == "error"
         )
         assert error.isHidden()
         copy = next(
@@ -632,3 +635,51 @@ def test_touch_controls_round_trip(qtbot: QtBot, size: TouchControls) -> None:
     )
     assert box.currentData() == size.value
     assert dialog.result_settings().editor.touch_controls is size
+
+
+def test_wheel_scrolls_the_page_not_the_field_under_it(qtbot: QtBot) -> None:
+    """UX-TRY-04: scrolling past a drop-down never changes its value."""
+    dialog = SettingsDialog(Settings())
+    qtbot.addWidget(dialog)
+    dialog.show()
+    theme = next(
+        b for b in dialog.findChildren(QComboBox) if b.accessibleName() == "Theme"
+    )
+    before = theme.currentIndex()
+
+    center = theme.rect().center()
+    wheel = QWheelEvent(
+        QPointF(center),
+        QPointF(theme.mapToGlobal(center)),
+        QPoint(),
+        QPoint(0, -120),
+        Qt.MouseButton.NoButton,
+        Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase,
+        False,  # noqa: FBT003 — Qt positional-only API
+    )
+    dialog.setFocus()
+    QApplication.sendEvent(theme, wheel)
+    assert theme.currentIndex() == before
+
+
+def test_every_page_fits_or_scrolls(qtbot: QtBot) -> None:
+    """UX-TRY-04: no page is squeezed until its controls overlap."""
+    dialog = SettingsDialog(Settings())
+    qtbot.addWidget(dialog)
+    dialog.show()
+    tabs = dialog.findChild(QTabWidget)
+    assert tabs is not None
+    for index in range(tabs.count()):
+        tabs.setCurrentIndex(index)
+        QApplication.processEvents()
+        page = tabs.widget(index)
+        assert page is not None
+        for group in page.findChildren(QGroupBox):
+            for field in group.findChildren(QLineEdit):
+                if isinstance(field.parent(), (QComboBox, QAbstractSpinBox)):
+                    continue  # The box around it sets its height
+                assert field.height() >= field.minimumSizeHint().height(), index
+                assert group.rect().contains(
+                    field.mapTo(group, field.rect().bottomRight())
+                )

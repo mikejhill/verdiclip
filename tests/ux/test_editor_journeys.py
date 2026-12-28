@@ -12,12 +12,14 @@ from PySide6.QtGui import (
     QAction,
     QDragEnterEvent,
     QDropEvent,
+    QGuiApplication,
     QImage,
     QWheelEvent,
 )
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
+    QLabel,
     QMessageBox,
     QPlainTextEdit,
     QSpinBox,
@@ -1497,3 +1499,86 @@ class TestFormattedWords:
         note = user.window.session.document.annotations[0]
         assert isinstance(note, TextNote)
         assert note.spans == ()
+
+
+class TestLook:
+    """What the redesigned chrome tells the user."""
+
+    @staticmethod
+    def _label(user: User, name: str) -> QLabel:
+        label = user.window.findChild(QLabel, name)
+        assert isinstance(label, QLabel)
+        return label
+
+    def test_style_bar_names_what_it_changes(self, user: User) -> None:
+        """UX-SEL-12: the tool, the selected kind, or the number selected."""
+        subject, note = self._label(user, "subject"), self._label(user, "note")
+        assert subject.text() == "Select"
+        assert note.isVisible()
+
+        user.key(Qt.Key.Key_E)
+        QApplication.processEvents()
+        assert subject.text() == "Ellipse"
+        assert not note.isVisible()
+
+        user.key(Qt.Key.Key_L)
+        user.drag((50, 50), (150, 60))
+        user.drag((50, 150), (150, 160))
+        assert subject.text() == "Line"
+        user.shortcut("Ctrl+A")
+        assert subject.text() == "2 selected"
+
+    def test_separators_only_stand_between_controls(self, user: User) -> None:
+        """UX-SEL-12: no tool leaves a stray line at the end of the style bar."""
+        bar = next(
+            b
+            for b in user.window.findChildren(QToolBar)
+            if b.findChild(QLabel, "subject") is not None
+        )
+        for tool in ToolId:
+            user.window.activate_tool(tool)
+            shown = [a for a in bar.actions() if a.isVisible()]
+            assert not shown[-1].isSeparator(), tool
+
+    def test_hidden_tools_arrow_is_drawn_in_the_theme_ink(self, user: User) -> None:
+        """UX-G-12: the arrow to tools that don't fit is as clear as the tools."""
+        ink = user.window.palette().windowText().color()
+        arrows = user.window.findChildren(QToolButton, "qt_toolbar_ext_button")
+        assert arrows
+        for arrow in arrows:
+            image = arrow.icon().pixmap(48, 48).toImage()
+            drawn = {
+                image.pixelColor(x, y).name()
+                for x in range(image.width())
+                for y in range(image.height())
+                if image.pixelColor(x, y).alpha() == 255
+            }
+            assert drawn == {ink.name()}
+
+    def test_zoom_buttons_beside_the_percentage(self, user: User) -> None:
+        """UX-NAV-05: the status bar zooms with one click either way."""
+        before = user.window.canvas.zoom
+        buttons = {
+            b.defaultAction(): b
+            for b in user.window.statusBar().findChildren(QToolButton)
+        }
+
+        def press(name: str) -> None:
+            button = buttons[user.window.action(name)]
+            QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+
+        press("zoom_in")
+        assert user.window.canvas.zoom > before
+        press("zoom_out")
+        assert user.window.canvas.zoom == pytest.approx(before)
+
+    def test_copy_image_is_the_labelled_primary_button(self, user: User) -> None:
+        """UX-OUT-01: the button reads Copy image, and copies."""
+        button = user.window.findChild(QToolButton, "primaryAction")
+        assert isinstance(button, QToolButton)
+        assert button.text() == "Copy image"
+        assert "Ctrl+Shift+C" in button.toolTip()
+
+        QTest.mouseClick(button, Qt.MouseButton.LeftButton)
+
+        assert not QGuiApplication.clipboard().image().isNull()

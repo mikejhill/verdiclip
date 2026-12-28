@@ -14,9 +14,10 @@ from verdiclip.platform.capture_exclusion import exclude_from_capture
 
 _MARGIN: Final = 24
 _SHEET: Final = """
-QPushButton { background: rgb(0, 120, 215); color: white; font-size: 15px;
-  font-weight: 600; border: none; padding: 0 20px; min-height: 48px; }
-QPushButton:pressed { background: rgb(0, 90, 165); }
+QPushButton { background: #087F64; color: white; font-size: 15px;
+  font-weight: 600; border: none; border-radius: 8px;
+  padding: 0 20px; min-height: 48px; }
+QPushButton:pressed { background: #075C49; }
 """
 
 

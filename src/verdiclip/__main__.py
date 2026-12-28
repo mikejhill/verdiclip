@@ -40,6 +40,7 @@ from verdiclip.platform.windows import WindowLocator
 from verdiclip.settings import SettingsStore
 from verdiclip.shell.controller import AppController, ShellIntegration
 from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT, SingleInstance
+from verdiclip.shell.popup_corners import PopupCorners
 from verdiclip.shell.tooltips import TooltipWrapper
 from verdiclip.startup_lifetime import StartupLifetime
 from verdiclip.update.feed import ReleaseFeed
@@ -99,6 +100,7 @@ class Application:
         app.setApplicationVersion(VERSION)
         app.setQuitOnLastWindowClosed(False)
         TooltipWrapper.install(app)
+        PopupCorners.install(app)
         # `verdiclip open` with no files asks for an editor window with no image
         new_window = request.command is Command.OPEN and not request.files
         forwarded = (

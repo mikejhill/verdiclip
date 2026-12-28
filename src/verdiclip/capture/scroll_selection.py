@@ -8,9 +8,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import ClassVar, Final, override
 
-from PySide6.QtCore import QObject, QPointF, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
-    QColor,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -23,11 +22,12 @@ from PySide6.QtWidgets import QApplication
 from verdiclip.capture.gestures import ClickAction, ClickOutput
 from verdiclip.capture.grabber import ScreenSource
 from verdiclip.capture.models import ScreenGeometry, ScreenLayout
-from verdiclip.capture.overlay import ACCENT, SelectionOverlay, SharedSelection
+from verdiclip.capture.overlay import SelectionOverlay, SharedSelection, paint_panel
 from verdiclip.capture.scroll_helper import ScrollHelper
 from verdiclip.capture.scrolling import CANCELLED, ScrollResult
 from verdiclip.capture.service import WindowSource
 from verdiclip.capture.stop_button import StopButton
+from verdiclip.design import CAPTURE_MARK
 from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.geometry import Point, Rect
 from verdiclip.platform.hotkeys import Hotkey, HotkeyService
@@ -38,6 +38,7 @@ _CANCEL_ACTION = "scroll_cancel"
 # Let the chooser disappear from the screen before the helper looks at it.
 _HANDOFF_MS = 150
 _MARKER_RADIUS: Final = 18
+_STRIP_PADDING: Final = 18
 _STRIP_HEIGHT: Final = 44  # The instructions along the bottom edge
 logger = logging.getLogger(__name__)
 
@@ -139,18 +140,21 @@ class PointOverlay(SelectionOverlay):
             picked = self.shared.touch.picked
             if picked is not None:
                 at = self.screen_geometry.to_local(picked.at)
-                painter.setPen(QPen(ACCENT, 3))
+                painter.setPen(QPen(CAPTURE_MARK, 3))
                 painter.drawEllipse(QPointF(at.x, at.y), _MARKER_RADIUS, _MARKER_RADIUS)
             strip = self.rect().adjusted(0, self.height() - _STRIP_HEIGHT, 0, 0)
-            painter.fillRect(strip, QColor(0, 0, 0, 220))
-            painter.setPen(Qt.GlobalColor.white)
-            painter.drawText(
-                strip,
-                Qt.AlignmentFlag.AlignCenter,
+            text = (
                 "Tap the panel to capture, then choose where to start."
                 if self.shared.touch.active
                 else "Click: capture the area from the top. Ctrl+click: from here "
-                "down. Esc cancels; during the capture it stops and keeps it.",
+                "down. Esc cancels; during the capture it stops and keeps it."
+            )
+            # A floating panel, as wide as its text where the monitor allows
+            spare = strip.width() - painter.fontMetrics().horizontalAdvance(text)
+            inset = max(0, spare // 2 - _STRIP_PADDING)
+            paint_panel(painter, QRectF(strip.adjusted(inset, 0, -inset, -8)))
+            painter.drawText(
+                strip.adjusted(0, 0, 0, -8), Qt.AlignmentFlag.AlignCenter, text
             )
         finally:
             painter.end()

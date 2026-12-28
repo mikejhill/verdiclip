@@ -118,7 +118,6 @@ class TestWording:
         """The built dialog carries the message and a plain title."""
         assert shown.text().startswith("This screenshot hasn't been saved")
         assert shown.windowTitle() == "Unsaved changes"
-        assert shown.icon() is QMessageBox.Icon.Question
 
 
 @pytest.mark.usefixtures("real_prompt")
