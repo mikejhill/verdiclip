@@ -1705,7 +1705,8 @@ class TestEmptyWindow:
         qtbot.waitExposed(window)
         assert window.pages == ()
         assert window.windowTitle() == "VerdiClip"
-        assert app.controller.open_image(self._picture(tmp_path)) is window
+        opened = app.controller.open_image(self._picture(tmp_path))
+        assert opened is window
         assert len(window.pages) == 1
 
     def test_ctrl_n_adds_one_empty_window_beside_open_images(
@@ -1731,7 +1732,8 @@ class TestEmptyWindow:
         editor.action("new_window").trigger()
 
         assert len(app.controller.editors) == 2
-        assert empty.close()
+        closed = empty.close()
+        assert closed
         assert app.controller.editors == (editor,)
 
     def test_second_launch_without_files_opens_an_empty_window(

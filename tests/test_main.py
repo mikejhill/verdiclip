@@ -503,7 +503,8 @@ def test_open_without_files_shows_an_empty_window_in_a_new_instance(
     assert (tray, len(opened)) == (0, 0)
 
     request = entry.CommandLine().parse(["open"])
-    assert owners.application._run_gui(request, owners.store) == 0
+    code = owners.application._run_gui(request, owners.store)
+    assert code == 0
     assert len(opened) == 1
 
 
@@ -528,6 +529,7 @@ def test_open_without_files_asks_the_running_instance(
     monkeypatch.setattr(SingleInstance, "forward", forward)
     request = entry.CommandLine().parse(args)
 
-    assert qt_entry_owners.application._run_gui(request, qt_entry_owners.store) == 0
+    code = qt_entry_owners.application._run_gui(request, qt_entry_owners.store)
+    assert code == 0
     assert sent == [forwarded]
     assert qt_entry_owners.starts == []
