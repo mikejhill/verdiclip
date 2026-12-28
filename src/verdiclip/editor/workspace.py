@@ -38,6 +38,8 @@ class Workspace(QObject):
         self._drag: tuple[window_types.EditorWindow, DocumentPage] | None = None
         self._drag_generation = 0
         self._pending_presentations: set[window_types.EditorWindow] = set()
+        # Asked for with no image, so worth showing later although it has no tabs
+        self._pending_empty: set[window_types.EditorWindow] = set()
         self._presentation_timer = QTimer(self)
         self._presentation_timer.setInterval(50)
         self._presentation_timer.timeout.connect(self.present_retained)
@@ -173,6 +175,7 @@ class Workspace(QObject):
         """Forget an approved empty host without disposing moved documents."""
         if window in self._windows:
             self._pending_presentations.discard(window)
+            self._pending_empty.discard(window)
             if not self._pending_presentations:
                 self._presentation_timer.stop()
             self._windows.remove(window)
@@ -253,6 +256,25 @@ class Workspace(QObject):
             raise
         return target
 
+    def open_empty(
+        self, delivery: ImageDelivery, options: window_types.EditorOptions
+    ) -> window_types.EditorWindow:
+        """Show a window with no image, reusing one that is already open."""
+        from verdiclip.editor.window import EditorWindow  # noqa: PLC0415 - avoid cycle
+
+        empty = next((w for w in self._windows if not w.pages and w.eligible), None)
+        target = empty or EditorWindow(None, delivery, options, workspace=self)
+        try:
+            if empty is None:
+                target.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self._pending_empty.add(target)
+            self._present_host(target, activate=True)
+        except (RuntimeError, MemoryError):
+            self._pending_empty.discard(target)
+            self._retire_failed_admission(target, created=empty is None)
+            raise
+        return target
+
     def _admission_target(
         self,
         target: window_types.EditorWindow | None,
@@ -312,6 +334,7 @@ class Workspace(QObject):
                 return
             target.show()
         self._pending_presentations.discard(target)
+        self._pending_empty.discard(target)
         if not self._pending_presentations:
             self._presentation_timer.stop()
         if (
@@ -359,7 +382,7 @@ class Workspace(QObject):
                 continue
             if not host.eligible:
                 continue
-            if not host.pages:
+            if not host.pages and host not in self._pending_empty:
                 self._pending_presentations.discard(host)
                 continue
             if host.isVisible():

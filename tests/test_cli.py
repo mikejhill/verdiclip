@@ -73,6 +73,13 @@ class TestCommandLine:
         assert request.delay == 0.5
         assert request.to_clipboard
 
+    def test_open_without_files(self) -> None:
+        """UX-TAB-08: no files is a request for an empty window, not an error."""
+        request = CommandLine().parse(["open"])
+
+        assert request.command is Command.OPEN
+        assert request.files == ()
+
     def test_open(self) -> None:
         """Open preserves file order as typed paths."""
         parser = CommandLine()
@@ -93,7 +100,6 @@ class TestCommandLine:
             ["capture", "region", "--region=1,2,0,4"],
             ["capture", "screen", "--delay=-1"],
             ["capture", "screen", "--delay=nan"],
-            ["open"],
             ["--log-level", "TRACE"],
         ],
         ids=[
@@ -105,7 +111,6 @@ class TestCommandLine:
             "zero-width",
             "negative-delay",
             "nan-delay",
-            "missing-files",
             "log-level",
         ],
     )

@@ -168,12 +168,15 @@ class CommandLine:
         open_cmd = commands.add_parser(
             "open",
             parents=[shared],
-            help="Open images in the editor.",
+            help="Open images, or an empty editor window.",
             description=(
                 "Open images in the editor: in the running app if there is one, "
-                "otherwise in a new instance that stays in the tray."
+                "otherwise in a new instance that stays in the tray. With no "
+                "files, open an editor window with no image."
             ),
         )
-        open_cmd.add_argument("files", nargs="+", help="Image files to open.")
+        open_cmd.add_argument(
+            "files", nargs="*", help="Image files to open (default: an empty window)."
+        )
         add_ctl(commands, shared)
         return parser
