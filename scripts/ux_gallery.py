@@ -30,6 +30,7 @@ from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import ScreenGeometry
 from verdiclip.capture.overlay import SelectionOverlay
+from verdiclip.capture.scroll_selection import PointOverlay
 from verdiclip.document.annotations import (
     ArrowShape,
     CounterMarker,
@@ -128,6 +129,7 @@ class Gallery:
                 EXTENSIONS, lambda: {e: e == ".png" for e in EXTENSIONS}
             ),
             "capture-overlay": self._overlay,
+            "scroll-chooser": lambda: self._overlay(PointOverlay),
         }
 
     def _editor(
@@ -204,8 +206,8 @@ class Gallery:
         self._after_show = rotate
         return window
 
-    def _overlay(self) -> QWidget:
-        """Return the capture overlay hovering a window, with the magnifier."""
+    def _overlay(self, kind: type[SelectionOverlay] = SelectionOverlay) -> QWidget:
+        """Return an overlay hovering a window, with the magnifier."""
         desktop = QImage(900, 560, QImage.Format.Format_RGB32)
         desktop.fill(QColor(40, 70, 110))
         painter = QPainter(desktop)
@@ -213,7 +215,7 @@ class Gallery:
         painter.end()
         bounds = Rect(0, 0, 900, 560)
         geometry = ScreenGeometry("gallery", bounds, bounds, 1.0)
-        overlay = SelectionOverlay(
+        overlay = kind(
             geometry,
             QGuiApplication.primaryScreen(),
             FrozenScreen(desktop, bounds),
