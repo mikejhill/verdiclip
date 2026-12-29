@@ -77,7 +77,7 @@ These need an account owner; the workflows cannot do them.
 1. **PyPI trusted publisher.** On [pypi.org](https://pypi.org/manage/account/publishing/), add a *pending publisher*: project `verdiclip`, owner `mikejhill`, repository `verdiclip`, workflow `release.yml`, environment `pypi`.
 2. **TestPyPI (optional dry run).** Do the same on [test.pypi.org](https://test.pypi.org/manage/account/publishing/) with environment `testpypi`. Then run **Actions → Release → Run workflow → testpypi** to publish the current `main` there.
 3. **Release App.** Install the owner's release App on the repository, then store its client ID as the repository variable `RELEASE_APP_CLIENT_ID` and its private key as the secret `RELEASE_APP_PRIVATE_KEY` in the `main` environment, whose deployment branches are limited to `main`.
-4. **Protect `main`.** Require the **CI passed** check (it aggregates every CI job) and allow squash merging only, using the PR title as the commit message.
+4. **Protect `main`.** Require the **CI passed** check (it aggregates every CI job) and the **security / pass** check (dependency review and the workflow scan) and allow squash merging only, using the PR title as the commit message.
 5. **`pypi` environment.** Its deployment policy allows tags `v*`; every PyPI
    publish runs from a tag. To rerun a release, dispatch on its tag:
    `gh workflow run release.yml --ref vX.Y.Z`. This works only for tags whose
