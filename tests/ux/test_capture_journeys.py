@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 
@@ -195,8 +196,16 @@ class TestRegionCapture:
     ) -> None:
         """Every monitor gets a frozen overlay quickly; content changes don't affect it.
 
-        UX-CAP-01.
+        UX-CAP-01. Like the other budgets, this is per capture: the first overlay
+        in a process loads Qt's fonts (seconds on Windows), and a running
+        VerdiClip has already paid for that.
         """
+        service.capture_region()
+        qtbot.waitUntil(lambda: bool(service.overlays))
+        service.overlays[0].grab()
+        service.cancel()
+        desktop.frames = 0
+        gc.collect()
         clock = Stopwatch()
 
         service.capture_region()

@@ -212,7 +212,8 @@ class TestStyleOptions:
             panel = area(user, style_row.panel)
             assert user.window.rect().contains(panel), width
             for group in style_row.hidden_groups:
-                assert panel.contains(area(user, group)), width
+                for widget in group.widgets:
+                    assert panel.contains(area(user, widget)), width
 
     def test_closing_the_last_tab_closes_the_panel(
         self, user: User, style_row: OverflowRow
@@ -344,8 +345,9 @@ class TestHiddenTools:
         assert panel.bottom() == more.bottom()
         assert panel.top() >= area(user, tool_row).top()
         for group in tool_row.hidden_groups:
-            assert group.isVisible()
-            assert panel.contains(area(user, group))
+            for widget in group.widgets:
+                assert widget.isVisible()
+                assert panel.contains(area(user, widget))
 
     def test_choosing_a_tool_closes_the_panel(
         self, user: User, tool_row: OverflowRow

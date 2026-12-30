@@ -66,5 +66,7 @@ def test_current_pointed_and_focused_rows_look_different(tabs: SidebarTabs) -> N
     plain = bar.grab().toImage()
     bar.setFocus()
     assert bar.grab().toImage() != plain
+    # Qt drops a move to where an earlier test left the pointer
+    QTest.mouseMove(bar, bar.tabRect(1).center() + QPoint(1, 1))
     QTest.mouseMove(bar, bar.tabRect(1).center())
     assert color(1) != window
