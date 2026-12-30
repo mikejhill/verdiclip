@@ -119,8 +119,9 @@ class ControlGroup:
     def size_of(widget: QWidget) -> QSize:
         """Return the size ``widget`` needs, style sheet included."""
         widget.ensurePolished()
-        size = widget.sizeHint().expandedTo(widget.minimumSize())
-        return size.boundedTo(widget.maximumSize())
+        # A font list's least size can exceed the size it asks for
+        least = widget.minimumSizeHint().expandedTo(widget.minimumSize())
+        return widget.sizeHint().expandedTo(least).boundedTo(widget.maximumSize())
 
 
 class OverflowRow(QWidget):

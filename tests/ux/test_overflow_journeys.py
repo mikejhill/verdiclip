@@ -300,6 +300,18 @@ class TestStyleOptions:
         assert style_row.is_open
 
 
+def test_font_list_has_room_for_long_names(user: User) -> None:
+    """The font list keeps its full width even where Qt asks for less."""
+    user.window.resize(1200, 700)
+    user.key(Qt.Key.Key_T)
+    QApplication.processEvents()
+
+    fonts = row_of(user, "Style").findChildren(QFontComboBox)[0]
+
+    least = min(fonts.minimumSizeHint().width(), fonts.maximumWidth())
+    assert fonts.width() >= least
+
+
 class TestLines:
     """Lines between groups of controls."""
 
