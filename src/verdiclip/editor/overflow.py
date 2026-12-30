@@ -1,0 +1,406 @@
+"""A toolbar's controls, with those that don't fit in a panel behind a button.
+
+Qt's own toolbar overflow can't be styled or placed: its button is 12 px wide,
+and it unfolds by growing the bar, with the rest in a new row at the far end.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Final, override
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QHideEvent, QKeyEvent, QPointerEvent, QResizeEvent, QShowEvent
+from PySide6.QtWidgets import (
+    QApplication,
+    QBoxLayout,
+    QFrame,
+    QMainWindow,
+    QSizePolicy,
+    QToolButton,
+    QWidget,
+)
+
+SPACING: Final = 3
+# A 1 px line and the space around it, which the toolbar style sheet leaves
+LINE_ROOM: Final = 9
+PANEL_PADDING: Final = 6
+# Between the bar and its panel, and the least room kept at the window's edges
+PANEL_GAP: Final = 2
+# After these, controls may need a different height
+RESIZING_EVENTS: Final = (
+    QEvent.Type.LayoutRequest,
+    QEvent.Type.StyleChange,
+    QEvent.Type.FontChange,
+)
+MORE_TIP: Final = "More options"
+
+
+class ControlGroup(QWidget):
+    """Controls that stay together, such as a label and its field."""
+
+    def __init__(
+        self, widgets: Sequence[QWidget], direction: QBoxLayout.Direction, *, line: bool
+    ) -> None:
+        super().__init__()
+        self.wanted = True
+        self.starts_section = line
+        self._upright = direction is QBoxLayout.Direction.TopToBottom
+        layout = QBoxLayout(direction, self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(SPACING)
+        self._line = QFrame()
+        self._line.setObjectName("rule" if self._upright else "divider")
+        if self._upright:
+            self._line.setFixedHeight(LINE_ROOM)
+        else:
+            self._line.setFixedWidth(LINE_ROOM)
+        layout.addWidget(self._line)
+        for widget in widgets:
+            layout.addWidget(widget)
+
+    @property
+    def has_line(self) -> bool:
+        """True when a line sets this group off from the one before it."""
+        return not self._line.isHidden()
+
+    def size_needed(self, *, line: bool) -> QSize:
+        """Return the size with or without its line, whichever shows now."""
+        needed = self.sizeHint()
+        if (line and self.starts_section) == self.has_line:
+            return needed
+        change = (LINE_ROOM + SPACING) * (1 if line else -1)
+        return needed + (QSize(0, change) if self._upright else QSize(change, 0))
+
+    def show_line(self, *, shown: bool) -> None:
+        """Show the line before the group, if it starts a section."""
+        self._line.setVisible(shown and self.starts_section)
+
+
+class OverflowRow(QWidget):
+    """Lays out control groups along a bar and moves the last ones to a panel.
+
+    The panel lies over the canvas beside the "more" button, lined up with the
+    bar's end, and closes on a second click, a click elsewhere, or ``Esc``.
+    """
+
+    focus_released = Signal()  # The panel closed around the focused control
+
+    def __init__(
+        self,
+        orientation: Qt.Orientation = Qt.Orientation.Horizontal,
+        *,
+        closes_on_choice: bool = False,
+    ) -> None:
+        super().__init__()
+        self._upright = orientation is Qt.Orientation.Vertical
+        self._groups: list[ControlGroup] = []
+        self._hidden: list[ControlGroup] = []
+        self._closes_on_choice = closes_on_choice
+        self._arranging = False
+        self._thickness: int | None = None  # Measuring every control is slow
+        self.more = QToolButton(self)
+        self.more.setObjectName("more")
+        self.more.setCheckable(True)
+        self.more.setToolTip(MORE_TIP)
+        self.more.setAccessibleName(MORE_TIP)
+        self.more.toggled.connect(self._show_panel)
+        self.more.hide()
+        # Reparented to the window when it opens, so it can cover the canvas
+        self.panel = QFrame(self)
+        self.panel.setObjectName("overflow")
+        self.panel.hide()
+        grow, keep = QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
+        self.setSizePolicy(*((keep, grow) if self._upright else (grow, keep)))
+
+    def add_group(self, *widgets: QWidget, line: bool = True) -> ControlGroup:
+        """Add ``widgets`` as one group, with a ``line`` before it if not first."""
+        ways = QBoxLayout.Direction
+        way = ways.TopToBottom if self._upright else ways.LeftToRight
+        group = ControlGroup(widgets, way, line=line)
+        group.setParent(self)
+        self._groups.append(group)
+        self._thickness = None
+        return group
+
+    def set_wanted(self, group: ControlGroup, *, wanted: bool) -> None:
+        """Choose whether ``group`` applies now; call ``arrange`` afterwards."""
+        group.wanted = wanted
+
+    @property
+    def shown_groups(self) -> list[ControlGroup]:
+        """Return the groups that apply now, in the bar or its panel."""
+        return [g for g in self._groups if g.wanted]
+
+    @property
+    def hidden_groups(self) -> list[ControlGroup]:
+        """Return the groups that apply now but don't fit in the bar."""
+        return list(self._hidden)
+
+    # Size
+
+    def thickness(self) -> int:
+        """Return the room needed across the bar with every group in it.
+
+        It counts groups that don't apply now, so the bar never changes size.
+        """
+        if self._thickness is None:
+            sizes = [self._size(w) for w in (*self._groups, self.more)]
+            self._thickness = max(self._across(size) for size in sizes)
+        return self._thickness
+
+    @override
+    def sizeHint(self) -> QSize:
+        """Ask for little length, so the bar never needs Qt's own overflow."""
+        return self.minimumSizeHint()
+
+    @override
+    def minimumSizeHint(self) -> QSize:
+        """Return room for the "more" button alone."""
+        length = self._along(self._size(self.more))
+        return self._sized(length, self.thickness())
+
+    # Layout
+
+    @override
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        """Move groups between the bar and the panel to fit the new length."""
+        super().resizeEvent(event)
+        self.arrange()
+
+    @override
+    def showEvent(self, event: QShowEvent) -> None:
+        """Lay out once, when the row is first seen, however it was filled."""
+        super().showEvent(event)
+        self.arrange()
+
+    @override
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Close the panel with its window, which ends the watch on the app."""
+        super().hideEvent(event)
+        self.close_panel()
+
+    @override
+    def event(self, event: QEvent) -> bool:
+        """Lay out again when a control's size changes, such as a new label."""
+        if event.type() in RESIZING_EVENTS:
+            self._thickness = None
+        if event.type() == QEvent.Type.LayoutRequest:
+            self.arrange()
+        return super().event(event)
+
+    def arrange(self) -> None:
+        """Place the groups that fit in the bar and the rest in the panel."""
+        # Moving a group posts more layout events, and showing the row arranges it
+        if self._arranging or not self.isVisible():
+            return
+        self._arranging = True
+        try:
+            for group in self._groups:
+                if not group.wanted:
+                    group.hide()
+            shown = self.shown_groups
+            fitting = self._count_fitting(shown)
+            self._hidden = shown[fitting:]
+            for index, group in enumerate(shown):
+                self._adopt(group, self if index < fitting else self.panel)
+            end = self._place_line(shown[:fitting], QPoint(0, 0), self.thickness())
+            size = self._size(self.more)
+            self.more.setVisible(bool(self._hidden))
+            self._mark_more()
+            if self._upright:
+                self.more.setGeometry(0, end, self.width(), size.height())
+            else:
+                left = self.width() - size.width()
+                self.more.setGeometry(left, 0, size.width(), self.height())
+            if not self._hidden:
+                self.close_panel()
+            elif self.is_open:
+                self._place_panel()
+        finally:
+            self._arranging = False
+
+    def _mark_more(self) -> None:
+        """Light the button while the one choice made is behind it."""
+        holds = self._closes_on_choice and any(
+            button.isChecked()
+            for group in self._hidden
+            for button in group.findChildren(QToolButton)
+        )
+        if self.more.property("holdsChoice") != holds:
+            self.more.setProperty("holdsChoice", holds)
+            # Qt matches properties only when it polishes a widget
+            self.more.style().unpolish(self.more)
+            self.more.style().polish(self.more)
+
+    def _count_fitting(self, shown: list[ControlGroup]) -> int:
+        """Return how many of ``shown`` fit, beside the button if some don't."""
+        room = self.height() if self._upright else self.width()
+        ends: list[int] = []
+        end = 0
+        for index, group in enumerate(shown):
+            size = group.size_needed(line=index > 0)
+            end += self._along(size) + (SPACING if index else 0)
+            ends.append(end)
+        if not ends or ends[-1] <= room:
+            return len(shown)
+        room -= self._along(self._size(self.more)) + SPACING
+        return sum(e <= room for e in ends)
+
+    def _place_line(self, groups: list[ControlGroup], at: QPoint, thick: int) -> int:
+        """Lay ``groups`` end to end from ``at``; return where the next would go."""
+        pos = at.y() if self._upright else at.x()
+        for index, group in enumerate(groups):
+            group.show_line(shown=index > 0)
+            length = self._along(self._size(group))
+            if self._upright:
+                group.setGeometry(at.x(), pos, thick, length)
+            else:
+                group.setGeometry(pos, at.y(), length, thick)
+            pos += length + SPACING
+        return pos
+
+    def _place_panel(self) -> None:
+        """Size the panel to its groups and line it up with the bar's end."""
+        window = self.window()
+        start = self.mapTo(window, QPoint(0, 0))
+        edge = 2 * (PANEL_PADDING + 1)
+        thick = self.thickness()
+        # Beside the tools it stays below the other bars, in more columns if need be
+        room = window.width() - 2 * PANEL_GAP
+        if self._upright:
+            room = self.more.geometry().bottom() + 1
+        lines = self._wrapped(room - edge)
+        length = 0
+        for index, line in enumerate(lines):
+            offset = PANEL_PADDING + 1 + index * (thick + SPACING)
+            inset = PANEL_PADDING + 1
+            at = QPoint(offset, inset) if self._upright else QPoint(inset, offset)
+            length = max(length, self._place_line(line, at, thick) - SPACING - inset)
+        across = len(lines) * (thick + SPACING) - SPACING + edge
+        size = self._sized(length + edge, across)
+        if self._upright:
+            corner = QPoint(
+                start.x() + self.width() + PANEL_GAP + 2,
+                self.more.mapTo(window, self.more.rect().bottomLeft()).y()
+                + 1
+                - size.height(),
+            )
+        else:
+            corner = QPoint(
+                start.x() + self.width() - size.width(),
+                start.y() + self.height() + PANEL_GAP + 2,
+            )
+        corner.setX(max(PANEL_GAP, corner.x()))
+        corner.setY(max(PANEL_GAP, corner.y()))
+        self.panel.setGeometry(QRect(corner, size))
+
+    def _wrapped(self, room: int) -> list[list[ControlGroup]]:
+        """Split the hidden groups into lines no longer than ``room``."""
+        lines: list[list[ControlGroup]] = [[]]
+        used = 0
+        for group in self._hidden:
+            length = self._along(group.size_needed(line=bool(lines[-1]))) + SPACING
+            if lines[-1] and used + length - SPACING > room:
+                lines.append([])
+                used = 0
+                length = self._along(group.size_needed(line=False)) + SPACING
+            lines[-1].append(group)
+            used += length
+        return lines
+
+    @staticmethod
+    def _adopt(group: ControlGroup, home: QWidget) -> None:
+        """Put ``group`` in ``home``, leaving it alone if it is there already."""
+        if group.parentWidget() is not home:
+            group.setParent(home)
+        group.show()
+
+    # The panel
+
+    @property
+    def is_open(self) -> bool:
+        """True while the panel is showing."""
+        return self.more.isChecked()
+
+    def close_panel(self) -> bool:
+        """Hide the panel; return True if it was open."""
+        was_open = self.is_open
+        self.more.setChecked(False)
+        return was_open
+
+    def _show_panel(self, on: bool) -> None:  # noqa: FBT001 — Qt signal payload
+        """Open or close the panel as the button is switched."""
+        app = QApplication.instance()
+        if on:
+            if self.panel.parentWidget() is not self.window():
+                self.panel.setParent(self.window())
+            self._place_panel()
+            self.panel.show()
+            self.panel.raise_()
+            if app is not None:
+                app.installEventFilter(self)
+            return
+        if app is not None:
+            app.removeEventFilter(self)
+        focus = QApplication.focusWidget()
+        held_focus = focus is not None and self.panel.isAncestorOf(focus)
+        self.panel.hide()
+        if held_focus:
+            self.focus_released.emit()
+
+    @override
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Close the panel on Esc, or on a press outside it, which still acts."""
+        kind = event.type()
+        if (
+            kind == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() == Qt.Key.Key_Escape
+            and isinstance(watched, QWidget)
+            and watched.window() is self.window()
+        ):
+            self.close_panel()
+            return True
+        if (
+            kind in (QEvent.Type.MouseButtonPress, QEvent.Type.TouchBegin)
+            and isinstance(event, QPointerEvent)
+            and isinstance(watched, QWidget)
+            # In any editor, but not in color menus and font lists, which the
+            # panel opens as windows of their own
+            and isinstance(watched.window(), QMainWindow)
+            and watched is not self.more
+            # By place, since the window also gets presses the panel didn't use
+            and not self._covers(event.points()[0].globalPosition().toPoint())
+        ):
+            self.close_panel()
+        return False
+
+    def _covers(self, at: QPoint) -> bool:
+        """Return True if the global position ``at`` is on the panel."""
+        return self.panel.rect().contains(self.panel.mapFromGlobal(at))
+
+    def choice_made(self) -> None:
+        """Close the panel after a choice, where one choice is all it is for."""
+        if self._closes_on_choice:
+            self.close_panel()
+
+    # Orientation
+
+    @staticmethod
+    def _size(widget: QWidget) -> QSize:
+        """Return the size ``widget`` needs, style sheet included."""
+        widget.ensurePolished()
+        return widget.sizeHint().expandedTo(widget.minimumSize())
+
+    def _along(self, size: QSize) -> int:
+        """Return ``size`` measured along the bar."""
+        return size.height() if self._upright else size.width()
+
+    def _across(self, size: QSize) -> int:
+        """Return ``size`` measured across the bar."""
+        return size.width() if self._upright else size.height()
+
+    def _sized(self, along: int, across: int) -> QSize:
+        """Return a size from measures along and across the bar."""
+        return QSize(across, along) if self._upright else QSize(along, across)

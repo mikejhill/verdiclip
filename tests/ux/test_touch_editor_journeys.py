@@ -542,12 +542,9 @@ class TestLargeControls:
         for bar in large.findChildren(QToolBar):
             controls += [
                 w
-                for w in bar.findChildren(
-                    QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly
-                )
+                for w in bar.findChildren(QWidget)
                 if isinstance(w, (QToolButton, QSpinBox, QFontComboBox))
                 and w.isVisible()
-                and w.objectName() != "qt_toolbar_ext_button"
             ]
         close = large.tab_bar.tabButton(0, large.tab_bar.ButtonPosition.RightSide)
         assert len(controls) > 15

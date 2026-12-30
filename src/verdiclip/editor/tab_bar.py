@@ -43,7 +43,7 @@ class DocumentTabBar(QTabBar):
     drag_cancelled = Signal()
     context_requested = Signal(int, QPoint)
 
-    def __init__(self, height: int = 40, close_target: int = 0) -> None:
+    def __init__(self, height: int = 30, close_target: int = 0) -> None:
         super().__init__()
         self._height = height
         self._close_target = close_target
@@ -245,7 +245,7 @@ class DocumentTabBar(QTabBar):
         size = super().tabSizeHint(index)
         return QSize(
             min(280, max(120, size.width() + 24)),
-            max(self._height, size.height() + 12),
+            max(self._height, size.height()),
         )
 
     @override

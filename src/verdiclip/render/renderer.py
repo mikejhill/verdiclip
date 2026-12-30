@@ -497,7 +497,7 @@ class Renderer:
         painter.drawEllipse(circle)
         font = QtConvert.font(marker.style)
         font.setBold(True)
-        size = marker.radius * (1.1 if len(marker.label) <= 2 else 0.8)  # noqa: PLR2004
+        size = marker.drawn_radius * (1.1 if len(marker.label) <= 2 else 0.8)  # noqa: PLR2004
         font.setPixelSize(max(6, round(size)))
         painter.setFont(font)
         painter.setPen(QtConvert.color(marker.style.stroke))

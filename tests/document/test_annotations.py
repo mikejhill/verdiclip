@@ -319,6 +319,23 @@ class TestTextNote:
 class TestCounterMarker:
     """Counter circular geometry and labels."""
 
+    def test_font_size_scales_the_circle(self) -> None:
+        """A new font size scales a resized circle; other styles leave it alone."""
+        style = Style(font_size=20)
+        marker = CounterMarker(center=Point(20, 20), radius=30, label="1", style=style)
+
+        assert marker.with_style(replace(style, font_size=40)).radius == 60
+        smallest = marker.with_style(replace(style, font_size=5))
+        assert smallest.radius == 7.5
+        assert smallest.with_style(style).radius == 30
+        speck = replace(marker, radius=8).with_style(replace(style, font_size=6))
+        assert speck.rect == Rect(14, 14, 12, 12)
+        assert speck.hit_test(Point(25, 20), 0)
+        assert speck.with_style(style).radius == pytest.approx(8)
+        assert marker.with_style(replace(style, width=9)).radius == 30
+        tiny = replace(marker, radius=3)
+        assert tiny.with_style(replace(style, width=9)).radius == 3
+
     def test_resize_and_relabel(self) -> None:
         """Counters resize around a fixed center and accept arbitrary labels."""
         marker = CounterMarker(center=Point(20, 20), radius=10, label="1")

@@ -891,7 +891,7 @@ class CanvasView(QAbstractScrollArea):
             self.viewport().setCursor(Qt.CursorShape.OpenHandCursor)
             return
         if key == Qt.Key.Key_Escape:
-            self._handle_escape()
+            self.step_back()
             return
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             if self._tool is None or not self._tool.confirm():
@@ -911,7 +911,7 @@ class CanvasView(QAbstractScrollArea):
             return
         super().keyReleaseEvent(event)
 
-    def _handle_escape(self) -> None:
+    def step_back(self) -> None:
         """Step one level toward rest: the Select tool with nothing selected.
 
         The tool abandons an unfinished gesture first (or, in Select, clears

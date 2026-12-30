@@ -53,7 +53,9 @@ what is legible. Outlines have light gaps between their dashes for that reason.
 
 - **Editor:** menus on the left of the top row and actions on the right, ending
   in Copy image. The next row belongs to the style bar, which begins with what
-  its controls apply to. Tools run down the left.
+  its controls apply to. Tools run down the left. The rows are compact, because every pixel they take is taken from the image.
+  Controls that don't fit go in a card that opens over the canvas from the end of
+  their bar, with an outline edge so it reads as separate.
 - **Settings:** sections in a sidebar, options in cards.
 - **Tray menu:** every entry has an icon; editor menus show icons only for tools,
   whose icons are what the toolbar shows.
