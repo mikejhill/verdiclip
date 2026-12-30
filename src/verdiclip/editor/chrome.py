@@ -114,6 +114,7 @@ class ChromeStyle:
             f"QToolButton:pressed {{ background: {pressed}; }}"
             f"QToolButton:focus {{ border-color: {accent}; }}"
             f"QToolButton:checked {{ background: {checked}; color: {accent}; }}"
+            f'QToolButton[holdsChoice="true"] {{ background: {checked}; }}'
             "QToolButton:disabled { background: transparent; }"
             "QToolButton::menu-indicator { image: none; }"
             f"QToolButton#primaryAction {{ background: {accent}; color: {ink};"

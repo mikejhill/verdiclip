@@ -325,7 +325,9 @@ class TestCounterMarker:
         marker = CounterMarker(center=Point(20, 20), radius=30, label="1", style=style)
 
         assert marker.with_style(replace(style, font_size=40)).radius == 60
-        assert marker.with_style(replace(style, font_size=1)).radius == 8
+        smallest = marker.with_style(replace(style, font_size=5))
+        assert smallest.radius == 7.5
+        assert smallest.with_style(style).radius == 30
         assert marker.with_style(replace(style, width=9)).radius == 30
         tiny = replace(marker, radius=3)
         assert tiny.with_style(replace(style, width=9)).radius == 3

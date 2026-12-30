@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QFontComboBox,
     QLabel,
     QMenu,
+    QSizePolicy,
     QSpinBox,
     QToolBar,
     QToolButton,
@@ -254,6 +255,10 @@ class StyleBar(QToolBar):
         self._width.setRange(1, 60)
         self._font = QFontComboBox()
         self._font.setMaximumWidth(170)
+        # As high as the number fields beside it
+        policy = self._font.sizePolicy()
+        policy.setVerticalPolicy(QSizePolicy.Policy.Preferred)
+        self._font.setSizePolicy(policy)
         self._font.setToolTip("Font")
         self._font_size = QSpinBox()
         self._font_size.setRange(6, 200)

@@ -1036,6 +1036,7 @@ class EditorWindow(QMainWindow):
                 button.setIconSize(palette.iconSize())
                 button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # As toolbars do
                 button.clicked.connect(self._tool_row.choice_made)
+                button.toggled.connect(self._tool_row.arrange)
                 self._tool_row.add_group(button, line=index == 0)
         palette.addWidget(self._tool_row)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, palette)
@@ -1570,6 +1571,9 @@ class EditorWindow(QMainWindow):
     def _show_document_chrome(self, *, shown: bool) -> None:
         """Enable document commands only while a tab is open."""
         self._center.setCurrentWidget(self._tabs if shown else self._empty)
+        if not shown:
+            for row in self._overflow_rows:
+                row.close_panel()
         for name, action in self._actions.items():
             if name not in EMPTY_WINDOW_ACTIONS:
                 action.setEnabled(shown)

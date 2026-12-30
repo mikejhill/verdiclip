@@ -182,6 +182,7 @@ class OverflowRow(QWidget):
             end = self._place_line(shown[:fitting], QPoint(0, 0), self.thickness())
             size = self._size(self.more)
             self.more.setVisible(bool(self._hidden))
+            self._mark_more()
             if self._upright:
                 self.more.setGeometry(0, end, self.width(), size.height())
             else:
@@ -193,6 +194,19 @@ class OverflowRow(QWidget):
                 self._place_panel()
         finally:
             self._arranging = False
+
+    def _mark_more(self) -> None:
+        """Light the button while the one choice made is behind it."""
+        holds = self._closes_on_choice and any(
+            button.isChecked()
+            for group in self._hidden
+            for button in group.findChildren(QToolButton)
+        )
+        if self.more.property("holdsChoice") != holds:
+            self.more.setProperty("holdsChoice", holds)
+            # Qt matches properties only when it polishes a widget
+            self.more.style().unpolish(self.more)
+            self.more.style().polish(self.more)
 
     def _count_fitting(self, shown: list[ControlGroup]) -> int:
         """Return how many of ``shown`` fit, beside the button if some don't."""
@@ -259,10 +273,11 @@ class OverflowRow(QWidget):
         lines: list[list[ControlGroup]] = [[]]
         used = 0
         for group in self._hidden:
-            length = self._along(self._size(group)) + SPACING
-            if lines[-1] and used + length > room:
+            length = self._along(group.size_needed(line=bool(lines[-1]))) + SPACING
+            if lines[-1] and used + length - SPACING > room:
                 lines.append([])
                 used = 0
+                length = self._along(group.size_needed(line=False)) + SPACING
             lines[-1].append(group)
             used += length
         return lines

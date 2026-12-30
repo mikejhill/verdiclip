@@ -189,6 +189,36 @@ class TestStyleOptions:
         assert user.window.rect().contains(panel)
         assert area(user, button(user, "Bold")).top() > area(user, font).bottom()
 
+    def test_panel_never_outgrows_the_window_as_it_rewraps(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """Lines between groups count when the panel is wrapped again."""
+        user.window.resize(320, 500)
+        QApplication.processEvents()
+        press(style_row.more)
+
+        for width in range(320, 560, 4):
+            user.window.resize(width, 500)
+            QApplication.processEvents()
+            panel = area(user, style_row.panel)
+            assert user.window.rect().contains(panel), width
+            for group in style_row.hidden_groups:
+                assert panel.contains(area(user, group)), width
+
+    def test_closing_the_last_tab_closes_the_panel(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """UX-TAB-07: an empty window offers no style options."""
+        user.window.set_keep_open_when_empty(keep=True)
+        user.window.session.history.mark_delivered()
+        press(style_row.more)
+
+        user.window.close_tab()
+        press(style_row.more)
+
+        assert user.window.isVisible()
+        assert not style_row.panel.isVisible()
+
     def test_moves_while_open_ignore_the_panel(
         self, user: User, style_row: OverflowRow
     ) -> None:
@@ -259,6 +289,22 @@ class TestHiddenTools:
 
         assert user.window.action("tool_obfuscate").isChecked()
         assert not tool_row.is_open
+
+    def test_button_is_lit_while_it_hides_the_active_tool(
+        self, user: User, tool_row: OverflowRow
+    ) -> None:
+        """UX-TL-01: the palette still shows where the active tool is."""
+
+        def look() -> QColor:
+            return tool_row.more.grab().toImage().pixelColor(6, 12)
+
+        plain = look()
+        user.key(Qt.Key.Key_O)
+        lit = look()
+        user.key(Qt.Key.Key_V)
+
+        assert lit != plain
+        assert look() == plain
 
     def test_arrow_is_drawn_in_the_theme_ink(
         self, user: User, tool_row: OverflowRow
