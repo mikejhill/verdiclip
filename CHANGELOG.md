@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.14.1](https://github.com/mikejhill/verdiclip/compare/v1.14.0...v1.14.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **editor:** compact the toolbars and repair overflow, Esc and counter size ([#288](https://github.com/mikejhill/verdiclip/issues/288)) ([87e1d38](https://github.com/mikejhill/verdiclip/commit/87e1d38f177cc2197b5adc3cf0305fda7c999692))
+* **editor:** open editor windows as fast as before the new toolbars ([#290](https://github.com/mikejhill/verdiclip/issues/290)) ([a2a2f23](https://github.com/mikejhill/verdiclip/commit/a2a2f23890a0c8847dfa0bc82e02af503ade054b))
+
 ## [1.14.0](https://github.com/mikejhill/verdiclip/compare/v1.13.1...v1.14.0) (2026-12-28)
 
 
