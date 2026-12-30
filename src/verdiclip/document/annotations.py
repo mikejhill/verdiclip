@@ -23,6 +23,8 @@ type JsonValue = (
 type JsonObject = dict[str, JsonValue]
 
 MIN_COUNTER_RADIUS: Final = 8.0
+# The least size a counter is drawn at, whose number is still readable
+MIN_DRAWN_COUNTER_RADIUS: Final = 6.0
 
 
 class AnnotationKind(StrEnum):
@@ -664,9 +666,14 @@ class CounterMarker(Annotation):
     label: str
 
     @property
+    def drawn_radius(self) -> float:
+        """Return the radius to draw: scaling down never hides the number."""
+        return max(MIN_DRAWN_COUNTER_RADIUS, self.radius)
+
+    @property
     def rect(self) -> Rect:
-        """Return the circle's bounding square."""
-        r = self.radius
+        """Return the square around the circle as drawn."""
+        r = self.drawn_radius
         return Rect(self.center.x - r, self.center.y - r, 2 * r, 2 * r)
 
     @override
@@ -678,7 +685,7 @@ class CounterMarker(Annotation):
     @override
     def hit_test(self, point: Point, tolerance: float) -> bool:
         """Return True inside the circle."""
-        return point.distance_to(self.center) <= self.radius + tolerance
+        return point.distance_to(self.center) <= self.drawn_radius + tolerance
 
     @override
     def translated(self, delta: Point) -> Self:

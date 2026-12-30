@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
     QFrame,
+    QMainWindow,
     QSizePolicy,
     QToolButton,
     QWidget,
@@ -365,8 +366,9 @@ class OverflowRow(QWidget):
             kind in (QEvent.Type.MouseButtonPress, QEvent.Type.TouchBegin)
             and isinstance(event, QPointerEvent)
             and isinstance(watched, QWidget)
-            # Color menus and font lists opened from the panel are other windows
-            and watched.window() is self.window()
+            # In any editor, but not in color menus and font lists, which the
+            # panel opens as windows of their own
+            and isinstance(watched.window(), QMainWindow)
             and watched is not self.more
             # By place, since the window also gets presses the panel didn't use
             and not self._covers(event.points()[0].globalPosition().toPoint())

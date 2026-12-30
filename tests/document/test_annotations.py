@@ -328,6 +328,10 @@ class TestCounterMarker:
         smallest = marker.with_style(replace(style, font_size=5))
         assert smallest.radius == 7.5
         assert smallest.with_style(style).radius == 30
+        speck = replace(marker, radius=8).with_style(replace(style, font_size=6))
+        assert speck.rect == Rect(14, 14, 12, 12)
+        assert speck.hit_test(Point(25, 20), 0)
+        assert speck.with_style(style).radius == pytest.approx(8)
         assert marker.with_style(replace(style, width=9)).radius == 30
         tiny = replace(marker, radius=3)
         assert tiny.with_style(replace(style, width=9)).radius == 3

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -250,6 +252,39 @@ class TestStyleOptions:
             user.window.windowHandle(), Qt.MouseButton.LeftButton, NO_MODS, corner
         )
 
+        assert style_row.is_open
+
+    def test_click_in_another_editor_closes_the_panel(
+        self,
+        user: User,
+        style_row: OverflowRow,
+        open_editor: Callable[[QImage], User],
+        sample_image: QImage,
+    ) -> None:
+        """UX-G-09: a click in any editor counts as a click elsewhere."""
+        other = open_editor(sample_image)
+        press(style_row.more)
+
+        other.click((60, 200))
+
+        assert user.window.isVisible()
+        assert not style_row.is_open
+
+    def test_choosing_a_color_from_the_panel_keeps_it_open(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """A menu opened from the panel is part of using it."""
+        user.window.resize(400, 500)
+        QApplication.processEvents()
+        press(style_row.more)
+        menu = button(user, "Outline color").menu()
+        assert menu is not None
+        menu.popup(QPoint(0, 0))
+
+        at = menu.actionGeometry(menu.actions()[1]).center()
+        QTest.mouseClick(menu, Qt.MouseButton.LeftButton, NO_MODS, at)
+
+        assert not user.window.session.styles.get(ToolId.TEXT).outline.is_transparent
         assert style_row.is_open
 
     def test_moves_while_open_ignore_the_panel(
