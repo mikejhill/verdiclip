@@ -101,6 +101,8 @@ __all__ = ["CloseApproval", "EditorOptions", "EditorWindow"]
 ANNOTATION_MIME: Final = "application/x-verdiclip-annotations+json"
 STATUS_TIMEOUT_MS: Final = 4000
 LAST_TAB_NUMBER: Final = 9
+# Room for the panels of controls that don't fit in the bars
+MINIMUM_SIZE: Final = (400, 360)
 TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
@@ -745,6 +747,7 @@ class EditorWindow(QMainWindow):
         self._style_bar.style_changed.connect(self._on_style_changed)
         self._style_bar.format_toggled.connect(self._on_format_toggled)
         self._style_bar.auto_fit_toggled.connect(self._on_auto_fit_toggled)
+        self.setMinimumSize(*MINIMUM_SIZE)
         self.resize(900, 650)
 
     def _add_action(

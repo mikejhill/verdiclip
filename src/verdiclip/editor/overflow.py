@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from typing import Final, override
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, Signal
-from PySide6.QtGui import QKeyEvent, QResizeEvent
+from PySide6.QtGui import QHideEvent, QKeyEvent, QPointerEvent, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QBoxLayout,
@@ -26,6 +26,12 @@ LINE_ROOM: Final = 9
 PANEL_PADDING: Final = 6
 # Between the bar and its panel, and the least room kept at the window's edges
 PANEL_GAP: Final = 2
+# After these, controls may need a different height
+RESIZING_EVENTS: Final = (
+    QEvent.Type.LayoutRequest,
+    QEvent.Type.StyleChange,
+    QEvent.Type.FontChange,
+)
 MORE_TIP: Final = "More options"
 
 
@@ -91,6 +97,7 @@ class OverflowRow(QWidget):
         self._hidden: list[ControlGroup] = []
         self._closes_on_choice = closes_on_choice
         self._arranging = False
+        self._thickness: int | None = None  # Measuring every control is slow
         self.more = QToolButton(self)
         self.more.setObjectName("more")
         self.more.setCheckable(True)
@@ -112,7 +119,7 @@ class OverflowRow(QWidget):
         group = ControlGroup(widgets, way, line=line)
         group.setParent(self)
         self._groups.append(group)
-        self.arrange()
+        self._thickness = None
         return group
 
     def set_wanted(self, group: ControlGroup, *, wanted: bool) -> None:
@@ -136,8 +143,10 @@ class OverflowRow(QWidget):
 
         It counts groups that don't apply now, so the bar never changes size.
         """
-        sizes = [self._across(self._size(g)) for g in self._groups]
-        return max([*sizes, self._across(self._size(self.more))])
+        if self._thickness is None:
+            sizes = [self._size(w) for w in (*self._groups, self.more)]
+            self._thickness = max(self._across(size) for size in sizes)
+        return self._thickness
 
     @override
     def sizeHint(self) -> QSize:
@@ -159,15 +168,30 @@ class OverflowRow(QWidget):
         self.arrange()
 
     @override
+    def showEvent(self, event: QShowEvent) -> None:
+        """Lay out once, when the row is first seen, however it was filled."""
+        super().showEvent(event)
+        self.arrange()
+
+    @override
+    def hideEvent(self, event: QHideEvent) -> None:
+        """Close the panel with its window, which ends the watch on the app."""
+        super().hideEvent(event)
+        self.close_panel()
+
+    @override
     def event(self, event: QEvent) -> bool:
         """Lay out again when a control's size changes, such as a new label."""
+        if event.type() in RESIZING_EVENTS:
+            self._thickness = None
         if event.type() == QEvent.Type.LayoutRequest:
             self.arrange()
         return super().event(event)
 
     def arrange(self) -> None:
         """Place the groups that fit in the bar and the rest in the panel."""
-        if self._arranging:  # Moving a group posts more layout events
+        # Moving a group posts more layout events, and showing the row arranges it
+        if self._arranging or not self.isVisible():
             return
         self._arranging = True
         try:
@@ -242,7 +266,9 @@ class OverflowRow(QWidget):
         edge = 2 * (PANEL_PADDING + 1)
         thick = self.thickness()
         # Beside the tools it stays below the other bars, in more columns if need be
-        room = self.height() if self._upright else window.width() - 2 * PANEL_GAP
+        room = window.width() - 2 * PANEL_GAP
+        if self._upright:
+            room = self.more.geometry().bottom() + 1
         lines = self._wrapped(room - edge)
         length = 0
         for index, line in enumerate(lines):
@@ -337,15 +363,20 @@ class OverflowRow(QWidget):
             return True
         if (
             kind in (QEvent.Type.MouseButtonPress, QEvent.Type.TouchBegin)
+            and isinstance(event, QPointerEvent)
             and isinstance(watched, QWidget)
             # Color menus and font lists opened from the panel are other windows
             and watched.window() is self.window()
             and watched is not self.more
-            and watched is not self.panel
-            and not self.panel.isAncestorOf(watched)
+            # By place, since the window also gets presses the panel didn't use
+            and not self._covers(event.points()[0].globalPosition().toPoint())
         ):
             self.close_panel()
         return False
+
+    def _covers(self, at: QPoint) -> bool:
+        """Return True if the global position ``at`` is on the panel."""
+        return self.panel.rect().contains(self.panel.mapFromGlobal(at))
 
     def choice_made(self) -> None:
         """Close the panel after a choice, where one choice is all it is for."""

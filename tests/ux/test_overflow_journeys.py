@@ -14,15 +14,22 @@ from PySide6.QtWidgets import (
     QToolButton,
     QWidget,
 )
-from tests.ux.conftest import User
+from pytestqt.qtbot import QtBot
+from tests.ux.conftest import NO_MODS, User
 
+from verdiclip.document.style import Style
+from verdiclip.editor.contracts import EditorOptions
+from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.session import ToolId
+from verdiclip.editor.style_bar import FIELD_LAYOUT, TextFit
+from verdiclip.output.delivery import ImageDelivery
+from verdiclip.settings import OutputSettings
 
 pytestmark = pytest.mark.ux
 
 NARROW = (620, 500)
-SHORT = (900, 330)
+SHORT = (900, 360)
 
 
 def row_of(user: User, bar_title: str) -> OverflowRow:
@@ -180,7 +187,7 @@ class TestStyleOptions:
         self, user: User, style_row: OverflowRow
     ) -> None:
         """Options that don't fit in one line go on the next."""
-        user.window.resize(320, 500)
+        user.window.resize(400, 500)
         QApplication.processEvents()
         press(style_row.more)
 
@@ -193,11 +200,11 @@ class TestStyleOptions:
         self, user: User, style_row: OverflowRow
     ) -> None:
         """Lines between groups count when the panel is wrapped again."""
-        user.window.resize(320, 500)
+        user.window.resize(400, 500)
         QApplication.processEvents()
         press(style_row.more)
 
-        for width in range(320, 560, 4):
+        for width in range(400, 640, 4):
             user.window.resize(width, 500)
             QApplication.processEvents()
             panel = area(user, style_row.panel)
@@ -218,6 +225,32 @@ class TestStyleOptions:
 
         assert user.window.isVisible()
         assert not style_row.panel.isVisible()
+
+    def test_hiding_the_window_closes_the_panel(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """A window that comes back does so without a stale panel."""
+        press(style_row.more)
+
+        user.window.hide()
+        user.window.show()
+
+        assert not style_row.is_open
+        assert not style_row.panel.isVisible()
+
+    def test_click_between_the_options_keeps_the_panel_open(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """A press on the panel's own surface is not a press elsewhere."""
+        press(style_row.more)
+        corner = area(user, style_row.panel).topLeft() + QPoint(3, 3)
+
+        # Through the native window, which passes on what the panel ignores
+        QTest.mouseClick(
+            user.window.windowHandle(), Qt.MouseButton.LeftButton, NO_MODS, corner
+        )
+
+        assert style_row.is_open
 
     def test_moves_while_open_ignore_the_panel(
         self, user: User, style_row: OverflowRow
@@ -320,6 +353,28 @@ class TestHiddenTools:
                 if image.pixelColor(x, y).alpha() == 255
             }
             assert drawn == {ink.name()}
+
+
+@pytest.mark.parametrize("large", [False, True])
+def test_smallest_window_fits_both_panels(
+    user: User, qtbot: QtBot, output_settings: OutputSettings, *, large: bool
+) -> None:
+    """UX-G-09: no hidden control is out of reach, whatever the window's size."""
+    window = create_editor_window(
+        user.window.session,
+        ImageDelivery(output_settings),
+        EditorOptions(large_controls=large),
+    )
+    qtbot.addWidget(window)
+    window.resize(1, 1)
+    window.show()
+    window.activate_tool(ToolId.TEXT)
+    window._style_bar.show_for(FIELD_LAYOUT[ToolId.TEXT], Style(), TextFit.FIXED)
+    for row in window.findChildren(OverflowRow):
+        press(row.more)
+        panel = QRect(row.panel.mapTo(window, QPoint(0, 0)), row.panel.size())
+        assert row.is_open
+        assert window.rect().contains(panel)
 
 
 def test_bars_leave_the_height_to_the_image(user: User) -> None:
