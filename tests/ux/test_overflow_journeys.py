@@ -212,7 +212,8 @@ class TestStyleOptions:
             panel = area(user, style_row.panel)
             assert user.window.rect().contains(panel), width
             for group in style_row.hidden_groups:
-                assert panel.contains(area(user, group)), width
+                for widget in group.widgets:
+                    assert panel.contains(area(user, widget)), width
 
     def test_closing_the_last_tab_closes_the_panel(
         self, user: User, style_row: OverflowRow
@@ -299,6 +300,18 @@ class TestStyleOptions:
         assert style_row.is_open
 
 
+def test_font_list_has_room_for_long_names(user: User) -> None:
+    """The font list keeps its full width even where Qt asks for less."""
+    user.window.resize(1200, 700)
+    user.key(Qt.Key.Key_T)
+    QApplication.processEvents()
+
+    fonts = row_of(user, "Style").findChildren(QFontComboBox)[0]
+
+    least = min(fonts.minimumSizeHint().width(), fonts.maximumWidth())
+    assert fonts.width() >= least
+
+
 class TestLines:
     """Lines between groups of controls."""
 
@@ -344,8 +357,9 @@ class TestHiddenTools:
         assert panel.bottom() == more.bottom()
         assert panel.top() >= area(user, tool_row).top()
         for group in tool_row.hidden_groups:
-            assert group.isVisible()
-            assert panel.contains(area(user, group))
+            for widget in group.widgets:
+                assert widget.isVisible()
+                assert panel.contains(area(user, widget))
 
     def test_choosing_a_tool_closes_the_panel(
         self, user: User, tool_row: OverflowRow

@@ -13,7 +13,6 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, Signal
 from PySide6.QtGui import QHideEvent, QKeyEvent, QPointerEvent, QResizeEvent, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
-    QBoxLayout,
     QFrame,
     QMainWindow,
     QSizePolicy,
@@ -36,45 +35,93 @@ RESIZING_EVENTS: Final = (
 MORE_TIP: Final = "More options"
 
 
-class ControlGroup(QWidget):
-    """Controls that stay together, such as a label and its field."""
+class ControlGroup:
+    """Controls that stay together, such as a label and its field.
+
+    Not a widget, since each one makes every editor window slower to open.
+    """
 
     def __init__(
-        self, widgets: Sequence[QWidget], direction: QBoxLayout.Direction, *, line: bool
+        self, widgets: Sequence[QWidget], *, line: bool, upright: bool
     ) -> None:
-        super().__init__()
         self.wanted = True
+        self.widgets = tuple(widgets)
         self.starts_section = line
-        self._upright = direction is QBoxLayout.Direction.TopToBottom
-        layout = QBoxLayout(direction, self)
-        layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(SPACING)
-        self._line = QFrame()
-        self._line.setObjectName("rule" if self._upright else "divider")
-        if self._upright:
-            self._line.setFixedHeight(LINE_ROOM)
-        else:
-            self._line.setFixedWidth(LINE_ROOM)
-        layout.addWidget(self._line)
-        for widget in widgets:
-            layout.addWidget(widget)
+        self._upright = upright
+        self._line: QFrame | None = None
+        self._sizes: list[QSize] = []  # Measuring a control is slow
+        if line:
+            self._line = QFrame()
+            self._line.setObjectName("rule" if upright else "divider")
 
     @property
     def has_line(self) -> bool:
         """True when a line sets this group off from the one before it."""
-        return not self._line.isHidden()
+        return self._line is not None and not self._line.isHidden()
+
+    def move_to(self, home: QWidget) -> None:
+        """Make the controls children of ``home``, if they aren't already."""
+        for widget in (*self.widgets, self._line):
+            if widget is not None and widget.parentWidget() is not home:
+                widget.setParent(home)
+
+    def set_shown(self, *, shown: bool) -> None:
+        """Show or hide the controls; ``place`` shows the line."""
+        for widget in self.widgets:
+            if widget.isHidden() == shown:
+                widget.setVisible(shown)
+        if not shown and self._line is not None:
+            self._line.hide()
 
     def size_needed(self, *, line: bool) -> QSize:
-        """Return the size with or without its line, whichever shows now."""
-        needed = self.sizeHint()
-        if (line and self.starts_section) == self.has_line:
-            return needed
-        change = (LINE_ROOM + SPACING) * (1 if line else -1)
-        return needed + (QSize(0, change) if self._upright else QSize(change, 0))
+        """Return the size of the controls, and of the line if one goes before."""
+        sizes = self._measured()
+        gaps = SPACING * (len(sizes) - 1)
+        if line and self._line is not None:
+            gaps += LINE_ROOM + SPACING
+        widths, heights = [z.width() for z in sizes], [z.height() for z in sizes]
+        if self._upright:
+            return QSize(max(widths), sum(heights) + gaps)
+        return QSize(sum(widths) + gaps, max(heights))
 
-    def show_line(self, *, shown: bool) -> None:
-        """Show the line before the group, if it starts a section."""
-        self._line.setVisible(shown and self.starts_section)
+    def place(self, at: QPoint, thick: int, *, line: bool) -> None:
+        """Lay the controls out from ``at``, each ``thick`` across the bar."""
+        at = QPoint(at)
+        if self._line is not None:
+            if self._line.isHidden() == line:
+                self._line.setVisible(line)
+            if line:
+                self._put(self._line, at, LINE_ROOM, thick)
+        for widget, size in zip(self.widgets, self._measured(), strict=True):
+            length = size.height() if self._upright else size.width()
+            self._put(widget, at, length, thick)
+
+    def forget_sizes(self) -> None:
+        """Measure the controls again, since their contents may have changed."""
+        self._sizes = []
+
+    def _measured(self) -> list[QSize]:
+        """Return the size each control needs."""
+        if not self._sizes:
+            self._sizes = [self.size_of(widget) for widget in self.widgets]
+        return self._sizes
+
+    def _put(self, widget: QWidget, at: QPoint, length: int, thick: int) -> None:
+        """Give ``widget`` its place and move ``at`` past it."""
+        size = QSize(thick, length) if self._upright else QSize(length, thick)
+        widget.setGeometry(QRect(at, size))
+        if self._upright:
+            at.setY(at.y() + length + SPACING)
+        else:
+            at.setX(at.x() + length + SPACING)
+
+    @staticmethod
+    def size_of(widget: QWidget) -> QSize:
+        """Return the size ``widget`` needs, style sheet included."""
+        widget.ensurePolished()
+        # A font list's least size can exceed the size it asks for
+        least = widget.minimumSizeHint().expandedTo(widget.minimumSize())
+        return widget.sizeHint().expandedTo(least).boundedTo(widget.maximumSize())
 
 
 class OverflowRow(QWidget):
@@ -98,7 +145,7 @@ class OverflowRow(QWidget):
         self._hidden: list[ControlGroup] = []
         self._closes_on_choice = closes_on_choice
         self._arranging = False
-        self._thickness: int | None = None  # Measuring every control is slow
+        self._thickness: int | None = None
         self.more = QToolButton(self)
         self.more.setObjectName("more")
         self.more.setCheckable(True)
@@ -115,10 +162,8 @@ class OverflowRow(QWidget):
 
     def add_group(self, *widgets: QWidget, line: bool = True) -> ControlGroup:
         """Add ``widgets`` as one group, with a ``line`` before it if not first."""
-        ways = QBoxLayout.Direction
-        way = ways.TopToBottom if self._upright else ways.LeftToRight
-        group = ControlGroup(widgets, way, line=line)
-        group.setParent(self)
+        group = ControlGroup(widgets, line=line, upright=self._upright)
+        group.move_to(self)
         self._groups.append(group)
         self._thickness = None
         return group
@@ -145,7 +190,8 @@ class OverflowRow(QWidget):
         It counts groups that don't apply now, so the bar never changes size.
         """
         if self._thickness is None:
-            sizes = [self._size(w) for w in (*self._groups, self.more)]
+            sizes = [g.size_needed(line=False) for g in self._groups]
+            sizes.append(ControlGroup.size_of(self.more))
             self._thickness = max(self._across(size) for size in sizes)
         return self._thickness
 
@@ -157,7 +203,7 @@ class OverflowRow(QWidget):
     @override
     def minimumSizeHint(self) -> QSize:
         """Return room for the "more" button alone."""
-        length = self._along(self._size(self.more))
+        length = self._along(ControlGroup.size_of(self.more))
         return self._sized(length, self.thickness())
 
     # Layout
@@ -166,13 +212,13 @@ class OverflowRow(QWidget):
     def resizeEvent(self, event: QResizeEvent) -> None:
         """Move groups between the bar and the panel to fit the new length."""
         super().resizeEvent(event)
-        self.arrange()
+        self._arrange()
 
     @override
     def showEvent(self, event: QShowEvent) -> None:
         """Lay out once, when the row is first seen, however it was filled."""
         super().showEvent(event)
-        self.arrange()
+        self._arrange()
 
     @override
     def hideEvent(self, event: QHideEvent) -> None:
@@ -184,12 +230,23 @@ class OverflowRow(QWidget):
     def event(self, event: QEvent) -> bool:
         """Lay out again when a control's size changes, such as a new label."""
         if event.type() in RESIZING_EVENTS:
-            self._thickness = None
+            self._forget_sizes()
         if event.type() == QEvent.Type.LayoutRequest:
             self.arrange()
         return super().event(event)
 
     def arrange(self) -> None:
+        """Lay out again after the controls or their contents changed."""
+        self._forget_sizes()
+        self._arrange()
+
+    def _forget_sizes(self) -> None:
+        """Measure every control again when it is next laid out."""
+        self._thickness = None
+        for group in self._groups:
+            group.forget_sizes()
+
+    def _arrange(self) -> None:
         """Place the groups that fit in the bar and the rest in the panel."""
         # Moving a group posts more layout events, and showing the row arranges it
         if self._arranging or not self.isVisible():
@@ -198,15 +255,17 @@ class OverflowRow(QWidget):
         try:
             for group in self._groups:
                 if not group.wanted:
-                    group.hide()
+                    group.set_shown(shown=False)
             shown = self.shown_groups
             fitting = self._count_fitting(shown)
             self._hidden = shown[fitting:]
             for index, group in enumerate(shown):
-                self._adopt(group, self if index < fitting else self.panel)
+                group.move_to(self if index < fitting else self.panel)
+                group.set_shown(shown=True)
             end = self._place_line(shown[:fitting], QPoint(0, 0), self.thickness())
-            size = self._size(self.more)
-            self.more.setVisible(bool(self._hidden))
+            size = ControlGroup.size_of(self.more)
+            if self.more.isHidden() == bool(self._hidden):
+                self.more.setVisible(bool(self._hidden))
             self._mark_more()
             if self._upright:
                 self.more.setGeometry(0, end, self.width(), size.height())
@@ -225,7 +284,8 @@ class OverflowRow(QWidget):
         holds = self._closes_on_choice and any(
             button.isChecked()
             for group in self._hidden
-            for button in group.findChildren(QToolButton)
+            for button in group.widgets
+            if isinstance(button, QToolButton)
         )
         if self.more.property("holdsChoice") != holds:
             self.more.setProperty("holdsChoice", holds)
@@ -244,20 +304,17 @@ class OverflowRow(QWidget):
             ends.append(end)
         if not ends or ends[-1] <= room:
             return len(shown)
-        room -= self._along(self._size(self.more)) + SPACING
+        room -= self._along(ControlGroup.size_of(self.more)) + SPACING
         return sum(e <= room for e in ends)
 
     def _place_line(self, groups: list[ControlGroup], at: QPoint, thick: int) -> int:
         """Lay ``groups`` end to end from ``at``; return where the next would go."""
         pos = at.y() if self._upright else at.x()
         for index, group in enumerate(groups):
-            group.show_line(shown=index > 0)
-            length = self._along(self._size(group))
-            if self._upright:
-                group.setGeometry(at.x(), pos, thick, length)
-            else:
-                group.setGeometry(pos, at.y(), length, thick)
-            pos += length + SPACING
+            line = index > 0
+            start = QPoint(at.x(), pos) if self._upright else QPoint(pos, at.y())
+            group.place(start, thick, line=line)
+            pos += self._along(group.size_needed(line=line)) + SPACING
         return pos
 
     def _place_panel(self) -> None:
@@ -308,13 +365,6 @@ class OverflowRow(QWidget):
             lines[-1].append(group)
             used += length
         return lines
-
-    @staticmethod
-    def _adopt(group: ControlGroup, home: QWidget) -> None:
-        """Put ``group`` in ``home``, leaving it alone if it is there already."""
-        if group.parentWidget() is not home:
-            group.setParent(home)
-        group.show()
 
     # The panel
 
@@ -386,12 +436,6 @@ class OverflowRow(QWidget):
             self.close_panel()
 
     # Orientation
-
-    @staticmethod
-    def _size(widget: QWidget) -> QSize:
-        """Return the size ``widget`` needs, style sheet included."""
-        widget.ensurePolished()
-        return widget.sizeHint().expandedTo(widget.minimumSize())
 
     def _along(self, size: QSize) -> int:
         """Return ``size`` measured along the bar."""
