@@ -268,7 +268,7 @@ class Tool(ABC):
         """Back out one level for ``Esc``; return True if anything was undone.
 
         Tools abandon an unfinished gesture here. Leaving the tool itself is
-        the canvas's job (see ``CanvasView._handle_escape``).
+        the canvas's job (see ``CanvasView.step_back``).
         """
         return False
 

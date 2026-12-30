@@ -716,6 +716,15 @@ class CounterMarker(Annotation):
         )
         return replace(self, radius=radius)
 
+    @override
+    def with_style(self, style: Style) -> Self:
+        """Return a copy drawn with ``style``; the circle grows with its number."""
+        scale = style.font_size / self.style.font_size
+        radius = self.radius
+        if scale != 1:
+            radius = max(MIN_COUNTER_RADIUS, radius * scale)
+        return replace(self, style=style, radius=radius)
+
     def with_label(self, label: str) -> Self:
         """Return a copy showing ``label``."""
         return replace(self, label=label)

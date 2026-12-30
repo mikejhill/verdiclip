@@ -23,9 +23,10 @@ window state, or text the user can read — never internal state.
 | UX-G-06 | Closing an editor whose current image hasn't been saved to a file or copied to the clipboard asks: **Save** (`S`, `Enter`) / **Don't save** (`N`) / **Cancel** (`Esc`). The question matches what would be lost: "Save changes to “&lt;file&gt;”" for an image opened from or saved to a file, "has changed since you copied it" for a copied screenshot with newer edits, and "hasn't been saved or copied" otherwise. This includes a fresh capture with no edits (unless an after-capture action already saved or copied it); an image opened from a file starts as saved. The prompt can be turned off in Settings → Editor (on by default) and the change applies to open editors immediately. |
 | UX-G-07 | Window chrome never jumps: switching tools or selecting items never changes the toolbar height or moves the canvas. |
 | UX-G-08 | Light, dark, or match-Windows theme applies to every window immediately, including toolbar icons. Controls stay legible after any switch (checked boxes show the accent fill in either mode), including when Windows changes mode under match-Windows. |
-| UX-G-09 | A toolbar too long for the window ends in a `»` button; clicking it shows every hidden control in a panel over the canvas, and clicking it again hides them. |
+| UX-G-09 | A toolbar too long for the window ends in a `»` button as large as its neighbors. Clicking it shows every hidden control at once, without animation, in a bordered panel over the canvas: right-aligned below the style bar, or beside the tools. Clicking the button again, clicking elsewhere (which still does its own job) or `Esc` closes it. Choosing a tool in it also closes it; style options leave it open. |
 | UX-G-10 | Capture owns input through one lifecycle: hotkeys freeze pixels and target geometry before dismissing VerdiClip's transient popups, while tray Capture commands dismiss their initiating menu before freezing. Both release widget grabs and begin selection or delivery after the current event dispatch unwinds. Repeated requests coalesce until completion or cancellation. Settings, About, messages, file pickers, and editor windows remain open; a dialog blocks only its parent editor. A popup that refuses dismissal or input reacquired during handoff gives a retryable error. See [Capture input ownership](capture-input.md) for the invariant and native regression evidence. |
 | UX-G-12 | Every window shares one look, specified in [Visual design](visual-design.md). Text reaches 4.5:1 contrast and the edges that identify a control 3:1, in both themes. While a Windows contrast theme is on, its colors and native controls are used instead. |
+| UX-G-13 | The bars above the image are compact: menus, style bar and tabs together are at most 110 px high, except with large touch controls. |
 
 Brand requirement **UX-G-11**: editor and tray use the same emerald tile,
 white V, and mint capture corners. The icon retains transparent padding and
@@ -53,7 +54,9 @@ Consequences:
 - Choosing a tool (shortcut or toolbar) never changes the selection. Only
   clicking, `Esc`, `Ctrl+A`, and creating or deleting items do.
 - Focus in the style bar is returned to the canvas by the first `Esc`, before
-  any level is left.
+  any level is left. An open `»` panel likewise takes one `Esc` to close.
+- Focus on a tab or a toolbar button is not a level: `Esc` there acts as it does
+  on the canvas.
 
 ## Editor tabs
 
@@ -169,6 +172,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-TL-14 | Text: drag | A fixed-size text box of the dragged size, clamped to the image, opens for typing with no placeholder hint; text wraps inside it. `Esc` or clicking elsewhere finishes typing and keeps the box, even when empty. Dragging a handle of selected text also fixes its size. With fixed text selected, the style bar offers horizontal (left, center, right) and vertical (top, middle, bottom) alignment, and **Auto-fit** sizes the box back to its text. |
 | UX-TL-15 | Text outline and shadows | Text boxes take an outline color (none by default) and width. Text boxes and rectangles have a **Shadow** toggle that draws a soft drop shadow below and to the right; text with no background or outline shadows its letters. |
 | UX-TL-16 | While typing text or a box label, select words and press `Ctrl+B` / `Ctrl+I` / `Ctrl+U`, or the style bar's **B** / **I** / **U** | Only the selected words become bold / italic / underlined (pressing again removes it); with nothing selected the key switches the format for what is typed next. The bar's buttons show the format of the selection or caret while typing. With an annotation selected and no editor open, the buttons format all of its text and clear that format's per-word overrides (other per-word formats stay). Formatting survives editing, copy/paste, undo, and export. |
+| UX-TL-17 | Change the font size with a counter selected | The number and its circle grow or shrink in proportion, around the same center, as one undo step per change. New counters use the new size. |
 
 ## Editor: selection and manipulation
 
@@ -183,7 +187,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-SEL-12 | Choose a tool, or select something | The style bar begins with what its controls apply to: the tool, the selected item's kind, or how many items are selected. With the Select tool and nothing selected it says to select an annotation. Color menus list colors by name. |
 | UX-SEL-07 | Change stroke/fill/width/font with a selection | The selected annotations change (one undo step) and the value becomes the default for new annotations. With no selection, only the default changes. |
 | UX-SEL-08 | `Ctrl+C` then `Ctrl+V` with a selection | Copies of the annotations appear offset by 10 px and become the selection. Works between editor windows. |
-| UX-SEL-09 | `Esc` | Steps down the [Keyboard model](#keyboard-model): finish typing → abandon the gesture or crop frame → leave a drawing tool for Select and clear the selection together → in Select, clear the selection. Focus in the style bar is returned to the canvas first. |
+| UX-SEL-09 | `Esc` | Steps down the [Keyboard model](#keyboard-model): finish typing → abandon the gesture or crop frame → leave a drawing tool for Select and clear the selection together → in Select, clear the selection. An open `»` panel closes first, and focus in the style bar is returned to the canvas first. With focus anywhere else, such as on a tab, the same press returns focus and steps down. |
 | UX-SEL-10 | `Ctrl+]` / `Ctrl+[`, or Edit → Bring forward / Send backward; `Ctrl+Shift+]` / `Ctrl+Shift+[`, or Edit → Bring to front / Send to back | The selection moves one step up or down the stack, or all the way to the top or bottom; selected annotations keep their order relative to each other. One undo step; at the end of the stack nothing changes and no step is added. |
 | UX-SEL-11 | Change a tool's color, fill, width, or font (directly or via a selected item) | The choice is remembered for that tool and used by every later editor, including after restarting. Changing editor defaults in Settings resets the remembered choices. |
 

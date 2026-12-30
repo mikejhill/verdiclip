@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Final
@@ -31,8 +31,8 @@ from PySide6.QtWidgets import (
 from verdiclip.document.annotations import AnnotationKind
 from verdiclip.document.rich_text import TextAttr, TextFormat
 from verdiclip.document.style import TRANSPARENT, Color, HAlign, Style, VAlign
-from verdiclip.editor.chrome import BAR_PADDING
 from verdiclip.editor.icons import IconFactory, cached_pixmap
+from verdiclip.editor.overflow import ControlGroup, OverflowRow
 from verdiclip.editor.session import ToolId
 from verdiclip.render.renderer import QtConvert
 
@@ -63,6 +63,8 @@ PALETTE: Final = (
 LABEL_MARGINS: Final = (8, 0, 2, 0)
 # Icon size for color swatches and the bar's toggle buttons
 SWATCH_SIZE: Final = 18
+# What a number field needs beside its digits: its padding, frame, and arrows
+NUMBER_FRAME: Final = 38
 
 
 class StyleField(StrEnum):
@@ -257,6 +259,9 @@ class StyleBar(QToolBar):
         self._font_size.setRange(6, 200)
         for field in (self._width, self._font, self._font_size):
             field.setMinimumSize(target, target)
+        for number in (self._width, self._font_size):
+            digits = number.fontMetrics().horizontalAdvance("000")
+            number.setFixedWidth(max(target, digits + NUMBER_FRAME))
         self._bold = QAction("B", self)
         self._italic = QAction("I", self)
         self._underline = QAction("U", self)
@@ -273,7 +278,8 @@ class StyleBar(QToolBar):
         self._v_align = {
             v: QAction(tip, self) for v, (_, tip) in _V_ALIGN_ICONS.items()
         }
-        self._actions: dict[StyleField, list[QAction]] = {}
+        self.row = OverflowRow()
+        self._groups: dict[StyleField, list[ControlGroup]] = {}
         self._build()
         self.set_icons(IconFactory(self.palette().windowText().color()))
         self.show_for(FieldLabels(), Style())
@@ -286,14 +292,6 @@ class StyleBar(QToolBar):
             action.setIcon(icons.style(_H_ALIGN_ICONS[h][0]))
         for v, action in self._v_align.items():
             action.setIcon(icons.style(_V_ALIGN_ICONS[v][0]))
-
-    def tallest_height(self) -> int:
-        """Return the bar height with every field shown (so it never resizes)."""
-        widgets = [self.widgetForAction(action) for action in self.actions()]
-        for widget in widgets:
-            widget.ensurePolished()  # Style sheets set sizes, even before showing
-        tallest = max(max(w.sizeHint().height(), w.minimumHeight()) for w in widgets)
-        return tallest + 2 * BAR_PADDING
 
     def show_for(
         self, labels: FieldLabels, style: Style, fit: TextFit = TextFit.NONE
@@ -310,10 +308,9 @@ class StyleBar(QToolBar):
                 fields.add(StyleField.AUTO_FIT)
             if fit is TextFit.FIXED:
                 fields.add(StyleField.ALIGN)
-            for field, actions in self._actions.items():
-                for action in actions:
-                    action.setVisible(field in fields)
-            self._drop_last_separator()
+            for field, groups in self._groups.items():
+                for group in groups:
+                    self.row.set_wanted(group, wanted=field in fields)
             self._stroke_label.setText(labels.stroke)
             self._fill_label.setText(labels.fill)
             self._outline_label.setText(labels.outline)
@@ -331,19 +328,15 @@ class StyleBar(QToolBar):
             self.show_text_format(TextFormat.of(style))
         finally:
             self._updating = False
-
-    def _drop_last_separator(self) -> None:
-        """Hide the separator after the last group: it separates nothing."""
-        shown = [a for a in self.actions() if a.isVisible()]
-        if shown[-1].isSeparator():
-            shown[-1].setVisible(False)
+        self.row.arrange()
 
     def describe(self, subject: str, note: str = "") -> None:
         """Name what the controls belong to, with ``note`` where there are none."""
         self._subject.setText(subject)
         self._note.setText(note)
-        self._subject_end.setVisible(bool(subject))
-        self._note_action.setVisible(bool(note))
+        self.row.set_wanted(self._subject_group, wanted=bool(subject))
+        self.row.set_wanted(self._note_group, wanted=bool(note))
+        self.row.arrange()
 
     def show_text_format(self, fmt: TextFormat) -> None:
         """Check B, I, and U as ``fmt`` has them (the words being typed)."""
@@ -359,9 +352,9 @@ class StyleBar(QToolBar):
 
     def _build(self) -> None:
         """Add widgets and wire their edits."""
-        self.addWidget(self._subject)
-        self._subject_end = self.addSeparator()
-        self._note_action = self.addWidget(self._note)
+        self.addWidget(self.row)
+        self._subject_group = self.row.add_group(self._subject)
+        self._note_group = self.row.add_group(self._note)
         self._group(StyleField.STROKE, self._stroke_label, self._stroke)
         self._group(StyleField.FILL, self._fill_label, self._fill)
         self._group(StyleField.OUTLINE, self._outline_label, self._outline)
@@ -381,16 +374,14 @@ class StyleBar(QToolBar):
             action.setFont(font)
             action.setCheckable(True)
             action.setToolTip(tips[attr])
-            self.addAction(action)
-            self._actions[StyleField.FONT].append(action)
             action.toggled.connect(lambda on, attr=attr: self._emit_format(attr, on=on))
-        self._actions[StyleField.FONT].append(self.addSeparator())
+        formats = self._buttons(self._formats.values())
+        self._groups[StyleField.FONT].append(self.row.add_group(*formats, line=False))
         self._toggle(StyleField.SHADOW, self._shadow, "Drop shadow")
         self._toggle(StyleField.AUTO_FIT, self._auto_fit, "Size the box to its text")
-        self._actions[StyleField.ALIGN] = [
-            *self._choices(self._h_align.values()),
-            self.addSeparator(),
-            *self._choices(self._v_align.values()),
+        self._groups[StyleField.ALIGN] = [
+            self._choices(self._h_align),
+            self._choices(self._v_align),
         ]
         self._stroke.setToolTip("Line or text color")
         self._fill.setToolTip("Fill color")
@@ -428,30 +419,38 @@ class StyleBar(QToolBar):
         )
 
     def _group(self, field: StyleField, *widgets: QWidget) -> None:
-        """Add ``widgets`` and remember their actions for show/hide."""
+        """Add ``widgets`` as the group shown for ``field``."""
         for widget in widgets:
             if isinstance(widget, QLabel):
                 widget.setContentsMargins(*LABEL_MARGINS)
-        actions = [self.addWidget(w) for w in widgets]
-        actions.append(self.addSeparator())
-        self._actions[field] = actions
+        self._groups[field] = [self.row.add_group(*widgets)]
 
     def _toggle(self, field: StyleField, action: QAction, tip: str) -> None:
         """Add a checkable icon ``action`` shown for ``field``."""
         action.setCheckable(True)
         action.setToolTip(tip)
-        self.addAction(action)
-        self._actions[field] = [action, self.addSeparator()]
+        self._group(field, *self._buttons([action]))
 
-    def _choices(self, actions: Iterable[QAction]) -> list[QAction]:
-        """Add ``actions`` as one exclusive group and return them."""
-        group = QActionGroup(self)
-        added = list(actions)
-        for action in added:
+    def _choices(
+        self, choices: Mapping[HAlign, QAction] | Mapping[VAlign, QAction]
+    ) -> ControlGroup:
+        """Add ``choices`` as one exclusive group and return it."""
+        exclusive = QActionGroup(self)
+        for action in choices.values():
             action.setCheckable(True)
-            group.addAction(action)
-            self.addAction(action)
-        return added
+            exclusive.addAction(action)
+        return self.row.add_group(*self._buttons(choices.values()))
+
+    def _buttons(self, actions: Iterable[QAction]) -> list[QToolButton]:
+        """Return a button for each of ``actions``."""
+        buttons: list[QToolButton] = []
+        for action in actions:
+            button = QToolButton()
+            button.setDefaultAction(action)
+            button.setIconSize(self.iconSize())
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # As toolbars do
+            buttons.append(button)
+        return buttons
 
     def _emit_auto_fit(self, on: bool) -> None:  # noqa: FBT001 — Qt signal payload
         """Report an auto-fit toggle unless the bar is being populated."""

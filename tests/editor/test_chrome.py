@@ -72,7 +72,8 @@ class TestChromeStyle:
 
     def test_only_touch_windows_enlarge_fields(self) -> None:
         """UX-TCH-14: fields grow to the target, counting their frame."""
-        assert ChromeStyle.field_sheet(0) == ""
+        assert "min-height: 18px;" in ChromeStyle.field_sheet(0)
+        assert "min-width" not in ChromeStyle.field_sheet(0)
         assert "min-height: 36px; min-width: 44px;" in ChromeStyle.field_sheet(44)
         assert "min-height: 44px; min-width: 44px;" in chrome(LIGHT).status_sheet(44)
         assert "min-height: 18px; min-width: 0px;" in chrome(LIGHT).status_sheet()

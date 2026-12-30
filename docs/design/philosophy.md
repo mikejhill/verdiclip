@@ -154,6 +154,7 @@ src/verdiclip/
 │   ├── inline_editors.py In-place text, counter, and box-label editors
 │   ├── resize_dialog.py Resize in pixels or percent, aspect ratio linked
 │   ├── style_bar.py     Stroke / fill / width / font controls
+│   ├── overflow.py      Lays out a bar's controls; those that don't fit go in a panel
 │   ├── style_memory.py  Remembers each tool's last style across editors and restarts
 │   ├── chrome.py, icons.py Theme-aware toolbar styling, canvas backdrop, vector icons
 │   ├── window.py        EditorWindow: actions, menus, toolbars, status bar

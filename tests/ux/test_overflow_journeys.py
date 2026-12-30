@@ -1,0 +1,282 @@
+"""Journeys through toolbars that are too long for their window (UX-G-09)."""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+from PySide6.QtGui import QColor
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import (
+    QApplication,
+    QFontComboBox,
+    QSpinBox,
+    QToolBar,
+    QToolButton,
+    QWidget,
+)
+from tests.ux.conftest import User
+
+from verdiclip.editor.overflow import OverflowRow
+from verdiclip.editor.session import ToolId
+
+pytestmark = pytest.mark.ux
+
+NARROW = (620, 500)
+SHORT = (900, 330)
+
+
+def row_of(user: User, bar_title: str) -> OverflowRow:
+    """Return the controls of the bar named ``bar_title``."""
+    bars = user.window.findChildren(QToolBar)
+    bar = next(b for b in bars if b.windowTitle() == bar_title)
+    row = bar.findChild(OverflowRow)
+    assert isinstance(row, OverflowRow)
+    return row
+
+
+def area(user: User, widget: QWidget) -> QRect:
+    """Return where ``widget`` is in the window."""
+    return QRect(widget.mapTo(user.window, QPoint(0, 0)), widget.size())
+
+
+def press(widget: QWidget) -> None:
+    """Click ``widget`` and let the window lay out."""
+    QTest.mouseClick(widget, Qt.MouseButton.LeftButton)
+    QApplication.processEvents()
+
+
+def button(user: User, tip: str) -> QToolButton:
+    """Return the button whose tooltip starts with ``tip``."""
+    buttons = user.window.findChildren(QToolButton)
+    return next(b for b in buttons if b.toolTip().startswith(tip))
+
+
+@pytest.fixture
+def style_row(user: User) -> OverflowRow:
+    """The style bar of a window too narrow for the Text tool's options."""
+    user.key(Qt.Key.Key_T)
+    user.window.resize(*NARROW)
+    QApplication.processEvents()
+    return row_of(user, "Style")
+
+
+class TestStyleOptions:
+    """Style options past the window's edge."""
+
+    def test_panel_opens_at_once_under_its_button(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """UX-G-09: hidden options show right-aligned below the bar, in a border."""
+        bold = button(user, "Bold")
+        assert style_row.more.isVisible()
+        assert not bold.isVisible()
+        canvas_before = area(user, user.window.canvas)
+
+        press(style_row.more)
+        user.snap("panel")
+
+        assert bold.isVisible()
+        panel, more = area(user, style_row.panel), area(user, style_row.more)
+        assert panel.right() == more.right()
+        assert panel.top() > more.bottom()
+        assert user.window.rect().contains(panel)
+        assert panel.contains(area(user, bold))
+        assert area(user, user.window.canvas) == canvas_before
+        shot = style_row.panel.grab().toImage()
+        ratio = shot.devicePixelRatio()
+        edge = shot.pixelColor(0, round(panel.height() * ratio / 2))
+        inside = shot.pixelColor(round(3 * ratio), round(3 * ratio))
+        assert edge == user.window.palette().dark().color()
+        assert edge != inside
+
+    def test_button_is_as_large_as_the_other_controls(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """UX-G-09: the button is as easy to hit as its neighbors."""
+        color = button(user, "Line or text color")
+
+        assert style_row.more.width() >= color.width()
+        assert style_row.more.height() >= color.height()
+        assert style_row.more.toolTip() == "More options"
+
+    def test_options_work_and_keep_the_panel_open(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """Several options can be set in one visit."""
+        press(style_row.more)
+
+        press(button(user, "Bold"))
+        press(button(user, "Drop shadow"))
+
+        style = user.window.session.styles.get(ToolId.TEXT)
+        assert (style.bold, style.shadow) == (True, True)
+        assert style_row.is_open
+
+    def test_second_click_closes(self, user: User, style_row: OverflowRow) -> None:
+        """UX-G-09: the button also closes the panel."""
+        press(style_row.more)
+        press(style_row.more)
+
+        assert not style_row.panel.isVisible()
+        assert not button(user, "Bold").isVisible()
+
+    def test_click_on_the_image_closes_and_still_counts(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """UX-G-09: a click elsewhere closes the panel and does its own job."""
+        press(style_row.more)
+
+        user.click((60, 200))
+
+        assert not style_row.is_open
+        assert user.window.canvas.editors.is_open
+
+    def test_escape_closes_the_panel_before_leaving_the_tool(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """UX-SEL-09: the panel is one level, even with the keyboard in it."""
+        press(style_row.more)
+        size = next(
+            s for s in style_row.panel.findChildren(QSpinBox) if s.maximum() == 200
+        )
+        size.setFocus()
+
+        user.key(Qt.Key.Key_Escape)
+        after_first = (style_row.is_open, user.window.canvas.hasFocus())
+        on_text = user.window.action("tool_text").isChecked()
+        user.key(Qt.Key.Key_Escape)
+
+        assert after_first == (False, True)
+        assert on_text
+        assert user.window.action("tool_select").isChecked()
+
+    def test_room_for_everything_brings_the_options_back(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """Widening the window empties the panel and hides the button."""
+        press(style_row.more)
+
+        user.window.resize(1200, 700)
+        QApplication.processEvents()
+
+        assert not style_row.more.isVisible()
+        assert not style_row.panel.isVisible()
+        assert button(user, "Bold").isVisible()
+        assert not style_row.hidden_groups
+
+    def test_panel_stays_put_and_follows_the_window(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """An open panel settles, then stays lined up as the window resizes."""
+        press(style_row.more)
+        user.window.resize(660, 500)
+        QApplication.processEvents()
+
+        assert style_row.is_open
+        panel, more = area(user, style_row.panel), area(user, style_row.more)
+        assert panel.right() == more.right()
+
+    def test_very_narrow_window_wraps_the_panel(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """Options that don't fit in one line go on the next."""
+        user.window.resize(320, 500)
+        QApplication.processEvents()
+        press(style_row.more)
+
+        panel = area(user, style_row.panel)
+        font = style_row.panel.findChildren(QFontComboBox)[0]
+        assert user.window.rect().contains(panel)
+        assert area(user, button(user, "Bold")).top() > area(user, font).bottom()
+
+    def test_moves_while_open_ignore_the_panel(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """Pointing at the image doesn't close the panel."""
+        press(style_row.more)
+
+        QTest.mouseMove(user.window.canvas.viewport(), user.view_point(50, 50))
+        QApplication.sendEvent(user.window.canvas, QEvent(QEvent.Type.User))
+
+        assert style_row.is_open
+
+
+class TestLines:
+    """Lines between groups of controls."""
+
+    def test_lines_only_stand_between_controls(self, user: User) -> None:
+        """UX-SEL-12: no tool begins with a stray line or runs groups together."""
+        row = row_of(user, "Style")
+        for tool in ToolId:
+            user.window.activate_tool(tool)
+            lines = [g.has_line for g in row.shown_groups]
+            sections = [g.starts_section for g in row.shown_groups]
+            assert not lines[0], tool
+            assert lines[1:] == sections[1:], tool
+
+    def test_panel_begins_without_a_line(
+        self, user: User, style_row: OverflowRow
+    ) -> None:
+        """The first hidden group has nothing to be set off from."""
+        press(style_row.more)
+
+        assert user.window.isVisible()
+        assert not style_row.hidden_groups[0].has_line
+
+
+class TestHiddenTools:
+    """Tools below the window's edge."""
+
+    @pytest.fixture
+    def tool_row(self, user: User) -> OverflowRow:
+        """The tools of a window too short for all of them."""
+        user.window.resize(*SHORT)
+        QApplication.processEvents()
+        return row_of(user, "Tools")
+
+    def test_panel_opens_beside_the_button(
+        self, user: User, tool_row: OverflowRow
+    ) -> None:
+        """UX-G-09: hidden tools open beside the palette, inside the window."""
+        press(tool_row.more)
+        user.snap("tools panel")
+
+        panel, more = area(user, tool_row.panel), area(user, tool_row.more)
+        assert panel.left() > more.right()
+        assert panel.bottom() == more.bottom()
+        assert panel.top() >= area(user, tool_row).top()
+        for group in tool_row.hidden_groups:
+            assert group.isVisible()
+            assert panel.contains(area(user, group))
+
+    def test_choosing_a_tool_closes_the_panel(
+        self, user: User, tool_row: OverflowRow
+    ) -> None:
+        """One click picks a hidden tool and clears the way to draw."""
+        press(tool_row.more)
+
+        press(button(user, "Obfuscate"))
+
+        assert user.window.action("tool_obfuscate").isChecked()
+        assert not tool_row.is_open
+
+    def test_arrow_is_drawn_in_the_theme_ink(
+        self, user: User, tool_row: OverflowRow
+    ) -> None:
+        """UX-G-12: the arrow to hidden controls is as clear as the tools."""
+        ink: QColor = user.window.palette().windowText().color()
+        for row in (tool_row, row_of(user, "Style")):
+            image = row.more.icon().pixmap(48, 48).toImage()
+            drawn = {
+                image.pixelColor(x, y).name()
+                for x in range(image.width())
+                for y in range(image.height())
+                if image.pixelColor(x, y).alpha() == 255
+            }
+            assert drawn == {ink.name()}
+
+
+def test_bars_leave_the_height_to_the_image(user: User) -> None:
+    """UX-G-13: menus, style bar and tabs together take little of the window."""
+    top = user.window.canvas.mapTo(user.window, QPoint(0, 0)).y()
+    assert top <= 110

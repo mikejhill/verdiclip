@@ -8,9 +8,11 @@ from typing import Final
 from PySide6.QtGui import QColor, QPalette
 
 BUTTON_SIZE: Final = 28
-BAR_PADDING: Final = 4
+BAR_PADDING: Final = 3
 # What the app style sheet adds above and below a field's text
 _FIELD_FRAME: Final = 8
+# Height of a field's text in the style bar, whose fields are lower than a dialog's
+_COMPACT_FIELD: Final = 18
 TOUCH_TARGET: Final = 44
 LIGHTNESS_MIDPOINT: Final = 128
 
@@ -19,7 +21,8 @@ LIGHTNESS_MIDPOINT: Final = 128
 class ControlSizes:
     """How large a window's controls are; set when it opens (UX-T9)."""
 
-    button: int
+    button: int  # In the tool palette
+    action: int  # Beside the menus
     compact_button: int  # In the style bar
     icon: int
     tab: int
@@ -27,11 +30,12 @@ class ControlSizes:
 
 
 MOUSE_SIZES: Final = ControlSizes(
-    button=BUTTON_SIZE, compact_button=24, icon=20, tab=38
+    button=BUTTON_SIZE, action=20, compact_button=18, icon=20, tab=30
 )
 # Buttons add 3 px of padding and border on each side
 TOUCH_SIZES: Final = ControlSizes(
     button=TOUCH_TARGET - 6,
+    action=TOUCH_TARGET - 6,
     compact_button=TOUCH_TARGET - 6,
     icon=22,
     tab=TOUCH_TARGET + 6,
@@ -60,6 +64,8 @@ class ChromeStyle:
         self._accent = palette.color(QPalette.ColorRole.Highlight)
         self._on_accent = palette.color(QPalette.ColorRole.HighlightedText)
         self._border = palette.color(QPalette.ColorRole.Mid)
+        self._outline = palette.color(QPalette.ColorRole.Dark)
+        self._card = palette.color(QPalette.ColorRole.AlternateBase)
 
     @property
     def is_dark(self) -> bool:
@@ -87,8 +93,8 @@ class ChromeStyle:
         """Return a style sheet for tool and action buttons.
 
         The selected tool gets a soft accent tint under an accent-colored icon.
-        The one primary action is filled. The overflow ("»") button is exempt
-        from the button minimum so it fits in the bar's reserved slot.
+        The one primary action is filled. Give the sheet to a bar's overflow
+        panel too: it is a child of the window, not of the bar.
         """
         hover = self._rgba(self._text, 0.08)
         pressed = self._rgba(self._text, 0.14)
@@ -97,7 +103,7 @@ class ChromeStyle:
         accent_hover = self._accent.lighter(110)
         if not self.is_dark:
             accent_hover = self._accent.darker(110)
-        hovered = accent_hover.name()
+        hovered, line = accent_hover.name(), self._border.name()
         return (
             f"QToolBar {{ spacing: 3px; padding: {BAR_PADDING}px; border: none; }}"
             f"QToolBar::separator {{ background: {self._border.name()};"
@@ -116,15 +122,23 @@ class ChromeStyle:
             f"QToolButton#primaryAction:focus {{ border-color: {self._text.name()}; }}"
             f"QToolButton#primaryAction:disabled {{ background: {hover};"
             f" color: {self._rgba(self._text, 0.4)}; }}"
-            "QToolButton#qt_toolbar_ext_button { min-width: 0; min-height: 0;"
-            " padding: 0; }"
+            f"QFrame#divider {{ background: {line}; border: none;"
+            " margin: 5px 4px; }"
+            f"QFrame#rule {{ background: {line}; border: none;"
+            " margin: 4px 5px; }"
+            f"QFrame#overflow {{ background: {self._card.name()};"
+            f" border: 1px solid {self._outline.name()}; border-radius: 8px; }}"
         )
 
     @staticmethod
     def field_sheet(target: int) -> str:
-        """Return a sheet that makes a bar's fields ``target`` high, if it is set."""
+        """Return a sheet for a bar's fields: ``target`` high, or compact if 0."""
         if not target:
-            return ""
+            return (
+                "QAbstractSpinBox, QComboBox"
+                f" {{ min-height: {_COMPACT_FIELD}px; padding-top: 2px;"
+                " padding-bottom: 2px; }"
+            )
         return (
             "QAbstractSpinBox, QComboBox"
             f" {{ min-height: {target - _FIELD_FRAME}px; min-width: {target}px; }}"

@@ -49,7 +49,7 @@ def test_active_marker_and_focus_survive_palette_changes(
     image = bar.grab().toImage()
     point = QPoint(first.center().x(), first.bottom() - 5)
     assert image.pixelColor(point) == QColor(accent)
-    assert bar.tabRect(0).height() >= 36
+    assert bar.tabRect(0).height() >= 30
     assert bar.elideMode() == Qt.TextElideMode.ElideMiddle
     bar.setCurrentIndex(1)
     second = bar.tabRect(1)

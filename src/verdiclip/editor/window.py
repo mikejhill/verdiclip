@@ -31,6 +31,7 @@ from PySide6.QtGui import (
     QGuiApplication,
     QHideEvent,
     QImage,
+    QKeyEvent,
     QKeySequence,
     QShowEvent,
 )
@@ -74,6 +75,7 @@ from verdiclip.editor.chrome import (
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
 from verdiclip.editor.contracts import CloseApproval, EditorOptions, WorkspaceOwner
 from verdiclip.editor.icons import IconFactory
+from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.page import DocumentPage, DocumentRecord
 from verdiclip.editor.resize_dialog import ResizeDialog
 from verdiclip.editor.session import EditorSession, ToolId
@@ -1026,11 +1028,16 @@ class EditorWindow(QMainWindow):
         palette = QToolBar("Tools", self)
         palette.setMovable(False)
         palette.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
+        self._tool_row = OverflowRow(Qt.Orientation.Vertical, closes_on_choice=True)
         for group in TOOL_GROUPS:
-            for tool_id in group:
-                palette.addAction(self._tool_actions[tool_id])
-            if group is not TOOL_GROUPS[-1]:
-                palette.addSeparator()
+            for index, tool_id in enumerate(group):
+                button = QToolButton()
+                button.setDefaultAction(self._tool_actions[tool_id])
+                button.setIconSize(palette.iconSize())
+                button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # As toolbars do
+                button.clicked.connect(self._tool_row.choice_made)
+                self._tool_row.add_group(button, line=index == 0)
+        palette.addWidget(self._tool_row)
         self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, palette)
         actions = QToolBar("Actions", self)
         actions.setMovable(False)
@@ -1052,6 +1059,8 @@ class EditorWindow(QMainWindow):
             image_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._style_bar)
         self._chrome_bars = (palette, actions, self._style_bar)
+        for row in self._overflow_rows:
+            row.focus_released.connect(self._focus_canvas)
         self._apply_chrome()
 
     def _apply_chrome(self) -> None:
@@ -1059,25 +1068,23 @@ class EditorWindow(QMainWindow):
         chrome = ChromeStyle(self.palette())
         ink = self.palette().windowText().color()
         self._icons = IconFactory(ink, chrome.accent)
-        for bar in self._chrome_bars:
-            compact = bar is self._style_bar
-            size = self._sizes.compact_button if compact else self._sizes.button
+        sizes = (self._sizes.button, self._sizes.action, self._sizes.compact_button)
+        for bar, size in zip(self._chrome_bars, sizes, strict=True):
             menus = TOUCH_MENU_SHEET if self._large_controls else ""
             fields = chrome.field_sheet(self._sizes.target)
-            bar.setStyleSheet(chrome.toolbar_sheet(size) + fields + menus)
-        # One height for every tool, so switching tools never moves the canvas
-        self._style_bar.setMinimumHeight(self._style_bar.tallest_height())
+            sheet = chrome.toolbar_sheet(size) + fields + menus
+            bar.setStyleSheet(sheet)
+            row = bar.findChild(OverflowRow)
+            if row is not None:
+                row.panel.setStyleSheet(sheet)
+                upright = bar.orientation() is Qt.Orientation.Vertical
+                more = "more_down" if upright else "more_right"
+                row.more.setIcon(self._icons.action(more))
+                row.more.setIconSize(bar.iconSize())
+                row.updateGeometry()
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
-        for bar in self._chrome_bars:
-            # Qt draws the "more controls" arrow in black on every theme
-            more = bar.findChild(QToolButton, "qt_toolbar_ext_button")
-            if more is not None:
-                upright = bar.orientation() is Qt.Orientation.Vertical
-                more.setIcon(
-                    self._icons.action("more_down" if upright else "more_right")
-                )
         for group in ACTION_GROUPS:
             for name in group:
                 self._set_action_icon(name, self._icons)
@@ -1155,7 +1162,7 @@ class EditorWindow(QMainWindow):
         screen = self.screen().availableGeometry()
         crop = self._session.document.crop
         width = min(int(screen.width() * 0.85), int(crop.width) + 160)
-        height = min(int(screen.height() * 0.85), int(crop.height) + 170)
+        height = min(int(screen.height() * 0.85), int(crop.height) + 145)
         return QSize(max(720, width), max(480, height))
 
     # Event handlers
@@ -1291,6 +1298,32 @@ class EditorWindow(QMainWindow):
             if url.isLocalFile():
                 self.open_image_requested.emit(Path(url.toLocalFile()))
         event.acceptProposedAction()
+
+    @property
+    def _overflow_rows(self) -> tuple[OverflowRow, OverflowRow]:
+        """Return the bars whose last controls can be behind a button."""
+        return self._tool_row, self._style_bar.row
+
+    def _focus_canvas(self) -> None:
+        """Give the keyboard back to the image, if there is one."""
+        if self._page_ref is not None:
+            self._canvas.setFocus()
+
+    @override
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Step back on an Esc that the focused control has no use for.
+
+        Leaving a style bar control is a step of its own, since the user may
+        only be done typing; from anywhere else the canvas takes the step.
+        """
+        if event.key() != Qt.Key.Key_Escape or self._page_ref is None:
+            super().keyPressEvent(event)
+            return
+        focus = self.focusWidget()
+        styling = focus is not None and self._style_bar.isAncestorOf(focus)
+        self._canvas.setFocus()
+        if not styling:
+            self._canvas.step_back()
 
     def _on_escape(self) -> None:
         """Return to the Select tool when Esc has nothing else to cancel."""

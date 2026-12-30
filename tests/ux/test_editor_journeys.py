@@ -19,13 +19,14 @@ from PySide6.QtGui import (
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
+    QFontComboBox,
     QLabel,
     QMessageBox,
     QPlainTextEdit,
     QSpinBox,
     QTextEdit,
-    QToolBar,
     QToolButton,
+    QWidget,
 )
 from pytestqt.qtbot import QtBot
 from tests.editor.test_close_prompt import REAL_ASK, answer_when_open
@@ -296,6 +297,64 @@ class TestObfuscate:
         assert 0 < left.lightness() < 255
 
 
+class TestEscapeFromControls:
+    """Esc still leads to rest when a control, not the image, has the keyboard."""
+
+    @pytest.mark.parametrize("control", [QSpinBox, QFontComboBox])
+    def test_second_escape_after_a_style_field_selects(
+        self, user: User, control: type[QWidget]
+    ) -> None:
+        """UX-SEL-09: Esc leaves the field, then the tool and the selection."""
+        user.key(Qt.Key.Key_N)
+        user.click((60, 60))
+        field = next(w for w in user.window.findChildren(control) if w.isVisible())
+        field.setFocus()
+
+        user.key(Qt.Key.Key_Escape)
+        after_first = (
+            user.window.canvas.hasFocus(),
+            user.window.action("tool_counter").isChecked(),
+            len(user.window.session.selection),
+        )
+        user.key(Qt.Key.Key_Escape)
+
+        assert after_first == (True, True, 1)
+        assert user.window.action("tool_select").isChecked()
+        assert len(user.window.session.selection) == 0
+
+    def test_one_escape_after_clicking_a_tab_selects(self, user: User) -> None:
+        """UX-SEL-09: a clicked tab keeps the keyboard, but there is nothing to undo."""
+        user.key(Qt.Key.Key_A)
+        tab = user.window.tab_bar.tabRect(0).center()
+        QTest.mouseClick(user.window.tab_bar, Qt.MouseButton.LeftButton, NO_MODS, tab)
+        user.window.tab_bar.setFocus()
+
+        user.key(Qt.Key.Key_Escape)
+
+        assert user.window.action("tool_select").isChecked()
+        assert user.window.canvas.hasFocus()
+
+    def test_other_keys_are_left_alone(self, user: User) -> None:
+        """Only Esc returns the keyboard to the image."""
+        user.key(Qt.Key.Key_A)
+        user.window.tab_bar.setFocus()
+
+        user.key(Qt.Key.Key_F12)
+
+        assert user.window.tab_bar.hasFocus()
+        assert user.window.action("tool_arrow").isChecked()
+
+    def test_escape_in_an_empty_window_does_nothing(self, user: User) -> None:
+        """UX-TAB-07: with no image there is no tool to leave."""
+        user.window.set_keep_open_when_empty(keep=True)
+        user.window.session.history.mark_delivered()
+        user.window.close_tab()
+
+        QTest.keyClick(user.window, Qt.Key.Key_Escape)
+
+        assert user.window.isVisible()
+
+
 class TestTextAndCounters:
     """Text and numbered markers."""
 
@@ -321,6 +380,24 @@ class TestTextAndCounters:
         user.key(Qt.Key.Key_Escape)
 
         assert user.window.session.document.annotations == ()
+
+    def test_font_size_resizes_the_selected_counter(self, user: User) -> None:
+        """UX-TL-17: the number and its circle grow and shrink with the font size."""
+        user.key(Qt.Key.Key_N)
+        user.click((150, 150))
+        size = next(s for s in user.window.findChildren(QSpinBox) if s.maximum() == 200)
+        start = size.value()
+        before = user.window.flattened()
+        probe = 150 + round(start * 1.5)  # Outside the circle until it doubles
+        assert Pixels.is_white(Pixels.at(before, probe, 150))
+
+        size.setValue(start * 2)
+        larger = user.window.flattened()
+        size.setValue(start)
+
+        assert Pixels.is_reddish(Pixels.at(larger, probe, 150))
+        assert user.window.flattened() == before
+        assert len(user.window.session.selection) == 1
 
     def test_counters_number_themselves_and_restart_after_text_label(
         self, user: User
@@ -780,33 +857,6 @@ class TestStableChrome:
 
         assert len(positions) == 1, positions
 
-    def test_overflow_button_reveals_hidden_style_options(
-        self, user: User, qtbot: QtBot
-    ) -> None:
-        """UX-G-09: options past the window edge are reachable through the » button."""
-        window = user.window
-        user.key(Qt.Key.Key_T)
-        window.resize(600, 500)
-        bars = window.findChildren(QToolBar)
-        bar = next(b for b in bars if b.windowTitle() == "Style")
-        extension = bar.findChild(QToolButton, "qt_toolbar_ext_button")
-        assert isinstance(extension, QToolButton)
-        bold = next(a for a in bar.actions() if a.toolTip() == "Bold (Ctrl+B)")
-        qtbot.waitUntil(extension.isVisible)
-
-        def bold_shown() -> bool:
-            button = bar.widgetForAction(bold)
-            if not button.isVisible():
-                return False
-            corner = button.mapTo(window, button.rect().bottomRight())
-            return window.rect().contains(corner)
-
-        assert not bold_shown()
-        assert extension.geometry().right() < bar.width()
-
-        QTest.mouseClick(extension, Qt.MouseButton.LeftButton)
-        qtbot.waitUntil(bold_shown)
-
 
 class TestBoxLabels:
     """Typing text into rectangles and ellipses."""
@@ -965,6 +1015,12 @@ class TestTextBoxes:
         """Return the style-bar toggle with tooltip ``tip``."""
         return next(a for a in user.window.findChildren(QAction) if a.toolTip() == tip)
 
+    @staticmethod
+    def _offers(user: User, tip: str) -> bool:
+        """Return True if the style bar shows the button with tooltip ``tip``."""
+        buttons = user.window.findChildren(QToolButton)
+        return next(b for b in buttons if b.toolTip() == tip).isVisible()
+
     def test_click_fits_text_and_drag_keeps_the_box(self, user: User) -> None:
         """A click makes a box that fits; a drag makes a box of the dragged size."""
         user.key(Qt.Key.Key_T)
@@ -1044,18 +1100,19 @@ class TestTextBoxes:
         self, user: User
     ) -> None:
         """Fixed boxes offer alignment; Auto-fit shrinks the box back to its text."""
+        user.window.resize(1200, 700)  # Wide enough to hide nothing
         user.key(Qt.Key.Key_T)
         user.click((40, 40))
         user.type_text("Hello")
         user.key(Qt.Key.Key_Escape)
         center = self._style_action(user, "Center horizontally")
         auto_fit = self._style_action(user, "Size the box to its text")
-        assert auto_fit.isVisible()
+        assert self._offers(user, "Size the box to its text")
         assert auto_fit.isChecked()
-        assert not center.isVisible()
+        assert not self._offers(user, "Center horizontally")
 
         auto_fit.trigger()
-        assert center.isVisible()
+        assert self._offers(user, "Center horizontally")
         center.trigger()
         self._style_action(user, "Align bottom").trigger()
         note = user.window.session.document.annotations[0]
@@ -1070,7 +1127,7 @@ class TestTextBoxes:
         refit = user.window.session.document.annotations[0]
         assert isinstance(refit, TextNote)
         assert refit.auto_fit
-        assert not center.isVisible()
+        assert not self._offers(user, "Center horizontally")
         assert user.window.action("undo").text().replace("&", "") == (
             "Undo Auto-fit text"
         )
@@ -1112,9 +1169,9 @@ class TestTextBoxes:
         assert after.rect.width == pytest.approx(before.rect.width + 10)
         user.key(Qt.Key.Key_Escape)  # Rest: Select, nothing selected
         user.key(Qt.Key.Key_R)
-        assert self._style_action(user, "Drop shadow").isVisible()
+        assert self._offers(user, "Drop shadow")
         user.key(Qt.Key.Key_E)
-        assert not self._style_action(user, "Drop shadow").isVisible()
+        assert not self._offers(user, "Drop shadow")
 
     def test_editing_a_fixed_box_keeps_its_size(self, user: User) -> None:
         """The box shows while typing; re-editing changes the words, not the box."""
@@ -1527,33 +1584,6 @@ class TestLook:
         assert subject.text() == "Line"
         user.shortcut("Ctrl+A")
         assert subject.text() == "2 selected"
-
-    def test_separators_only_stand_between_controls(self, user: User) -> None:
-        """UX-SEL-12: no tool leaves a stray line at the end of the style bar."""
-        bar = next(
-            b
-            for b in user.window.findChildren(QToolBar)
-            if b.findChild(QLabel, "subject") is not None
-        )
-        for tool in ToolId:
-            user.window.activate_tool(tool)
-            shown = [a for a in bar.actions() if a.isVisible()]
-            assert not shown[-1].isSeparator(), tool
-
-    def test_hidden_tools_arrow_is_drawn_in_the_theme_ink(self, user: User) -> None:
-        """UX-G-12: the arrow to tools that don't fit is as clear as the tools."""
-        ink = user.window.palette().windowText().color()
-        arrows = user.window.findChildren(QToolButton, "qt_toolbar_ext_button")
-        assert arrows
-        for arrow in arrows:
-            image = arrow.icon().pixmap(48, 48).toImage()
-            drawn = {
-                image.pixelColor(x, y).name()
-                for x in range(image.width())
-                for y in range(image.height())
-                if image.pixelColor(x, y).alpha() == 255
-            }
-            assert drawn == {ink.name()}
 
     def test_zoom_buttons_beside_the_percentage(self, user: User) -> None:
         """UX-NAV-05: the status bar zooms with one click either way."""
