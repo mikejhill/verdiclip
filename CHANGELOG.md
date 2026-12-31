@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.1](https://github.com/mikejhill/verdiclip/compare/v1.16.0...v1.16.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **editor:** set the toolbar areas apart with lines ([#299](https://github.com/mikejhill/verdiclip/issues/299)) ([638cef4](https://github.com/mikejhill/verdiclip/commit/638cef4545ae767017d9d3b89b9c855ffc5e4ae1))
+
 ## [1.16.0](https://github.com/mikejhill/verdiclip/compare/v1.15.1...v1.16.0) (2026-12-31)
 
 
