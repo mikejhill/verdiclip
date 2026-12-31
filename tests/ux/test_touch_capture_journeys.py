@@ -35,6 +35,7 @@ from tests.ux.test_capture_journeys import (
     windows as windows,  # noqa: PLC0414 - pytest fixture
 )
 from tests.ux.test_scrolling_journeys import prepare, tall_image
+from tests.ux.touch_support import settle
 
 from verdiclip.capture import overlay as overlay_module
 from verdiclip.capture.gestures import ClickOutput
@@ -46,7 +47,6 @@ from verdiclip.capture.stop_button import StopButton
 from verdiclip.capture.touch import place_readout
 from verdiclip.geometry import Point, Rect
 from verdiclip.settings import TouchControls
-from verdiclip.touch.contact import TOUCH_SETTLE_MS
 
 pytestmark = pytest.mark.ux
 
@@ -164,21 +164,16 @@ def outcomes(service: CaptureService) -> list[str]:
     return seen
 
 
-def settle(qtbot: QtBot) -> None:
-    """Outlast the pause between a tap and what it does."""
-    qtbot.wait(TOUCH_SETTLE_MS * 2)
-
-
 @pytest.mark.parametrize("roll", [(0, 0), (6, 1), (6, 5), (-8, 8)])
 def test_tap_selects_the_window_and_waits(
-    finger: Finger, outcomes: list[str], qtbot: QtBot, roll: Spot
+    finger: Finger, outcomes: list[str], roll: Spot
 ) -> None:
     """UX-TCH-01: a tap, even a rolling one, selects; nothing is captured yet."""
     before = finger.overlay.grab().toImage().pixelColor(300, 200)
 
     finger.tap((200, 200), roll)
 
-    settle(qtbot)
+    settle()
     assert outcomes == []
     assert finger.labels() == ["Cancel", "More", "Capture"]
     shown = finger.overlay.grab().toImage().pixelColor(300, 200)
@@ -206,7 +201,7 @@ def test_second_tap_on_the_window_captures_it(
     """UX-TCH-01: a second tap confirms; a tap on another window reselects."""
     finger.tap((200, 200))
     finger.tap((500, 80))
-    settle(qtbot)
+    settle()
     assert outcomes == []
 
     with qtbot.waitSignal(service.captured) as signal:
@@ -231,7 +226,7 @@ def test_dragged_area_waits_and_can_be_adjusted(
 ) -> None:
     """UX-TCH-02: lifting keeps the area; handles and the inside adjust it."""
     finger.drag((300, 200), (500, 350))
-    settle(qtbot)
+    settle()
     assert outcomes == []
     assert finger.area() == Rect(300, 200, 200, 150)
 
@@ -259,13 +254,11 @@ def test_drag_outside_starts_over_and_a_sliver_does_not(finger: Finger) -> None:
     assert finger.area() == Rect(500, 400, 100, 50)
 
 
-def test_hold_does_not_cancel(
-    finger: Finger, outcomes: list[str], qtbot: QtBot
-) -> None:
+def test_hold_does_not_cancel(finger: Finger, outcomes: list[str]) -> None:
     """UX-TCH-03: Windows turns a hold into a right-click; it does nothing."""
     finger.down((200, 200))
     finger.repeat_as_mouse((200, 200), Qt.MouseButton.RightButton)
-    settle(qtbot)
+    settle()
     assert outcomes == []
     assert finger.overlay.isVisible()
 
@@ -286,7 +279,7 @@ def test_lifting_after_a_hold_leaves_the_selection(
     finger.down(at)
     qtbot.wait(50)
     finger.up(at)
-    settle(qtbot)
+    settle()
     assert outcomes == []
     assert finger.overlay.shared.touch.picked == before
 
@@ -319,9 +312,7 @@ def test_cancel_button_closes_the_overlay(
     assert not service.is_selecting
 
 
-def test_sliding_off_a_button_spares_it(
-    finger: Finger, outcomes: list[str], qtbot: QtBot
-) -> None:
+def test_sliding_off_a_button_spares_it(finger: Finger, outcomes: list[str]) -> None:
     """UX-TCH-04: a finger that leaves the button before lifting presses nothing."""
     finger.tap((200, 200))
     button = finger.button("Cancel")
@@ -329,7 +320,7 @@ def test_sliding_off_a_button_spares_it(
     finger.down((spot.x(), spot.y()))
     finger.move((spot.x() - 200, spot.y()))
     finger.up((spot.x() - 200, spot.y()))
-    settle(qtbot)
+    settle()
     assert outcomes == []
     assert finger.labels() == ["Cancel", "More", "Capture"]
 
@@ -510,13 +501,13 @@ def test_mouse_takes_over_after_a_touch(
 
 
 def test_a_key_released_unseen_does_not_change_the_capture(
-    finger: Finger, outcomes: list[str], qtbot: QtBot
+    finger: Finger, outcomes: list[str]
 ) -> None:
     """UX-TCH-01: Ctrl from the hotkey does not turn Capture into scrolling."""
     finger.overlay.shared.set_modifiers(Qt.KeyboardModifier.ControlModifier)
     finger.tap((200, 200))
     finger.press("Capture")
-    settle(qtbot)
+    settle()
     assert outcomes == ["captured"]
 
 
@@ -656,7 +647,7 @@ def test_scrolling_chooser_by_touch(
     finger.drag((30, 40), (200, 200))  # A drag means nothing here
     assert finger.labels() == ["Cancel"]
     finger.tap((30, 40))
-    settle(qtbot)
+    settle()
     assert finger.labels() == ["Cancel", "From here", "From top"]
     finger.press(button)
 
@@ -747,7 +738,7 @@ def test_capture_says_whether_a_finger_made_it(
     service.captured.connect(made.append)
     finger.drag((30, 40), (200, 200))
     finger.press("Capture")
-    settle(qtbot)
+    settle()
     service.capture_fullscreen()
     qtbot.waitUntil(lambda: len(made) == 2)
     assert [c.by_touch for c in made] == [True, False]
