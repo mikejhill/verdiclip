@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.0](https://github.com/mikejhill/verdiclip/compare/v1.17.2...v1.18.0) (2026-12-31)
+
+
+### Features
+
+* **editor:** show the current tab as a tinted, outlined box ([#309](https://github.com/mikejhill/verdiclip/issues/309)) ([442e84d](https://github.com/mikejhill/verdiclip/commit/442e84dd033e0dc3a0240c1cd995ce848b9ccbaf))
+
 ## [1.17.2](https://github.com/mikejhill/verdiclip/compare/v1.17.1...v1.17.2) (2026-12-31)
 
 
