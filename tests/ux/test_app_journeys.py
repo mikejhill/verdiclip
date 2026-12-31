@@ -408,7 +408,7 @@ class TestAfterCapture:
         app.press_hotkey("fullscreen")
         records = app.controller.workspace.documents
         assert len(records) == 1
-        assert "Editor work retained" in caplog.text
+        assert "Screenshot not shown" in caplog.text
         monkeypatch.setattr(EditorWindow, "show", original)
         app.controller._on_message_clicked()
         assert app.controller.workspace.documents == records
@@ -1282,6 +1282,27 @@ class TestSettingsEverywhere:
         QTest.keyClick(editor.canvas, Qt.Key.Key_Comma, ctrl)
 
         assert opened == [editor]
+
+    def test_apply_takes_effect_with_settings_open(
+        self, make_app: AppFactory, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UX-TRY-04: Apply saves and uses changes; Cancel afterwards keeps them."""
+        seen: list[bool] = []
+
+        def apply_then_cancel(dialog: SettingsDialog) -> int:
+            dialog._copy.setChecked(True)
+            dialog.apply_button.click()
+            seen.append(app.controller.settings.capture.copy_to_clipboard)
+            return SettingsDialog.DialogCode.Rejected
+
+        monkeypatch.setattr(SettingsDialog, "exec", apply_then_cancel)
+        app = make_app()
+        assert not app.controller.settings.capture.copy_to_clipboard
+
+        app.controller.show_settings()
+
+        assert seen == [True]
+        assert app.controller.settings.capture.copy_to_clipboard
 
     @pytest.mark.parametrize("dialog", [SettingsDialog, QMessageBox])
     def test_region_capture_works_while_a_tray_dialog_is_open(

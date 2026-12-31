@@ -37,6 +37,7 @@ from verdiclip.document.rich_text import TextSpan
 from verdiclip.document.style import BLACK, WHITE, Color, HAlign, VAlign
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
 from verdiclip.editor.session import ToolId
+from verdiclip.editor.style_bar import StyleBar
 from verdiclip.geometry import Point, Rect
 from verdiclip.render.renderer import QtConvert, Renderer
 from verdiclip.settings import OutputSettings
@@ -385,7 +386,9 @@ class TestTextAndCounters:
         """UX-TL-17: the number and its circle grow and shrink with the font size."""
         user.key(Qt.Key.Key_N)
         user.click((150, 150))
-        size = next(s for s in user.window.findChildren(QSpinBox) if s.maximum() == 200)
+        size = next(
+            s for s in user.window.findChildren(QSpinBox) if s.toolTip() == "Font size"
+        )
         start = size.value()
         before = user.window.flattened()
         probe = 150 + round(start * 1.5)  # Outside the circle until it doubles
@@ -398,6 +401,32 @@ class TestTextAndCounters:
         assert Pixels.is_reddish(Pixels.at(larger, probe, 150))
         assert user.window.flattened() == before
         assert len(user.window.session.selection) == 1
+
+    def test_dragging_a_counter_changes_its_font_size(self, user: User) -> None:
+        """UX-TL-17: the size shown is the counter's real size, however set."""
+        user.key(Qt.Key.Key_N)
+        user.click((150, 150))
+        size = next(
+            s for s in user.window.findChildren(QSpinBox) if s.toolTip() == "Font size"
+        )
+        start = size.value()
+        user.key(Qt.Key.Key_V)
+        user.click((150, 150))
+        before = user.window.flattened()
+
+        user.drag((150 + start, 150 + start), (190, 190))
+        dragged, shown = user.window.flattened(), size.value()
+        size.setValue(start)
+        restored = user.window.flattened()
+        size.setValue(40)
+
+        assert shown == 40
+        assert restored == before
+        assert user.window.flattened() == dragged
+        user.shortcut("Ctrl+Z")
+        user.shortcut("Ctrl+Z")
+        user.shortcut("Ctrl+Z")
+        assert size.value() == start
 
     def test_counters_number_themselves_and_restart_after_text_label(
         self, user: User
@@ -1561,29 +1590,18 @@ class TestFormattedWords:
 class TestLook:
     """What the redesigned chrome tells the user."""
 
-    @staticmethod
-    def _label(user: User, name: str) -> QLabel:
-        label = user.window.findChild(QLabel, name)
-        assert isinstance(label, QLabel)
-        return label
+    def test_style_bar_has_no_text_labels(self, user: User) -> None:
+        """UX-SEL-12: icons and tooltips say what each control sets."""
+        bar = user.window.findChild(StyleBar)
+        assert isinstance(bar, StyleBar)
+        for tool in ToolId:
+            user.window.activate_tool(tool)
+            assert not any(x.text() for x in bar.findChildren(QLabel)), tool
+            for group in bar.row.shown_groups:
+                assert all(w.toolTip() for w in group.widgets), tool
 
-    def test_style_bar_names_what_it_changes(self, user: User) -> None:
-        """UX-SEL-12: the tool, the selected kind, or the number selected."""
-        subject, note = self._label(user, "subject"), self._label(user, "note")
-        assert subject.text() == "Select"
-        assert note.isVisible()
-
-        user.key(Qt.Key.Key_E)
-        QApplication.processEvents()
-        assert subject.text() == "Ellipse"
-        assert not note.isVisible()
-
-        user.key(Qt.Key.Key_L)
-        user.drag((50, 50), (150, 60))
-        user.drag((50, 150), (150, 160))
-        assert subject.text() == "Line"
-        user.shortcut("Ctrl+A")
-        assert subject.text() == "2 selected"
+        user.window.activate_tool(ToolId.SELECT)
+        assert not bar.row.shown_groups
 
     def test_zoom_buttons_beside_the_percentage(self, user: User) -> None:
         """UX-NAV-05: the status bar zooms with one click either way."""
@@ -1602,12 +1620,15 @@ class TestLook:
         press("zoom_out")
         assert user.window.canvas.zoom == pytest.approx(before)
 
-    def test_copy_image_is_the_labelled_primary_button(self, user: User) -> None:
-        """UX-OUT-01: the button reads Copy image, and copies."""
+    def test_copy_image_is_the_only_button_beside_the_menus(self, user: User) -> None:
+        """UX-OUT-01: the menus hold everything else; the button copies."""
         button = user.window.findChild(QToolButton, "primaryAction")
         assert isinstance(button, QToolButton)
-        assert button.text() == "Copy image"
-        assert "Ctrl+Shift+C" in button.toolTip()
+        assert button.toolTip() == "Copy image (Ctrl+Shift+C)"
+        corner = user.window.menuBar().cornerWidget()
+        assert [b for b in corner.findChildren(QToolButton) if b.isVisible()] == [
+            button
+        ]
 
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 

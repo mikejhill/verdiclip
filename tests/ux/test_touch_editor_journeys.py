@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from collections.abc import Iterator
 
 import pytest
@@ -35,6 +36,7 @@ from verdiclip.editor.canvas import KEYBOARD_POLL_MS, CanvasView
 from verdiclip.editor.contracts import EditorOptions
 from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.session import EditorSession
+from verdiclip.editor.style_bar import StyleBar
 from verdiclip.editor.tools import ToolId
 from verdiclip.editor.window import EditorWindow
 from verdiclip.geometry import Rect
@@ -553,6 +555,17 @@ class TestLargeControls:
         assert large.tab_bar.tabRect(0).height() >= 44
         assert large.menuBar().height() >= 44
         assert regular.menuBar().height() < large.menuBar().height()
+
+    def test_style_controls_do_not_overlap(
+        self, windows: tuple[EditorWindow, EditorWindow]
+    ) -> None:
+        """UX-TCH-14: a number field made larger pushes the next control along."""
+        for window in windows:
+            row = window.findChild(StyleBar).row  # ty: ignore[missing-attribute]
+            placed = [w.geometry() for g in row.shown_groups for w in g.widgets]
+            assert len(placed) > 5
+            for one, following in itertools.pairwise(placed):
+                assert one.right() < following.left()
 
     def test_switching_tools_does_not_move_the_canvas(
         self, windows: tuple[EditorWindow, EditorWindow]

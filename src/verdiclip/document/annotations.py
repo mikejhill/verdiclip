@@ -22,7 +22,7 @@ type JsonValue = (
 )
 type JsonObject = dict[str, JsonValue]
 
-MIN_COUNTER_RADIUS: Final = 8.0
+MIN_COUNTER_RADIUS: Final = 8
 # The least size a counter is drawn at, whose number is still readable
 MIN_DRAWN_COUNTER_RADIUS: Final = 6.0
 
@@ -716,19 +716,23 @@ class CounterMarker(Annotation):
     ) -> Self:
         """Return a copy resized uniformly, keeping the center fixed."""
         del role, constrain
-        radius = max(
-            MIN_COUNTER_RADIUS,
-            abs(point.x - self.center.x),
-            abs(point.y - self.center.y),
-        )
-        return replace(self, radius=radius)
+        reach = max(abs(point.x - self.center.x), abs(point.y - self.center.y))
+        return self._sized(max(MIN_COUNTER_RADIUS, round(reach)))
 
     @override
     def with_style(self, style: Style) -> Self:
-        """Return a copy drawn with ``style``; the circle grows with its number."""
-        scale = style.font_size / self.style.font_size
-        # Not held to the least radius, so going back restores the exact size
-        return replace(self, style=style, radius=self.radius * scale)
+        """Return a copy drawn with ``style``; a new font size sets the radius."""
+        resized = style.font_size != self.style.font_size
+        styled = replace(self, style=style)
+        return styled._sized(style.font_size) if resized else styled
+
+    def _sized(self, size: int) -> Self:
+        """Return a copy of font size ``size``, which is also the radius.
+
+        One font size then always looks the same, however a counter got it.
+        """
+        style = replace(self.style, font_size=size)
+        return replace(self, style=style, radius=float(size))
 
     def with_label(self, label: str) -> Self:
         """Return a copy showing ``label``."""

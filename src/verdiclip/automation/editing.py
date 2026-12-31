@@ -164,6 +164,7 @@ class EditPlanner:
             # The counter tool sizes markers from the font, as here
             base["label"] = trial.next_counter_label
             base["radius"] = float(style.font_size)
+            data = _sized_counter(data)
         merged = _merge(base, data) | {"id": ident, "kind": kind.value}
         return self._fit(self._codec.decode(merged))
 
@@ -175,6 +176,8 @@ class EditPlanner:
             if key in changes:
                 msg = f"set may not change {key}"
                 raise AutomationError(ErrorCode.BAD_REQUEST, msg)
+        if current.kind is AnnotationKind.COUNTER:
+            changes = _sized_counter(changes)
         merged = _merge(self._codec.encode(current), changes)
         changed = self._fit(self._codec.decode(merged))
         return ReplaceAnnotations([current], [changed], "Edit")
@@ -287,6 +290,22 @@ def _merge(base: JsonObject, changes: JsonObject) -> JsonObject:
         else:
             merged[key] = value
     return merged
+
+
+def _sized_counter(changes: JsonObject) -> JsonObject:
+    """Give a counter's font size and radius together when only one is set.
+
+    They are one size in the editor, whose style bar shows the font size.
+    """
+    style = changes.get("style", {})
+    if not isinstance(style, dict):
+        return changes
+    radius, size = changes.get("radius"), style.get("font_size")
+    if size is None and isinstance(radius, int | float) and radius >= 1:
+        return changes | {"style": style | {"font_size": round(radius)}}
+    if radius is None and isinstance(size, int):
+        return changes | {"radius": float(size)}
+    return changes
 
 
 def _object(operation: JsonObject, key: str) -> JsonObject:

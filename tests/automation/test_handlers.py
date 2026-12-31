@@ -21,7 +21,12 @@ from verdiclip.automation.protocol import (
     JsonValue,
     Request,
 )
-from verdiclip.document.annotations import ArrowShape, RectangleShape, TextNote
+from verdiclip.document.annotations import (
+    ArrowShape,
+    CounterMarker,
+    RectangleShape,
+    TextNote,
+)
 from verdiclip.document.commands import AddAnnotations
 from verdiclip.document.document import Document
 from verdiclip.document.style import Color, Style
@@ -398,6 +403,37 @@ def test_apply_is_one_ai_undo_step(
     assert labels == ["1", "2"]
     history.undo()
     assert annotations_of(records[1]) == []
+
+
+@pytest.mark.parametrize(
+    "fields", [{"radius": 30}, {"style": {"font_size": 30}}], ids=["radius", "font"]
+)
+def test_counter_radius_and_font_size_stay_one_size(
+    handlers: AutomationHandlers, records: list[DocumentRecord], fields: JsonObject
+) -> None:
+    """Setting either sets both, so the editor shows the size it draws."""
+    counter: JsonObject = {"kind": "counter", "center": [40, 40], "id": "n"}
+    doc = records[0].identifier
+    call(handlers, "apply", doc=doc, ops=[{"op": "add", "annotation": counter}])
+
+    def sizes() -> tuple[float, int]:
+        marker = records[0].session.document.find("n")
+        assert isinstance(marker, CounterMarker)
+        return marker.radius, marker.style.font_size
+
+    call(handlers, "apply", doc=doc, ops=[{"op": "update", "id": "n", "set": fields}])
+    updated = sizes()
+    call(
+        handlers,
+        "apply",
+        doc=doc,
+        ops=[
+            {"op": "delete", "ids": ["n"]},
+            {"op": "add", "annotation": counter | fields},
+        ],
+    )
+
+    assert updated == sizes() == (30, 30)
 
 
 def test_apply_ops_see_earlier_ops(

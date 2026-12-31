@@ -79,7 +79,13 @@ from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.page import DocumentPage, DocumentRecord
 from verdiclip.editor.resize_dialog import ResizeDialog
 from verdiclip.editor.session import EditorSession, ToolId
-from verdiclip.editor.style_bar import FIELD_LAYOUT, KIND_TOOLS, StyleBar, TextFit
+from verdiclip.editor.style_bar import (
+    FIELD_LAYOUT,
+    KIND_TOOLS,
+    FieldLabels,
+    StyleBar,
+    TextFit,
+)
 from verdiclip.editor.tab_bar import DocumentTabBar
 from verdiclip.editor.tools import TOOL_TYPES, Tool
 from verdiclip.exceptions import AppError, CodecError
@@ -109,14 +115,9 @@ TOOL_GROUPS: Final = (
     (ToolId.TEXT, ToolId.COUNTER),
     (ToolId.HIGHLIGHT, ToolId.OBFUSCATE),
 )
-# At the right end of the menu bar; the last is the primary action
-ACTION_GROUPS: Final = (
-    ("undo", "redo", "image"),
-    ("settings", "save", "copy_image"),
-)
+# The one button beside the menus, which hold every other command
 PRIMARY_ACTION: Final = "copy_image"
 ZOOM_ACTIONS: Final = ("zoom_out", "zoom_in")
-SELECT_NOTE: Final = "Select an annotation to change its style"
 IMAGE_ACTIONS: Final = (
     "rotate_left",
     "rotate_right",
@@ -1047,20 +1048,12 @@ class EditorWindow(QMainWindow):
         actions.setMovable(False)
         actions.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
         actions.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        for group in ACTION_GROUPS:
-            for name in group:
-                actions.addAction(self._actions[name])
-            if group is not ACTION_GROUPS[-1]:
-                actions.addSeparator()
+        actions.addAction(self._actions[PRIMARY_ACTION])
         # Sharing the menus' row leaves the whole next row to the style bar
         self.menuBar().setCornerWidget(actions, Qt.Corner.TopRightCorner)
         primary = actions.widgetForAction(self._actions[PRIMARY_ACTION])
         if isinstance(primary, QToolButton):
             primary.setObjectName("primaryAction")
-            primary.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
-        image_button = actions.widgetForAction(self._actions["image"])
-        if isinstance(image_button, QToolButton):
-            image_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._style_bar)
         self._chrome_bars = (palette, actions, self._style_bar)
         for row in self._overflow_rows:
@@ -1089,9 +1082,6 @@ class EditorWindow(QMainWindow):
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
-        for group in ACTION_GROUPS:
-            for name in group:
-                self._set_action_icon(name, self._icons)
         for name in ZOOM_ACTIONS:
             self._set_action_icon(name, self._icons)
         self._set_action_icon(PRIMARY_ACTION, IconFactory(chrome.on_accent))
@@ -1524,18 +1514,10 @@ class EditorWindow(QMainWindow):
             if isinstance(first, TextNote):
                 fit = TextFit.AUTO if first.auto_fit else TextFit.FIXED
             tool = KIND_TOOLS[first.kind]
-            self._style_bar.describe(
-                self._tools[tool].label
-                if len(selected) == 1
-                else f"{len(selected)} selected"
-            )
             self._style_bar.show_for(FIELD_LAYOUT[tool], first.style, fit)
             self._show_typing_format()
             return
         tool = self._current_tool_id()
-        self._style_bar.describe(
-            self._tools[tool].label, SELECT_NOTE if tool is ToolId.SELECT else ""
-        )
         self._style_bar.show_for(FIELD_LAYOUT[tool], self._session.styles.get(tool))
         self._show_typing_format()
 
@@ -1551,7 +1533,7 @@ class EditorWindow(QMainWindow):
         if self._page_ref is None:
             self.setWindowTitle(self._application_label)
             self._hint.setText(EMPTY_HINT)
-            self._style_bar.describe("")
+            self._style_bar.show_for(FieldLabels(), Style())
             for label in (self._position, self._size, self._zoom):
                 label.setText("")
             return

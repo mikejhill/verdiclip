@@ -13,8 +13,6 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QMenu,
     QSpinBox,
-    QToolBar,
-    QToolButton,
 )
 from pytestqt.qtbot import QtBot
 from tests.ux.conftest import Pixels, User
@@ -123,25 +121,13 @@ class TestRotate:
         assert size_of(user.window.flattened()) == (300, 400)
 
 
-class TestFlipFromTheToolbar:
-    """The toolbar's Image button holds every image command."""
+class TestFlipFromTheMenu:
+    """The Image menu holds every image command."""
 
-    def image_button(self, user: User) -> QToolButton:
-        """Return the toolbar button for the Image menu."""
-        for bar in user.window.findChildren(QToolBar):
-            widget = bar.widgetForAction(user.window.action("image"))
-            if isinstance(widget, QToolButton):
-                return widget
-        msg = "no Image toolbar button"
-        raise AssertionError(msg)
-
-    def test_image_button_lists_rotate_flip_and_resize(self, user: User) -> None:
-        """UX-IMG-02: one click opens a menu naming each command and its keys."""
-        button = self.image_button(user)
+    def test_image_menu_lists_rotate_flip_and_resize(self, user: User) -> None:
+        """UX-IMG-02: the menu names each command."""
         menu = user.window.action("image").menu()
 
-        assert button.popupMode() is QToolButton.ToolButtonPopupMode.InstantPopup
-        assert button.isVisible()
         assert isinstance(menu, QMenu)
         labels = [a.text().replace("&", "") for a in menu.actions()]
         assert labels == [

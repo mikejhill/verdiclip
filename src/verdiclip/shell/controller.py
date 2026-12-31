@@ -130,7 +130,7 @@ class AppController(QObject):
         self._workspace.window_removed.connect(self._forget)
         self._workspace.presentation_failed.connect(
             lambda message: self._notify(
-                "Editor work retained",
+                "Image not shown",
                 message,
                 warning=True,
                 on_click=self._recover_editor_work,
@@ -645,9 +645,9 @@ class AppController(QObject):
                 )
                 if retained:
                     self._notify(
-                        "Editor work retained",
-                        "The screenshot could not be shown. "
-                        "Click to recover retained tabs." + warning,
+                        "Screenshot not shown",
+                        "It was captured, but its window did not open. "
+                        "Click to try again." + warning,
                         warning=True,
                         on_click=self._recover_editor_work,
                     )
@@ -865,6 +865,7 @@ class AppController(QObject):
             lambda: self.make_default_image_app(dialog)
         )
         dialog.hotkey_recording_changed.connect(self._pause_hotkeys)
+        dialog.applied.connect(self.apply_settings)
         if dialog.exec() == SettingsDialog.DialogCode.Accepted:
             self.apply_settings(dialog.result_settings())
 

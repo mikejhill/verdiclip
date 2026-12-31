@@ -78,7 +78,7 @@ class IconFactory:
         return self._drawn(f"tool-{tool}", lambda p: self._draw_tool(p, tool))
 
     def action(self, name: str) -> QIcon:
-        """Return the icon for a command action (copy_image, save, undo, ...)."""
+        """Return the icon for a command action (copy_image, zoom_in, ...)."""
         pixmap = self._drawn(f"action-{name}", lambda p: self._draw_action(p, name))
         return self._icon(pixmap)
 
@@ -95,7 +95,53 @@ class IconFactory:
         pixmap = self._drawn(f"style-{name}", lambda p: self._draw_style(p, name))
         return self._icon(pixmap)
 
+    def color(self, name: str, color: QColor | None) -> QIcon:
+        """Return the glyph for what a color is for, over a bar of ``color``.
+
+        With no color the bar is empty and struck through.
+        """
+
+        def draw(p: QPainter) -> None:
+            p.save()
+            p.translate(5, -1)
+            p.scale(0.79, 0.79)  # Leaves room for the bar
+            p.setPen(self._pen(4))
+            self._draw_purpose(p, name)
+            p.restore()
+            bar = QRectF(5, 37, 38, 9)
+            p.setPen(QPen(QColor(128, 136, 133), 2.2))
+            p.setBrush(color if color is not None else Qt.BrushStyle.NoBrush)
+            p.drawRoundedRect(bar, 2.5, 2.5)
+            if color is None:
+                p.setPen(QPen(QColor(220, 0, 0), 3))
+                p.drawLine(QPointF(18, 46), QPointF(30, 37))
+
+        shade = "none" if color is None else f"{color.rgba():08x}"
+        return QIcon(self._drawn(f"color-{name}-{shade}", draw))
+
     # Internals
+
+    def _draw_purpose(self, p: QPainter, name: str) -> None:
+        """Draw what a color is for."""
+        if name == "line":
+            self._draw_pencil(p)
+        elif name == "letter":
+            self._draw_t(p, QRectF(8, 7, 32, 34))
+        elif name == "marker":
+            self._draw_marker(p)
+        elif name == "outline":
+            p.setPen(self._pen(6))
+            p.drawRoundedRect(QRectF(8, 8, 32, 32), 5, 5)
+        else:  # fill: a tipped bucket and the drop leaving it
+            p.drawPolygon(
+                QPolygonF(
+                    [QPointF(20, 8), QPointF(36, 24), QPointF(20, 40), QPointF(4, 24)]
+                )
+            )
+            p.setBrush(self._ink)
+            p.drawPolygon(QPolygonF([QPointF(5, 24), QPointF(35, 24), QPointF(20, 39)]))
+            p.drawLine(QPointF(20, 8), QPointF(14, 3))
+            p.drawEllipse(QPointF(42, 36), 2.5, 4)
 
     def _drawn(self, glyph: str, draw: Callable[[QPainter], None]) -> QPixmap:
         """Return ``glyph`` in this ink; each window shares one drawing of it."""
@@ -139,6 +185,12 @@ class IconFactory:
             p.setPen(self._pen(3))
             p.setBrush(self._paper)
             p.drawRect(QRectF(7, 8, 28, 24))
+        elif name == "width":
+            for y, width in ((10.0, 2.5), (21.0, 5.0), (35.0, 9.0)):
+                p.setPen(self._pen(width))
+                p.drawLine(QPointF(10, y), QPointF(38, y))
+        elif name == "pixels":
+            self._draw_mosaic(p)
         else:  # auto_fit: a "T" hugged by corner brackets
             self._draw_t(p, QRectF(16, 15, 16, 19))
             p.setPen(self._pen(3))
@@ -262,6 +314,11 @@ class IconFactory:
         p.setPen(stroke)
         p.drawLine(QPointF(9, 41), QPointF(39, 41))
         p.restore()
+        self._draw_marker(p)
+
+    @staticmethod
+    def _draw_marker(p: QPainter) -> None:
+        """A marker pen, tip down."""
         p.drawPolygon(
             QPolygonF(
                 [QPointF(32, 6), QPointF(41, 15), QPointF(25, 31), QPointF(16, 22)]
@@ -284,11 +341,7 @@ class IconFactory:
         """Draw the glyph for action ``name``."""
         drawers = {
             "copy_image": self._draw_copy,
-            "save": self._draw_save,
-            "undo": lambda q: self._draw_curved_arrow(q, mirror=False),
-            "redo": lambda q: self._draw_curved_arrow(q, mirror=True),
             "settings": self._draw_gear,
-            "image": self._draw_rotate_frame,
             "more_right": lambda q: self._draw_chevrons(q, down=False),
             "more_down": lambda q: self._draw_chevrons(q, down=True),
             "zoom_in": lambda q: self._draw_plus(q, upright=True),
@@ -497,40 +550,6 @@ class IconFactory:
             )
         )
         p.drawRoundedRect(QRectF(8, 14, 26, 28), 3, 3)
-
-    def _draw_save(self, p: QPainter) -> None:
-        """A floppy disk."""
-        body = QPainterPath()
-        body.moveTo(8, 8)
-        body.lineTo(33, 8)
-        body.lineTo(40, 15)
-        body.lineTo(40, 40)
-        body.lineTo(8, 40)
-        body.closeSubpath()
-        p.drawPath(body)
-        p.drawRect(QRectF(15, 8, 15, 10))
-        p.drawRect(QRectF(14, 27, 20, 13))
-
-    def _draw_curved_arrow(self, p: QPainter, *, mirror: bool) -> None:
-        """A hooked arrow pointing left (undo) or right (redo)."""
-        if mirror:
-            p.translate(SIZE, 0)
-            p.scale(-1, 1)
-        path = QPainterPath(QPointF(12, 20))
-        path.cubicTo(QPointF(26, 8), QPointF(42, 16), QPointF(38, 30))
-        path.cubicTo(QPointF(35, 38), QPointF(28, 40), QPointF(22, 40))
-        p.drawPath(path)
-        p.setBrush(self._ink)
-        p.drawPolygon(QPolygonF([QPointF(6, 20), QPointF(18, 11), QPointF(18, 29)]))
-
-    def _draw_rotate_frame(self, p: QPainter) -> None:
-        """A picture frame with a turning arrow: rotate, flip, resize."""
-        p.drawRoundedRect(QRectF(7, 17, 24, 24), 3, 3)
-        path = QPainterPath(QPointF(20, 9))
-        path.cubicTo(QPointF(32, 4), QPointF(42, 12), QPointF(41, 26))
-        p.drawPath(path)
-        p.setBrush(self._ink)
-        p.drawPolygon(QPolygonF([QPointF(35, 24), QPointF(47, 24), QPointF(41, 33)]))
 
     def _draw_gear(self, p: QPainter) -> None:
         """A cog: one outline with six broad, flat-topped teeth and a hub hole.

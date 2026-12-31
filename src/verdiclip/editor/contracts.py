@@ -7,13 +7,17 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Protocol
+from typing import Final, Protocol
 
 from PySide6.QtCore import QPoint, SignalInstance
 from PySide6.QtWidgets import QMenu, QWidget
 
 from verdiclip.document.admission import CaptureProvenance
 from verdiclip.editor.page import DocumentPage, DocumentRecord
+
+# In the Window menu only while an image has no window to be seen in
+RECOVER_TEXT: Final = "Show images that failed to open"
+RECOVER_HINT: Final = f"To try again, choose Window > {RECOVER_TEXT}."
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +101,11 @@ class WorkspaceOwner[HostT](Protocol):
     @abstractmethod
     def host_of(self, identifier: str) -> HostT | None:
         """Find presentation by stable document identity."""
+
+    @property
+    @abstractmethod
+    def needs_recovery(self) -> bool:
+        """True while an open image could not be shown in any window."""
 
     @abstractmethod
     def recover_retained(self) -> bool:

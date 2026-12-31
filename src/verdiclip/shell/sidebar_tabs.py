@@ -5,15 +5,23 @@ from __future__ import annotations
 from typing import Final, override
 
 from PySide6.QtCore import QEvent, QRect, QSize, Qt
-from PySide6.QtGui import QKeyEvent, QPainter, QPaintEvent, QPalette
+from PySide6.QtGui import (
+    QFont,
+    QFontMetrics,
+    QKeyEvent,
+    QPainter,
+    QPaintEvent,
+    QPalette,
+)
 from PySide6.QtWidgets import QTabBar, QTabWidget, QWidget
 
 from verdiclip.editor.icons import IconFactory
 
-ROW: Final = QSize(168, 40)
+ROW_HEIGHT: Final = 40
 ICON_PX: Final = 20
 _INSET: Final = 4
 _PAD: Final = 12
+_GAP: Final = 10  # Between a row's icon and its name
 _TINT_ALPHA: Final = 36
 _HOVER_ALPHA: Final = 18
 _KEYS: Final = {Qt.Key.Key_Up: -1, Qt.Key.Key_Down: 1}
@@ -35,10 +43,19 @@ class SidebarTabBar(QTabBar):
 
     @override
     def tabSizeHint(self, index: int) -> QSize:
-        """Return one row's size, wider for a long name or large font."""
-        text = self.fontMetrics().horizontalAdvance(self.tabText(index))
-        width = text + ICON_PX + 4 * _PAD
-        return QSize(max(ROW.width(), width), ROW.height())
+        """Return one row's size: as wide as the longest name needs."""
+        del index
+        bold = QFontMetrics(self._row_font(current=True))
+        names = (self.tabText(i) for i in range(self.count()))
+        text = max((bold.horizontalAdvance(name) for name in names), default=0)
+        width = 2 * _INSET + _PAD + ICON_PX + _GAP + text + _PAD
+        return QSize(width, ROW_HEIGHT)
+
+    def _row_font(self, *, current: bool) -> QFont:
+        """Return the font of a row's name."""
+        font = QFont(self.font())
+        font.setWeight(QFont.Weight.DemiBold if current else QFont.Weight.Normal)
+        return font
 
     @override
     def keyPressEvent(self, event: QKeyEvent) -> None:
@@ -96,12 +113,10 @@ class SidebarTabBar(QTabBar):
         icon.moveTop(row.center().y() - ICON_PX // 2 + 1)
         if index < len(self._glyphs):
             IconFactory(ink).action(self._glyphs[index]).paint(painter, icon)
-        font = self.font()
-        font.setWeight(font.Weight.DemiBold if current else font.Weight.Normal)
-        painter.setFont(font)
+        painter.setFont(self._row_font(current=current))
         painter.setPen(ink)
         painter.drawText(
-            row.adjusted(_PAD + ICON_PX + 10, 0, -_INSET, 0),
+            row.adjusted(_PAD + ICON_PX + _GAP, 0, -_INSET, 0),
             int((Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft).value),
             self.tabText(index),
         )
