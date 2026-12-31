@@ -1797,6 +1797,7 @@ class TestRememberedStyles:
         )
         menu = button.menu()
         assert menu is not None
+        menu.aboutToShow.emit()  # As it does before it lists the colors
         action = next(a for a in menu.actions() if a.text() == hex_color)
         action.trigger()
 

@@ -167,7 +167,9 @@ class ColorButton(QToolButton):
         self._allow_none = allow_none
         self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.setIconSize(QSize(SWATCH_SIZE, SWATCH_SIZE))
-        self.setMenu(self._build_menu())
+        menu = QMenu(self)
+        menu.aboutToShow.connect(self._fill_menu)
+        self.setMenu(menu)
 
     @property
     def color(self) -> Color:
@@ -218,9 +220,11 @@ class ColorButton(QToolButton):
         name = "none" if none else f"{fill.rgba():08x}"
         return QIcon(cached_pixmap(f"swatch-{name}", size, draw))
 
-    def _build_menu(self) -> QMenu:
-        """Return the palette menu."""
-        menu = QMenu(self)
+    def _fill_menu(self) -> None:
+        """List the palette, the first time the menu opens."""
+        menu = self.menu()
+        if menu.actions():
+            return
         if self._allow_none:
             none = menu.addAction(self.swatch(TRANSPARENT), "None")
             none.triggered.connect(lambda: self._choose(TRANSPARENT))
@@ -230,7 +234,6 @@ class ColorButton(QToolButton):
         menu.addSeparator()
         more = menu.addAction("More colors…")
         more.triggered.connect(self._pick_custom)
-        return menu
 
     def _pick_custom(self) -> None:
         """Choose any color, including transparency."""
