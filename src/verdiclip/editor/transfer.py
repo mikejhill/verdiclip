@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QGuiApplication
 
-from verdiclip.editor.contracts import RECOVER_HINT
+from verdiclip.editor.contracts import recover_hint
 from verdiclip.editor.page import DocumentPage
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ class TabTransfer:
                 # A partial rollback may already have reattached the page. Never
                 # delete that host, or let a second failure discard ownership.
                 self.owner.recover_retained()
-            hint = f"{RECOVER_HINT} " if self.owner.needs_recovery else ""
+            hint = f"{recover_hint()} " if self.owner.needs_recovery else ""
             message = f"Could not move the tab. Nothing was lost. {hint}{error}"
             self.source.statusBar().showMessage(message)
             self.owner.transfer_failed.emit(message)

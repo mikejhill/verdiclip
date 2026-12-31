@@ -10,7 +10,7 @@ from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from verdiclip.editor.closing import CloseTransaction
-from verdiclip.editor.contracts import RECOVER_HINT, RECOVER_TEXT
+from verdiclip.editor.contracts import RECOVER_TEXT, recover_hint
 from verdiclip.editor.page import DocumentPage, DocumentRecord
 from verdiclip.editor.session import EditorSession
 from verdiclip.editor.transfer import TabTransfer
@@ -406,7 +406,7 @@ class Workspace(QObject):
                 self._presentation_timer.stop()
                 self.presentation_failed.emit(
                     f"An image could not be shown. Nothing was lost. "
-                    f"{RECOVER_HINT} {error}"
+                    f"{recover_hint()} {error}"
                 )
                 return
         if not self._pending_presentations:

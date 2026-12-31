@@ -17,7 +17,11 @@ from verdiclip.editor.page import DocumentPage, DocumentRecord
 
 # In the Window menu only while an image has no window to be seen in
 RECOVER_TEXT: Final = "Show images that failed to open"
-RECOVER_HINT: Final = f"To try again, choose Window > {RECOVER_TEXT}."
+
+
+def recover_hint() -> str:
+    """Say how to show an image that has no window."""
+    return f"To try again, choose Window > {RECOVER_TEXT}."
 
 
 @dataclass(frozen=True, slots=True)
