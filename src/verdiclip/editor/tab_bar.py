@@ -305,11 +305,13 @@ class DocumentTabBar(QTabBar):
             painter.end()
 
     def _place_close_buttons(self) -> None:
-        """Center the close buttons on the tabs, whose tops leave a gap.
+        """Center the close buttons on the capitals of the names beside them.
 
         Qt puts them back on every layout change and scroll, which it doesn't
         announce but always follows with a paint.
         """
+        metrics = self.fontMetrics()
+        capitals = metrics.ascent() - (metrics.capHeight() + metrics.height()) / 2
         for index in range(self.count()):
             button = cast(
                 QWidget | None, self.tabButton(index, self.ButtonPosition.RightSide)
@@ -317,9 +319,12 @@ class DocumentTabBar(QTabBar):
             if button is None:
                 continue
             rect = self.tabRect(index)
+            center = (rect.height() + _TOP) / 2 + capitals
+            top = min(
+                round(center - button.height() / 2), rect.height() - button.height()
+            )
             spot = QPoint(
-                rect.right() + 1 - _CLOSE_INSET - button.width(),
-                rect.top() + (rect.height() + _TOP - button.height()) // 2,
+                rect.right() + 1 - _CLOSE_INSET - button.width(), rect.top() + top
             )
             if button.pos() != spot:
                 button.move(spot)
@@ -342,16 +347,21 @@ class DocumentTabBar(QTabBar):
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         rect = self.tabRect(index)
-        body = QRectF(rect).adjusted(0.5, _TOP + 0.5, -0.5, 0)
-        shape = QPainterPath()
         # Runs past the strip, so only the top corners are round
-        shape.addRoundedRect(body.adjusted(0, 0, 0, 2 * _RADIUS), _RADIUS, _RADIUS)
+        body = QRectF(rect).adjusted(0, _TOP, 0, 2 * _RADIUS)
+        if rect.left() == 0:
+            body.setLeft(-1)  # The tools' own line is this tab's left edge
+        shape = QPainterPath()
+        shape.addRoundedRect(body, _RADIUS, _RADIUS)
         palette = self.palette()
         if current:
             painter.fillPath(shape, chrome.backdrop)
             painter.setPen(palette.mid().color())
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawPath(shape)
+            # Pen strokes straddle a path; half a pixel in, they fill whole pixels
+            painter.drawRoundedRect(
+                body.adjusted(0.5, 0.5, -0.5, 0), _RADIUS - 0.5, _RADIUS - 0.5
+            )
             painter.save()
             painter.setClipPath(shape, Qt.ClipOperation.IntersectClip)
             painter.fillRect(
