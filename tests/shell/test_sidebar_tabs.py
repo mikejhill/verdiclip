@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QColor, QHoverEvent, QPalette
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QLabel
+from PySide6.QtWidgets import QApplication, QLabel
 from pytestqt.qtbot import QtBot
 
 from verdiclip.design import LIGHT, build_palette
@@ -66,8 +66,8 @@ def test_up_and_down_move_and_stop_at_the_ends(tabs: SidebarTabs) -> None:
     assert tabs.currentIndex() == 1
 
 
-def test_current_pointed_and_focused_rows_look_different(tabs: SidebarTabs) -> None:
-    """The current row is tinted, and focus and hover both show."""
+def test_current_and_focused_rows_look_different(tabs: SidebarTabs) -> None:
+    """The current row is tinted, and focus shows."""
     bar = tabs.tabBar()
     bar.clearFocus()
     corner = QPoint(12, 6)  # Inside a row's fill, clear of its icon
@@ -81,7 +81,22 @@ def test_current_pointed_and_focused_rows_look_different(tabs: SidebarTabs) -> N
     plain = bar.grab().toImage()
     bar.setFocus()
     assert bar.grab().toImage() != plain
-    # Qt drops a move to where an earlier test left the pointer
-    QTest.mouseMove(bar, bar.tabRect(1).center() + QPoint(1, 1))
-    QTest.mouseMove(bar, bar.tabRect(1).center())
-    assert color(1) != window
+
+
+def test_row_under_the_pointer_is_tinted(tabs: SidebarTabs) -> None:
+    """The tint follows the pointer and goes when it leaves."""
+    bar = tabs.tabBar()
+    window = bar.palette().color(QPalette.ColorRole.Window)
+    away = QPointF(-1, -1)
+
+    def tinted(kind: QEvent.Type, at: QPointF) -> list[bool]:
+        # Sent directly: the real pointer can be anywhere on a shared machine
+        QApplication.sendEvent(bar, QHoverEvent(kind, at, at, away))
+        image = bar.grab().toImage()
+        corners = [bar.tabRect(i).topLeft() + QPoint(12, 6) for i in (1, 2)]
+        return [image.pixelColor(corner) != window for corner in corners]
+
+    second, third = (QPointF(bar.tabRect(i).center()) for i in (1, 2))
+    assert tinted(QEvent.Type.HoverEnter, second) == [True, False]
+    assert tinted(QEvent.Type.HoverMove, third) == [False, True]
+    assert tinted(QEvent.Type.HoverLeave, away) == [False, False]
