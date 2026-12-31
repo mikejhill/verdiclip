@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -300,11 +301,15 @@ def _sized_counter(changes: JsonObject) -> JsonObject:
     style = changes.get("style", {})
     if not isinstance(style, dict):
         return changes
-    radius, size = changes.get("radius"), style.get("font_size")
-    if size is None and isinstance(radius, int | float) and radius >= 1:
+    has_radius, has_size = "radius" in changes, "font_size" in style
+    if has_radius == has_size:
+        return changes
+    if has_size:
+        size = style["font_size"]
+        return changes | {"radius": float(size)} if isinstance(size, int) else changes
+    radius = changes["radius"]
+    if isinstance(radius, int | float) and 1 <= radius < math.inf:
         return changes | {"style": style | {"font_size": round(radius)}}
-    if radius is None and isinstance(size, int):
-        return changes | {"radius": float(size)}
     return changes
 
 

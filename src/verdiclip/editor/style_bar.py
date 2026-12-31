@@ -68,6 +68,7 @@ SWATCH_SIZE: Final = 18
 GLYPH_SIZE: Final = 22
 # What a number field needs beside its digits: its padding, frame, and arrows
 NUMBER_FRAME: Final = 38
+MAX_TYPED_SIZE: Final = 999
 
 
 class StyleField(StrEnum):
@@ -300,12 +301,12 @@ class StyleBar(QToolBar):
         self._font.setSizePolicy(policy)
         self._font.setToolTip("Font")
         self._font_size = QSpinBox()
-        self._font_size.setRange(6, 999)  # A resized counter can exceed any default
+        self._font_size.setRange(6, MAX_TYPED_SIZE)
         self._font_size.setToolTip("Font size")
         for field in (self._width, self._font, self._font_size):
             field.setMinimumSize(target, target)
         for number in (self._width, self._font_size):
-            digits = number.fontMetrics().horizontalAdvance("000")
+            digits = number.fontMetrics().horizontalAdvance("0000")
             number.setFixedWidth(max(target, digits + NUMBER_FRAME))
         self._bold = QAction("B", self)
         self._italic = QAction("I", self)
@@ -378,6 +379,8 @@ class StyleBar(QToolBar):
             self._v_align[style.v_align].setChecked(True)
             self._width.setValue(round(style.width))
             self._font.setCurrentFont(QFont(style.font_family))
+            # A counter can be dragged past any size worth typing
+            self._font_size.setMaximum(max(MAX_TYPED_SIZE, style.font_size))
             self._font_size.setValue(style.font_size)
             self.show_text_format(TextFormat.of(style))
         finally:

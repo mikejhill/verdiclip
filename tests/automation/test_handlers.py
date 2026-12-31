@@ -436,6 +436,27 @@ def test_counter_radius_and_font_size_stay_one_size(
     assert updated == sizes() == (30, 30)
 
 
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"radius": None, "style": {"font_size": 30}},
+        {"radius": 30, "style": {"font_size": None}},
+        {"radius": 30, "style": None},
+        {"style": {"font_size": "big"}},
+    ],
+)
+def test_malformed_counter_sizes_are_refused(
+    handlers: AutomationHandlers, records: list[DocumentRecord], fields: JsonObject
+) -> None:
+    """Keeping the two sizes together never papers over a bad value."""
+    counter: JsonObject = {"kind": "counter", "center": [40, 40]}
+    ops = [{"op": "add", "annotation": counter | fields}]
+
+    with pytest.raises(AutomationError):
+        call(handlers, "apply", doc=records[0].identifier, ops=ops)
+    assert annotations_of(records[0]) == []
+
+
 def test_apply_ops_see_earlier_ops(
     handlers: AutomationHandlers, records: list[DocumentRecord]
 ) -> None:

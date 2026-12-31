@@ -178,6 +178,18 @@ def test_fields_are_named_by_icons_and_tooltips(qtbot: QtBot) -> None:
     assert not any(label.text() for label in bar.findChildren(QLabel))
 
 
+def test_very_large_sizes_are_shown_as_they_are(qtbot: QtBot) -> None:
+    """A counter dragged beyond the usual range still shows its real size."""
+    bar = StyleBar()
+    qtbot.addWidget(bar)
+    labels = FIELD_LAYOUT[ToolId.COUNTER]
+
+    bar.show_for(labels, Style(font_size=1200))
+    assert bar._font_size.value() == 1200
+    bar.show_for(labels, Style(font_size=20))
+    assert bar._font_size.value() == 20
+
+
 def test_color_icon_shows_the_glyph_and_the_color(qtbot: QtBot) -> None:
     """The bar under a glyph is the color, or struck through for none."""
     bar = StyleBar()

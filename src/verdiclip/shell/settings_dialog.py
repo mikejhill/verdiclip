@@ -890,6 +890,11 @@ class SettingsDialog(QDialog):
         """Turn on Open with and ask the app to open the default-apps page."""
         self._open_with.setChecked(True)
         self.make_default_requested.emit()
+        if self._in_effect is not None:
+            # The app turns this one option on right away
+            integration = replace(self._in_effect.integration, open_with=True)
+            self._in_effect = replace(self._in_effect, integration=integration)
+        self._update_apply()
 
     def _validate(self) -> None:
         """Show per-field problems and enable OK only when all fields are valid."""

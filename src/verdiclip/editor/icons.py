@@ -110,7 +110,11 @@ class IconFactory:
             p.restore()
             bar = QRectF(5, 37, 38, 9)
             p.setPen(QPen(QColor(128, 136, 133), 2.2))
-            p.setBrush(color if color is not None else Qt.BrushStyle.NoBrush)
+            if color is not None:
+                # On white, as a see-through color is seen on most images
+                p.setBrush(Qt.GlobalColor.white)
+                p.drawRoundedRect(bar, 2.5, 2.5)
+                p.setBrush(color)
             p.drawRoundedRect(bar, 2.5, 2.5)
             if color is None:
                 p.setPen(QPen(QColor(220, 0, 0), 3))

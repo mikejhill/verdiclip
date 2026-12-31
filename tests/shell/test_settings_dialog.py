@@ -724,6 +724,18 @@ class TestApply:
             assert dialog.apply_button.isEnabled()
             dialog.apply()
 
+    def test_making_the_app_default_counts_as_applied(
+        self, dialog: SettingsDialog
+    ) -> None:
+        """Open with is on at once, so turning it off again is a change."""
+        assert not dialog._open_with.isChecked()
+
+        dialog.make_default_button().click()
+        assert not dialog.apply_button.isEnabled()
+        dialog._open_with.setChecked(False)
+
+        assert dialog.apply_button.isEnabled()
+
     def test_invalid_fields_cannot_be_applied(self, dialog: SettingsDialog) -> None:
         """Apply follows the same rules as OK."""
         dialog.hotkey_edit("region").setText("nonsense")
