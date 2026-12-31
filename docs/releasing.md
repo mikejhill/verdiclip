@@ -48,7 +48,8 @@ Releases are automatic. Versions follow [SemVer](https://semver.org/) and are co
    GitHub release as a draft. The App's tag push starts the **Release** workflow on the
    tag, which:
    - checks that the tag is a SemVer tag on `main` with a GitHub release,
-   - runs the full CI suite against exactly the tagged commit,
+   - waits until the full CI suite has passed on exactly the tagged commit (the
+     run that the merge to `main` started) and stops if it did not,
    - builds the sdist and wheel once from exactly the tagged commit and checks
      the version matches the tag,
    - creates build-provenance attestations,
@@ -118,8 +119,11 @@ laptop or completion of every item in the physical checklist.
 1. Require the final release head's CI and security checks to pass. Inspect all PR
    review threads and code-scanning findings as described in
    [CONTRIBUTING.md](../CONTRIBUTING.md); do not weaken coverage, latency or
-   security requirements. The tag run repeats the full CI suite on exactly the
-   tagged commit before building, and publishes nothing if it fails. Hosted CI
+   security requirements. The tag run builds only after `main`'s full CI run
+   on exactly the tagged commit has passed, and publishes nothing otherwise. If
+   that run failed for a flaky reason, rerun its failed jobs, then the Release
+   run's failed jobs. If the commit has no run, start one with
+   `gh workflow run ci.yml --ref vX.Y.Z` first. Hosted CI
    runs Qt offscreen, so the native checks in steps 3 and 4 are not part of it.
 2. Review the changed UX contracts and their automated evidence, including
    interrupted/repeated flows, focused editors and the applicable Qt profiles.

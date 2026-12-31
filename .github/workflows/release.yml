@@ -82,8 +82,9 @@ jobs:
             echo "::error::no GitHub release for $tag"; exit 1; }
           { echo "tag=$tag"; echo "sha=$GITHUB_SHA"; } >> "$GITHUB_OUTPUT"
 
-  # The full CI suite on exactly the commit being built: the tag's, or the
-  # current main for the TestPyPI dry run.
+  # Nothing is built until CI has passed on exactly the commit being built: the
+  # tag's, or the current main for the TestPyPI dry run. The push to main already
+  # started that run; this waits for it.
   ci:
     name: CI
     needs: target
@@ -91,10 +92,9 @@ jobs:
       !cancelled() &&
       ((github.ref_type == 'tag' && needs.target.result == 'success') ||
        (github.ref == 'refs/heads/main' && inputs.testpypi))
-    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository] -- portable local reuse
+    uses: mikejhill/workflows/.github/workflows/require-ci.yml@9ca144c4dd81da731d04e48ae1155753c721945a # v1.2.0
     permissions:
-      contents: read
-      pull-requests: read
+      actions: read
 
   build:
     name: Build distributions
@@ -127,7 +127,6 @@ jobs:
           $wheel = (Get-ChildItem dist/*.whl).Name
           $version = $env:TAG.TrimStart('v')
           if ($wheel -notlike "verdiclip-$version-*") { throw "Wheel $wheel does not match tag $env:TAG" }
-      # Not "dist": the CI workflow called in this run uploads that name.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-dist
