@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 from pytestqt.qtbot import QtBot
 from tests.ux.conftest import User
+from tests.ux.touch_support import settle
 
 from verdiclip.document.annotations import Annotation, RectangleShape
 from verdiclip.document.commands import AddAnnotations
@@ -43,7 +44,6 @@ from verdiclip.geometry import Rect
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.settings import EditorSettings, OutputSettings
 from verdiclip.touch.action_bar import ActionBar
-from verdiclip.touch.contact import TOUCH_SETTLE_MS
 
 pytestmark = pytest.mark.ux
 
@@ -144,7 +144,7 @@ class Fingers:
             0, _point(at), self.viewport
         ).commit()
         self.repeat_as_mouse(at, Qt.MouseButton.RightButton)
-        QTest.qWait(TOUCH_SETTLE_MS + 40)
+        settle()
 
     def two(self, start: tuple[Spot, Spot], end: tuple[Spot, Spot]) -> None:
         """Move two fingers from ``start`` to ``end`` and lift both."""
