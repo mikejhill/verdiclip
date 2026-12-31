@@ -1,15 +1,16 @@
-"""Long tooltips wrap instead of spanning the screen."""
+"""Tooltips show soon, and long ones wrap instead of spanning the screen."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QEvent, QPoint
-from PySide6.QtGui import QHelpEvent
-from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QMenu, QToolTip
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QHelpEvent, QKeyEvent, QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QMenu, QToolTip, QWidget
 
 from verdiclip.shell.settings_dialog import METADATA_TITLE_TIP
-from verdiclip.shell.tooltips import TooltipWrapper, wrapped
+from verdiclip.shell.tooltips import SHOW_AFTER_MS, TooltipWrapper, wrapped
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -159,3 +160,94 @@ class TestTooltipWrapper:
         assert not wrapper.eventFilter(
             menu, QHelpEvent(QEvent.Type.ToolTip, outside, outside)
         )
+
+
+def move_over(
+    widget: QWidget, buttons: Qt.MouseButton = Qt.MouseButton.NoButton
+) -> None:
+    """Move the pointer to the middle of ``widget``."""
+    at = QPointF(widget.rect().center())
+    event = QMouseEvent(
+        QEvent.Type.MouseMove,
+        at,
+        QPointF(widget.mapToGlobal(widget.rect().center())),
+        Qt.MouseButton.NoButton,
+        buttons,
+        Qt.KeyboardModifier.NoModifier,
+    )
+    QApplication.sendEvent(widget, event)
+
+
+class TestWait:
+    """UX-G-14: how long the pointer rests before a tooltip shows."""
+
+    @pytest.fixture
+    def box(self, qtbot: QtBot, wrapper: TooltipWrapper) -> QCheckBox:
+        """A control with a tooltip in the active window."""
+        del wrapper
+        box = QCheckBox("Width")
+        box.setToolTip(SHORT)
+        qtbot.addWidget(box)
+        box.show()
+        box.activateWindow()
+        qtbot.waitUntil(box.isActiveWindow)
+        return box
+
+    def test_shows_sooner_than_qt_does(self, qtbot: QtBot, box: QCheckBox) -> None:
+        """A resting pointer gets the tooltip after the short wait, not before."""
+        move_over(box)
+        assert tip_label() is None
+
+        qtbot.waitUntil(lambda: tip_label() is not None, timeout=SHOW_AFTER_MS + 250)
+
+        label = tip_label()
+        assert label is not None
+        assert label.text() == SHORT
+
+    def test_a_key_or_drag_cancels_it(self, qtbot: QtBot, box: QCheckBox) -> None:
+        """Someone at work isn't waiting for an explanation."""
+        move_over(box)
+        none = Qt.KeyboardModifier.NoModifier
+        QApplication.sendEvent(
+            box, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F13, none)
+        )
+        qtbot.wait(SHOW_AFTER_MS + 100)
+        assert tip_label() is None
+
+        move_over(box)
+        move_over(box, Qt.MouseButton.LeftButton)
+        qtbot.wait(SHOW_AFTER_MS + 100)
+        assert tip_label() is None
+
+    def test_a_shortcut_cancels_it(self, qtbot: QtBot, box: QCheckBox) -> None:
+        """Qt takes a shortcut's key before any control sees it pressed."""
+        used: list[bool] = []
+        QShortcut(QKeySequence("R"), box, lambda: used.append(True))
+        move_over(box)
+        QTest.keyClick(box, Qt.Key.Key_R)
+        assert used
+
+        qtbot.wait(SHOW_AFTER_MS + 100)
+        assert tip_label() is None
+
+    def test_an_inactive_window_shows_none(self, qtbot: QtBot, box: QCheckBox) -> None:
+        """As in Qt, only the window in use explains itself."""
+        other = QWidget()
+        qtbot.addWidget(other)
+        other.setGeometry(600, 600, 50, 50)
+        other.show()
+        other.activateWindow()
+        qtbot.waitUntil(other.isActiveWindow)
+
+        move_over(box)
+        qtbot.wait(SHOW_AFTER_MS + 100)
+
+        assert tip_label() is None
+
+    def test_nothing_under_the_pointer(self, qtbot: QtBot, box: QCheckBox) -> None:
+        """A control that closed meanwhile is no longer asked."""
+        move_over(box)
+        box.hide()
+        qtbot.wait(SHOW_AFTER_MS + 100)
+
+        assert tip_label() is None

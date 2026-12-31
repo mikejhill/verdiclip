@@ -328,8 +328,8 @@ class OverflowRow(QWidget):
         start = self.mapTo(window, QPoint(0, 0))
         edge = 2 * (PANEL_PADDING + 1)
         thick = self.thickness()
-        # Beside the tools it stays below the other bars, in more columns if need be
-        room = window.width() - 2 * PANEL_GAP
+        # It ends where the bar does, in more lines if need be
+        room = start.x() + self.width() - PANEL_GAP
         if self._upright:
             room = self.more.geometry().bottom() + 1
         lines = self._wrapped(room - edge)

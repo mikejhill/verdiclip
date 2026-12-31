@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QCursor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,6 +25,7 @@ from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.session import ToolId
 from verdiclip.editor.style_bar import FIELD_LAYOUT, StyleBar, TextFit
+from verdiclip.editor.window import ROOMY_WIDTH
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.settings import OutputSettings
 
@@ -287,6 +288,9 @@ class TestStyleOptions:
         press(style_row.more)
         menu = button(user, "Outline color").menu()
         assert menu is not None
+        # A menu opened under the pointer closes on a click that didn't move
+        QTest.mouseMove(user.window.canvas.viewport(), user.view_point(50, 50))
+        assert QCursor.pos().y() > 100
         menu.popup(QPoint(0, 0))
 
         at = menu.actionGeometry(menu.actions()[1]).center()
@@ -324,6 +328,8 @@ class TestLines:
 
     def test_lines_only_stand_between_controls(self, user: User) -> None:
         """UX-SEL-12: no tool begins with a stray line or runs groups together."""
+        user.window.resize(1300, 700)
+        QApplication.processEvents()
         row = row_of(user, "Style")
         for tool in ToolId:
             user.window.activate_tool(tool)
@@ -436,4 +442,34 @@ def test_smallest_window_fits_both_panels(
 def test_bars_leave_the_height_to_the_image(user: User) -> None:
     """UX-G-13: menus, style bar and tabs together take little of the window."""
     top = user.window.canvas.mapTo(user.window, QPoint(0, 0)).y()
-    assert top <= 110
+    assert top <= 80
+
+
+def test_options_sit_beside_the_menus(user: User) -> None:
+    """UX-G-13: a tool's options take no row, so the image stays where it is."""
+    canvas = user.window.canvas
+    before = area(user, canvas)
+    top = user.window.menuWidget()
+    assert top is not None
+    top_row = area(user, top)
+    for tool in ToolId:
+        user.window.activate_tool(tool)
+        QApplication.processEvents()
+        assert area(user, canvas) == before, tool
+        assert top_row.contains(area(user, row_of(user, "Style"))), tool
+
+
+def test_new_window_shows_every_option_of_a_tool(
+    open_editor: Callable[[QImage], User],
+) -> None:
+    """UX-G-13: even for a tiny capture, no shape option starts out hidden."""
+    tiny = QImage(40, 30, QImage.Format.Format_ARGB32)
+    window = open_editor(tiny).window
+    most = (window.screen().availableGeometry().size() * 0.85).width()
+    assert window._initial_size().width() == max(720, min(most, ROOMY_WIDTH))
+
+    window.resize(ROOMY_WIDTH, 600)
+    QApplication.processEvents()
+    for tool in ToolId:
+        window.activate_tool(tool)
+        assert not window._style_bar.row.hidden_groups, tool
