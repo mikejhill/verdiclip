@@ -90,6 +90,17 @@ class ChromeStyle:
         return self._on_accent
 
     @property
+    def chosen(self) -> QColor:
+        """Return the soft accent tint behind what is chosen: a tool or a tab."""
+        tint = QColor(self._accent)
+        tint.setAlphaF(self._chosen_alpha)
+        return tint
+
+    @property
+    def _chosen_alpha(self) -> float:
+        return 0.22 if self.is_dark else 0.14
+
+    @property
     def area_line(self) -> QColor:
         """Return the color of lines between areas: firmer than those in a bar."""
         faint, firm = self._border, self._outline
@@ -117,7 +128,7 @@ class ChromeStyle:
         """
         hover = self._rgba(self._text, 0.08)
         pressed = self._rgba(self._text, 0.14)
-        checked = self._rgba(self._accent, 0.22 if self.is_dark else 0.14)
+        checked = self._rgba(self._accent, self._chosen_alpha)
         accent, ink = self._accent.name(), self._on_accent.name()
         accent_hover = self._accent.lighter(110)
         if not self.is_dark:

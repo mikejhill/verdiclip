@@ -59,10 +59,9 @@ what is legible. Outlines have light gaps between their dashes for that reason.
   labels, say what a control does.
   Controls that don't fit go in a card that opens over the canvas from the end of
   their bar, with an outline edge so it reads as separate.
-- **Tabs:** the current one is part of the canvas, joined to it with no edge
-  between, so it reads as the image's label rather than a button in a bar. Tabs
-  fill the strip's height and hug their names. They get 31 px of a 36 px strip,
-  which leaves a gap under the line above.
+- **Tabs:** the current one is a 28 px box in a 36 px strip, tinted like the active
+  tool and outlined in a fainter accent. Tabs hug their names, and gaps part them,
+  not lines.
 - **Settings:** sections in a sidebar, options in cards.
 - **Tray menu:** every entry has an icon; editor menus show icons only for tools,
   whose icons are what the toolbar shows.
