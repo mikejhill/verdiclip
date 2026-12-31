@@ -30,7 +30,7 @@ class ControlSizes:
 
 
 MOUSE_SIZES: Final = ControlSizes(
-    button=BUTTON_SIZE, action=20, compact_button=18, icon=20, tab=30
+    button=BUTTON_SIZE, action=20, compact_button=18, icon=20, tab=36
 )
 # Buttons add 3 px of padding and border on each side
 TOUCH_SIZES: Final = ControlSizes(

@@ -29,7 +29,7 @@ the two together. UX-G-07, UX-G-08 and UX-G-12 in the
 | --- | --- | --- | --- |
 | window | `#F7F9F8` | `#1B1F1E` | Bars, dialogs |
 | card | `#FFFFFF` | `#232827` | Cards, menus, tooltips |
-| field | `#FFFFFF` | `#171B1A` | Text fields, active tab |
+| field | `#FFFFFF` | `#171B1A` | Text fields |
 | border | `#DBE2DF` | `#353D3A` | Card and button edges |
 | outline | `#7F8B87` | `#7D8985` | Checkbox and field edges |
 | text | `#17201D` | `#E9EEEC` | Text, icons |
@@ -59,6 +59,10 @@ what is legible. Outlines have light gaps between their dashes for that reason.
   labels, say what a control does.
   Controls that don't fit go in a card that opens over the canvas from the end of
   their bar, with an outline edge so it reads as separate.
+- **Tabs:** the current one is part of the canvas, joined to it with no edge
+  between, so it reads as the image's label rather than a button in a bar. Tabs
+  fill the strip's height and hug their names. They get 31 px of a 36 px strip,
+  which leaves a gap under the line above.
 - **Settings:** sections in a sidebar, options in cards.
 - **Tray menu:** every entry has an icon; editor menus show icons only for tools,
   whose icons are what the toolbar shows.

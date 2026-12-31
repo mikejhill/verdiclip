@@ -3,16 +3,18 @@
 from __future__ import annotations
 
 import sys
-from typing import cast, override
+from typing import Final, cast, override
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
+    QColor,
     QContextMenuEvent,
     QGuiApplication,
     QHideEvent,
     QKeyEvent,
     QMouseEvent,
     QPainter,
+    QPainterPath,
     QPaintEvent,
     QPalette,
     QPen,
@@ -28,10 +30,22 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from verdiclip.editor.chrome import ChromeStyle
 from verdiclip.editor.tab_preview import TabDragPreview
 from verdiclip.platform.tab_drag import NativeTabDrag, Win32CaptureApi
 
-CLOSE_GLYPH = 20
+CLOSE_GLYPH: Final = 20
+_MIN_WIDTH: Final = 100
+_MAX_WIDTH: Final = 260  # Fits an automatic file name
+_NAME_INSET: Final = 14
+_NAME_GAP: Final = 4
+_CLOSE_INSET: Final = 8
+_TOP: Final = 5  # Room above a tab
+_RADIUS: Final = 8
+_MARK: Final = 2  # Thickness of the accent on the current tab
+_HOVER_ALPHA: Final = 18
+_OPAQUE: Final = 255
+_LEVEL: Final = int((Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft).value)
 
 
 class DocumentTabBar(QTabBar):
@@ -59,6 +73,7 @@ class DocumentTabBar(QTabBar):
             # labels scrolled beneath them from showing through (#120).
             button.setAutoFillBackground(True)
             button.setBackgroundRole(QPalette.ColorRole.Window)
+        self.setDrawBase(False)
         self.setElideMode(Qt.TextElideMode.ElideMiddle)
         self.setTabsClosable(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -241,12 +256,17 @@ class DocumentTabBar(QTabBar):
 
     @override
     def tabSizeHint(self, index: int) -> QSize:
-        """Reserve readable labels and native close controls in logical pixels."""
-        size = super().tabSizeHint(index)
+        """Return a tab as wide as its name and close button need, within limits."""
+        name = self.fontMetrics().horizontalAdvance(self.tabText(index))
+        width = _NAME_INSET + name + self._close_room()
         return QSize(
-            min(280, max(120, size.width() + 24)),
-            max(self._height, size.height()),
+            min(_MAX_WIDTH, max(_MIN_WIDTH, width)),
+            max(self._height, super().tabSizeHint(index).height()),
         )
+
+    def _close_room(self) -> int:
+        """Return the width kept after a tab's name for its close button."""
+        return _NAME_GAP + (self._close_target or CLOSE_GLYPH) + _CLOSE_INSET
 
     @override
     def tabInserted(self, index: int) -> None:
@@ -261,71 +281,17 @@ class DocumentTabBar(QTabBar):
 
     @override
     def paintEvent(self, event: QPaintEvent) -> None:
-        """Mark selection and keyboard focus without replacing native labels."""
+        """Draw the tabs, then where a dragged one would land."""
         del event
+        self._place_close_buttons()
         painter = QPainter(self)
         try:
             painter.setClipRegion(self.label_region())
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            chrome = ChromeStyle(self.palette())
+            self._paint_dividers(painter)
             for index in range(self.count()):
-                option = QStyleOptionTab()
-                self.initStyleOption(option, index)
-                selected = bool(option.state & QStyle.StateFlag.State_Selected)
-                hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
-                surface = (
-                    self.palette().base()
-                    if selected or hovered
-                    else self.palette().window()
-                )
-                painter.setBrush(surface)
-                painter.setPen(
-                    self.palette().mid().color() if selected else Qt.PenStyle.NoPen
-                )
-                painter.drawRoundedRect(
-                    self.tabRect(index).adjusted(2, 3, -2, -3), 7, 7
-                )
-                for group in (
-                    QPalette.ColorGroup.Active,
-                    QPalette.ColorGroup.Inactive,
-                    QPalette.ColorGroup.Disabled,
-                ):
-                    brush = self.palette().brush(
-                        group,
-                        QPalette.ColorRole.Text
-                        if selected or hovered
-                        else QPalette.ColorRole.WindowText,
-                    )
-                    for role in (
-                        QPalette.ColorRole.WindowText,
-                        QPalette.ColorRole.ButtonText,
-                    ):
-                        option.palette.setBrush(group, role, brush)
-                option.state &= ~QStyle.StateFlag.State_HasFocus
-                if not option.state & QStyle.StateFlag.State_Enabled:
-                    option.palette.setCurrentColorGroup(QPalette.ColorGroup.Disabled)
-                self.style().drawControl(
-                    QStyle.ControlElement.CE_TabBarTabLabel, option, painter, self
-                )
-
-            if self.currentIndex() >= 0:
-                active = self.tabRect(self.currentIndex()).adjusted(12, 0, -12, -5)
-                painter.setPen(
-                    QPen(
-                        self.palette().highlight().color(),
-                        2,
-                        Qt.PenStyle.SolidLine,
-                        Qt.PenCapStyle.RoundCap,
-                    )
-                )
-                painter.drawLine(active.bottomLeft(), active.bottomRight())
-                if self.hasFocus():
-                    painter.setPen(
-                        QPen(self.palette().text().color(), 1, Qt.PenStyle.DotLine)
-                    )
-                    painter.setBrush(Qt.BrushStyle.NoBrush)
-                    painter.drawRoundedRect(
-                        self.tabRect(self.currentIndex()).adjusted(5, 5, -5, -7), 4, 4
-                    )
+                self._paint_tab(painter, index, chrome)
             if self._insertion >= 0 and self.count():
                 rectangle = self.tabRect(min(self._insertion, self.count() - 1))
                 x = (
@@ -337,3 +303,87 @@ class DocumentTabBar(QTabBar):
                 painter.drawLine(x, 3, x, self.height() - 3)
         finally:
             painter.end()
+
+    def _place_close_buttons(self) -> None:
+        """Center the close buttons on the tabs, whose tops leave a gap.
+
+        Qt puts them back on every layout change and scroll, which it doesn't
+        announce but always follows with a paint.
+        """
+        for index in range(self.count()):
+            button = cast(
+                QWidget | None, self.tabButton(index, self.ButtonPosition.RightSide)
+            )
+            if button is None:
+                continue
+            rect = self.tabRect(index)
+            spot = QPoint(
+                rect.right() + 1 - _CLOSE_INSET - button.width(),
+                rect.top() + (rect.height() + _TOP - button.height()) // 2,
+            )
+            if button.pos() != spot:
+                button.move(spot)
+
+    def _paint_dividers(self, painter: QPainter) -> None:
+        """Part neighboring tabs with short lines, except beside the current one."""
+        painter.setPen(self.palette().mid().color())
+        for index in range(1, self.count()):
+            if self.currentIndex() not in {index - 1, index}:
+                rect = self.tabRect(index)
+                painter.drawLine(
+                    rect.left(), rect.top() + 11, rect.left(), rect.bottom() - 8
+                )
+
+    def _paint_tab(self, painter: QPainter, index: int, chrome: ChromeStyle) -> None:
+        """Draw one tab; the current one opens onto the canvas below it."""
+        option = QStyleOptionTab()
+        self.initStyleOption(option, index)
+        current = index == self.currentIndex()
+        hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
+        rect = self.tabRect(index)
+        body = QRectF(rect).adjusted(0.5, _TOP + 0.5, -0.5, 0)
+        shape = QPainterPath()
+        # Runs past the strip, so only the top corners are round
+        shape.addRoundedRect(body.adjusted(0, 0, 0, 2 * _RADIUS), _RADIUS, _RADIUS)
+        palette = self.palette()
+        if current:
+            painter.fillPath(shape, chrome.backdrop)
+            painter.setPen(palette.mid().color())
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawPath(shape)
+            painter.save()
+            painter.setClipPath(shape, Qt.ClipOperation.IntersectClip)
+            painter.fillRect(
+                QRect(rect.left(), rect.top() + _TOP, rect.width(), _MARK),
+                palette.highlight(),
+            )
+            painter.restore()
+        elif hovered:
+            wash = palette.windowText().color()
+            wash.setAlpha(_HOVER_ALPHA)
+            painter.fillPath(shape, wash)
+        painter.setPen(
+            self._name_ink(lit=current or hovered)
+            if enabled
+            else palette.color(
+                QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText
+            )
+        )
+        room = rect.adjusted(_NAME_INSET, _TOP, -self._close_room(), 0)
+        name = self.fontMetrics().elidedText(
+            self.tabText(index), self.elideMode(), room.width()
+        )
+        painter.drawText(room, _LEVEL, name)
+        if current and self.hasFocus():
+            painter.setPen(QPen(palette.windowText().color(), 1, Qt.PenStyle.DotLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(rect.adjusted(5, _TOP + 5, -6, -4), 4, 4)
+
+    def _name_ink(self, *, lit: bool) -> QColor:
+        """Return the color of a tab's name: muted unless ``lit``."""
+        muted = self.palette().placeholderText().color()
+        # Contrast themes define no muted color; Qt fades the text instead
+        if lit or muted.alpha() < _OPAQUE:
+            return self.palette().windowText().color()
+        return muted
