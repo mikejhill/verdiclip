@@ -724,6 +724,17 @@ class TestApply:
             assert dialog.apply_button.isEnabled()
             dialog.apply()
 
+    def test_empty_folder_falls_back_to_the_applied_one(
+        self, dialog: SettingsDialog, tmp_path: Path
+    ) -> None:
+        """Clearing the folder after Apply doesn't bring back an older one."""
+        dialog._folder.setText(str(tmp_path / "new"))
+        dialog.apply()
+
+        dialog._folder.clear()
+
+        assert dialog.result_settings().output.directory == tmp_path / "new"
+
     def test_making_the_app_default_counts_as_applied(
         self, dialog: SettingsDialog
     ) -> None:

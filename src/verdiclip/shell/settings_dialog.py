@@ -383,7 +383,7 @@ class SettingsDialog(QDialog):
     def apply(self) -> None:
         """Put the settings into effect without closing."""
         settings = self.result_settings()
-        self._in_effect = settings
+        self._initial = self._in_effect = settings
         self.applied.emit(settings)
         self._update_apply()
 
