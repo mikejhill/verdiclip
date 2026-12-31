@@ -77,10 +77,76 @@ jobs:
       - run: uv sync
       - run: uv run ty check --output-format github
 
+  # User journeys drive the assembled app against the UX contract; every other
+  # test checks one component. Together the two suites are the whole of tests/.
   test:
-    name: Tests (Python ${{ matrix.python }})
+    name: ${{ matrix.suite.name }} (Python ${{ matrix.python }})
     runs-on: windows-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.13", "3.14"]
+        suite:
+          - name: Component tests
+            id: components
+            tests: tests --ignore=tests/ux
+          - name: User journeys
+            id: journeys
+            tests: tests/ux --ux-snapshots=docs/ux/snapshots
+    env:
+      COVERAGE_FILE: coverage-${{ matrix.suite.id }}.data
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python }}
+      - run: uv sync
+      # The coverage job applies the floor to both suites together.
+      - name: Run the suite
+        timeout-minutes: 10
+        run: >-
+          uv run pytest ${{ matrix.suite.tests }}
+          --cov --cov-report= --cov-fail-under=0
+          -o faulthandler_timeout=45
+          -m "not native_desktop"
+          --junitxml=junit.xml
+      # The coverage job fails if either suite's data is missing.
+      - name: Upload coverage data
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          name: coverage-data-py${{ matrix.python }}-${{ matrix.suite.id }}
+          path: ${{ env.COVERAGE_FILE }}
+          if-no-files-found: error
+      - name: Upload test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          name: test-report-py${{ matrix.python }}-${{ matrix.suite.id }}
+          path: junit.xml
+          if-no-files-found: ignore
+      - name: Upload UX journey snapshots
+        if: always() && matrix.python == '3.13' && matrix.suite.id == 'journeys'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          name: ux-journey-snapshots
+          path: docs/ux/snapshots
+          if-no-files-found: ignore
+
+  coverage:
+    name: Coverage (Python ${{ matrix.python }})
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
@@ -95,57 +161,37 @@ jobs:
           enable-cache: true
           python-version: ${{ matrix.python }}
       - run: uv sync
-      - name: Unit, widget, platform, and UX journey tests
-        timeout-minutes: 10
-        run: >-
-          uv run pytest --cov --cov-report=xml --cov-report=term
-          -o faulthandler_timeout=45
-          -m "not native_desktop"
-          --junitxml=junit.xml
-          --ux-snapshots=docs/ux/snapshots
-      - name: Coverage summary
-        if: always()
-        shell: pwsh
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-data-py${{ matrix.python }}-*
+          path: coverage-data
+          merge-multiple: true
+      - name: Combine both suites
         run: |
-          if (Test-Path coverage.xml) {
-            $rate = ([xml](Get-Content coverage.xml)).coverage.'branch-rate'
-            $lines = ([xml](Get-Content coverage.xml)).coverage.'line-rate'
-            "### Coverage (Python ${{ matrix.python }})`n" +
-            "| Lines | Branches |`n|---|---|`n" +
-            ("| {0:P1} | {1:P1} |" -f [double]$lines, [double]$rate) >> $env:GITHUB_STEP_SUMMARY
-          }
+          uv run coverage combine coverage-data/coverage-components.data coverage-data/coverage-journeys.data
+          uv run coverage xml --fail-under=0
+      - name: Total coverage
+        run: |
+          uv run coverage report --format=markdown --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report
       - name: Diff coverage (lines this pull request changes)
         if: github.event_name == 'pull_request' && matrix.python == '3.13'
-        shell: pwsh
         env:
           BASE: ${{ github.base_ref }}
         run: |
-          uvx diff-cover@10.6.0 coverage.xml --compare-branch "origin/$env:BASE" `
-            --fail-under 95 --markdown-report diff-coverage.md
-          $status = $LASTEXITCODE
-          if (Test-Path diff-coverage.md) {
-            Get-Content diff-coverage.md >> $env:GITHUB_STEP_SUMMARY
-          }
-          exit $status
-      - name: Upload test reports
+          status=0
+          uvx diff-cover@10.6.0 coverage.xml --compare-branch "origin/$BASE" \
+            --fail-under 95 --markdown-report diff-coverage.md || status=$?
+          [ ! -f diff-coverage.md ] || cat diff-coverage.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      - name: Upload the combined report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         timeout-minutes: 3
         with:
-          name: test-reports-py${{ matrix.python }}
-          path: |
-            junit.xml
-            coverage.xml
-          if-no-files-found: ignore
-      - name: Upload UX journey snapshots
-        if: always() && matrix.python == '3.13'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        continue-on-error: true
-        timeout-minutes: 3
-        with:
-          name: ux-journey-snapshots
-          path: docs/ux/snapshots
+          name: coverage-py${{ matrix.python }}
+          path: coverage.xml
           if-no-files-found: ignore
 
   capture-contracts:
@@ -356,7 +402,7 @@ jobs:
   ci-passed:
     name: CI passed
     if: always()
-    needs: [portable-baseline, lint, typecheck, test, capture-contracts, tabs-contracts, ux-gallery, build, audit, workflows]
+    needs: [portable-baseline, lint, typecheck, test, coverage, capture-contracts, tabs-contracts, ux-gallery, build, audit, workflows]
     runs-on: ubuntu-latest
     steps:
       - name: Require every job to succeed

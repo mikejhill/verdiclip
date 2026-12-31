@@ -66,6 +66,11 @@ uv run pytest tests/capture/test_capture_native.py --require-interactive-capture
 See [capture input ownership](docs/design/capture-input.md) for the failure
 mechanism, lifecycle invariant, and limits of automated validation.
 
+CI runs two suites side by side: user journeys (`tests/ux`), which drive the
+assembled app against the UX contract, and component tests (everything else under
+`tests/`). Coverage gates apply to both together. Put a test where it belongs by
+what it checks, not by how long it takes.
+
 Coverage shows code ran, not that a test checked it. These keep the tests honest:
 
 | Check | Where | What it catches |

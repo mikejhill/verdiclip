@@ -107,6 +107,10 @@ markers = [
 source = ["verdiclip"]
 branch = true
 
+# CI combines data recorded on Windows into one report on Linux.
+[tool.coverage.paths]
+source = ["src/verdiclip", "*/src/verdiclip"]
+
 [tool.coverage.report]
 fail_under = 90
 show_missing = true
