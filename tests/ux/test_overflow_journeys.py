@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QCursor, QImage
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import (
     QApplication,
@@ -288,6 +288,9 @@ class TestStyleOptions:
         press(style_row.more)
         menu = button(user, "Outline color").menu()
         assert menu is not None
+        # A menu opened under the pointer closes on a click that didn't move
+        QTest.mouseMove(user.window.canvas.viewport(), user.view_point(50, 50))
+        assert QCursor.pos().y() > 100
         menu.popup(QPoint(0, 0))
 
         at = menu.actionGeometry(menu.actions()[1]).center()
