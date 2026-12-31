@@ -6,7 +6,7 @@ import math
 import sys
 from typing import Final, cast, override
 
-from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -341,9 +341,9 @@ class DocumentTabBar(QTabBar):
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         rect = self.tabRect(index)
-        # Pen strokes straddle a path; half a pixel in, they fill whole pixels
-        box = QRectF(rect).adjusted(
-            _GAP + 0.5, _MARGIN + 0.5, -_GAP - 0.5, -_MARGIN - 0.5
+        line = _hairline(painter)
+        box = _snapped(
+            painter, QRectF(rect).adjusted(_GAP, _MARGIN, -_GAP, -_MARGIN), line
         )
         palette = self.palette()
         painter.setPen(Qt.PenStyle.NoPen)
@@ -351,7 +351,7 @@ class DocumentTabBar(QTabBar):
             outline = QColor(chrome.accent)
             if not self._in_contrast_theme:
                 outline.setAlpha(_OUTLINE_ALPHA)
-            painter.setPen(outline)
+            painter.setPen(QPen(outline, line))
             painter.setBrush(chrome.chosen)
             painter.drawRoundedRect(box, CONTROL_RADIUS, CONTROL_RADIUS)
         elif hovered:
@@ -386,3 +386,25 @@ class DocumentTabBar(QTabBar):
         if lit or self._in_contrast_theme:
             return self.palette().windowText().color()
         return self.palette().placeholderText().color()
+
+
+def _hairline(painter: QPainter) -> float:
+    """Return a width near one logical pixel that fills whole screen pixels."""
+    scale = painter.deviceTransform().m11()
+    return max(1, math.floor(scale)) / scale
+
+
+def _snapped(painter: QPainter, rect: QRectF, line: float) -> QRectF:
+    """Return where to stroke ``rect`` so the line fills whole screen pixels.
+
+    At 125% or 150% scale its edges fall between pixels, which blurs them.
+    """
+    onto_screen = painter.deviceTransform()
+    spot = onto_screen.mapRect(rect)
+    edges = QRectF(
+        QPointF(round(spot.left()), round(spot.top())),
+        QPointF(round(spot.right()), round(spot.bottom())),
+    )
+    back, _ = onto_screen.inverted()
+    half = line / 2  # A stroke straddles its path
+    return back.mapRect(edges).adjusted(half, half, -half, -half)

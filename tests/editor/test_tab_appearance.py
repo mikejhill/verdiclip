@@ -29,6 +29,14 @@ def distance(a: QColor, b: QColor) -> int:
     )
 
 
+def outline_is_solid(bar: DocumentTabBar, index: int) -> bool:
+    """Return whether a tab's outline is the accent itself, not a blend of it."""
+    tab = bar.tabRect(index)
+    shown = painted(bar).pixelColor(tab.center().x(), tab.top() + EDGE_Y)
+    assert shown != bar.palette().window().color(), "the tab has no outline"
+    return shown == bar.palette().highlight().color()
+
+
 def ink_contrast(bar: DocumentTabBar, index: int) -> int:
     """Return how far the strongest pixel of a tab's name is from its fill."""
     image = painted(bar, bar.tabRect(index).adjusted(12, 10, -30, -4))
@@ -84,6 +92,31 @@ def test_current_tab_is_a_box_apart_from_the_canvas(qtbot: QtBot) -> None:
     accent = bar.palette().highlight().color()
     assert distance(edge, accent) < distance(fill, accent)
     assert image.pixel(bar.tabRect(1).left() + 8, 8) == window
+
+
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 1.75, 2.0])
+def test_outline_is_sharp_at_any_scale(qtbot: QtBot, scale: float) -> None:
+    """UX-TAB-09: each side fills whole pixels, so none is blurred."""
+    bar = two_tabs(qtbot)
+    image = QImage(bar.size() * scale, QImage.Format.Format_RGB32)
+    image.setDevicePixelRatio(scale)
+    bar.render(image)
+    tab = bar.tabRect(0)
+    middle, level = round(200 * scale), round(8 * scale)
+    height, width = image.height(), round((tab.right() + 1) * scale)
+    down = [image.pixel(middle, y) for y in range(height // 4)]
+    up = [image.pixel(middle, height - 1 - y) for y in range(height // 4)]
+    middle_y = height // 2
+    across = [image.pixel(x, middle_y) for x in range(level)]
+    back = [image.pixel(width - 1 - x, middle_y) for x in range(level)]
+    for side in (down, up, across, back):
+        # The strip, the outline, the fill, and nothing in between but rounding
+        kinds: list[QColor] = []
+        for color in map(QColor, side):
+            if all(distance(color, kind) > 9 for kind in kinds):
+                kinds.append(color)
+        assert len(kinds) == 3
+        assert side.count(side[0]) >= 2
 
 
 def test_tab_is_no_wider_than_its_name_needs(qtbot: QtBot) -> None:
@@ -169,18 +202,18 @@ def test_other_names_are_muted_except_in_a_contrast_theme(
 
 
 @pytest.mark.parametrize(
-    ("surface", "text", "base", "accent"),
+    ("surface", "text", "muted", "accent"),
     [
-        ("#eeeeee", "#161616", "#ffffff", "#0055aa"),
-        ("#202020", "#eeeeee", "#303030", "#66bbff"),
-        ("#000000", "#ffffff", "#000000", "#ffff00"),
+        ("#eeeeee", "#161616", "#5a6662", "#0055aa"),
+        ("#202020", "#eeeeee", "#9ca8a3", "#66bbff"),
+        ("#000000", "#ffffff", "#80ffffff", "#ffff00"),  # As in a contrast theme
     ],
 )
 def test_active_marker_and_focus_survive_palette_changes(
     qtbot: QtBot,
     surface: str,
     text: str,
-    base: str,
+    muted: str,
     accent: str,
 ) -> None:
     """Light, dark and high-contrast palettes retain a visible selected marker."""
@@ -193,7 +226,7 @@ def test_active_marker_and_focus_survive_palette_changes(
     for role, color in (
         (QPalette.ColorRole.Window, surface),
         (QPalette.ColorRole.WindowText, text),
-        (QPalette.ColorRole.Base, base),
+        (QPalette.ColorRole.PlaceholderText, muted),
         (QPalette.ColorRole.Text, text),
         (QPalette.ColorRole.Highlight, accent),
     ):
@@ -203,17 +236,11 @@ def test_active_marker_and_focus_survive_palette_changes(
     bar.activateWindow()
     qtbot.waitUntil(bar.isActiveWindow)
     bar.clearFocus()
-    first = bar.tabRect(0)
-    image = painted(bar)
-    point = QPoint(first.center().x(), first.top() + EDGE_Y)
-    assert image.pixelColor(point) == QColor(accent)
+    assert outline_is_solid(bar, 0) is (QColor(muted).alpha() < 255)
     assert bar.tabRect(0).height() >= 30
     assert bar.elideMode() == Qt.TextElideMode.ElideMiddle
     bar.setCurrentIndex(1)
-    second = bar.tabRect(1)
-    assert painted(bar).pixelColor(
-        QPoint(second.center().x(), second.top() + EDGE_Y)
-    ) == QColor(accent)
+    assert outline_is_solid(bar, 1) is (QColor(muted).alpha() < 255)
     bar.setFocus()
     assert bar.hasFocus()
     focused = painted(bar)
