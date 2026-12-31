@@ -1047,6 +1047,8 @@ class TestTextBoxes:
     @staticmethod
     def _offers(user: User, tip: str) -> bool:
         """Return True if the style bar shows the button with tooltip ``tip``."""
+        user.window.resize(1300, 700)  # Room for every option
+        QApplication.processEvents()
         buttons = user.window.findChildren(QToolButton)
         return next(b for b in buttons if b.toolTip() == tip).isVisible()
 
@@ -1625,10 +1627,11 @@ class TestLook:
         button = user.window.findChild(QToolButton, "primaryAction")
         assert isinstance(button, QToolButton)
         assert button.toolTip() == "Copy image (Ctrl+Shift+C)"
-        corner = user.window.menuBar().cornerWidget()
-        assert [b for b in corner.findChildren(QToolButton) if b.isVisible()] == [
-            button
-        ]
+        user.window.activate_tool(ToolId.SELECT)
+        top = user.window.menuWidget()
+        assert top is not None
+        shown = [b for b in top.findChildren(QToolButton) if b.isVisible()]
+        assert shown == [button]
 
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
 

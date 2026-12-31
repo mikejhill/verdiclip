@@ -39,9 +39,11 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMenu,
+    QMenuBar,
     QMessageBox,
     QPushButton,
     QStackedWidget,
@@ -110,6 +112,10 @@ STATUS_TIMEOUT_MS: Final = 4000
 LAST_TAB_NUMBER: Final = 9
 # Room for the panels of controls that don't fit in the bars
 MINIMUM_SIZE: Final = (400, 360)
+# Every tool's options fit beside the menus, on a screen this wide
+ROOMY_WIDTH: Final = 1000
+# Between the menus and the style bar
+MENU_GAP: Final = 8
 TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
@@ -189,6 +195,7 @@ class EditorWindow(QMainWindow):
         self._center = QStackedWidget(self)
         chrome = ChromeStyle(self.palette())
         self._icons = IconFactory(self.palette().windowText().color(), chrome.accent)
+        self._menus = QMenuBar()
         self._style_bar = StyleBar(self, target=self._sizes.target)
         self._tool_actions: dict[ToolId, QAction] = {}
         self._actions: dict[str, QAction] = {}
@@ -1050,16 +1057,35 @@ class EditorWindow(QMainWindow):
         actions.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
         actions.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
         actions.addAction(self._actions[PRIMARY_ACTION])
-        # Sharing the menus' row leaves the whole next row to the style bar
-        self.menuBar().setCornerWidget(actions, Qt.Corner.TopRightCorner)
+        self._build_top_row(actions)
         primary = actions.widgetForAction(self._actions[PRIMARY_ACTION])
         if isinstance(primary, QToolButton):
             primary.setObjectName("primaryAction")
-        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, self._style_bar)
         self._chrome_bars = (palette, actions, self._style_bar)
         for row in self._overflow_rows:
             row.focus_released.connect(self._focus_canvas)
         self._apply_chrome()
+
+    def _build_top_row(self, actions: QToolBar) -> None:
+        """Put the menus, the style bar, and ``actions`` in one row.
+
+        The style bar fills the room between the others, so a tool without
+        options leaves no empty row, and the image never moves for one with.
+        """
+        top = QWidget()
+        row = QHBoxLayout(top)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        row.addWidget(self._menus, alignment=Qt.AlignmentFlag.AlignVCenter)
+        row.addSpacing(MENU_GAP)
+        row.addWidget(self._style_bar, 1)
+        row.addWidget(actions)
+        self.setMenuWidget(top)
+
+    @override
+    def menuBar(self) -> QMenuBar:
+        """Return the menus, which share their row with the style bar."""
+        return self._menus
 
     def _apply_chrome(self) -> None:
         """Restyle toolbars and redraw icons for the current theme."""
@@ -1162,9 +1188,10 @@ class EditorWindow(QMainWindow):
         """Return a window size that fits the image within 85% of the screen."""
         screen = self.screen().availableGeometry()
         crop = self._session.document.crop
-        width = min(int(screen.width() * 0.85), int(crop.width) + 160)
-        height = min(int(screen.height() * 0.85), int(crop.height) + 145)
-        return QSize(max(720, width), max(480, height))
+        most = screen.size() * 0.85
+        width = max(ROOMY_WIDTH, int(crop.width) + 160)
+        height = min(most.height(), int(crop.height) + 112)
+        return QSize(max(720, min(most.width(), width)), max(480, height))
 
     # Event handlers
 

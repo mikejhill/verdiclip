@@ -324,6 +324,8 @@ class TestLines:
 
     def test_lines_only_stand_between_controls(self, user: User) -> None:
         """UX-SEL-12: no tool begins with a stray line or runs groups together."""
+        user.window.resize(1300, 700)
+        QApplication.processEvents()
         row = row_of(user, "Style")
         for tool in ToolId:
             user.window.activate_tool(tool)
@@ -436,4 +438,29 @@ def test_smallest_window_fits_both_panels(
 def test_bars_leave_the_height_to_the_image(user: User) -> None:
     """UX-G-13: menus, style bar and tabs together take little of the window."""
     top = user.window.canvas.mapTo(user.window, QPoint(0, 0)).y()
-    assert top <= 110
+    assert top <= 80
+
+
+def test_options_sit_beside_the_menus(user: User) -> None:
+    """UX-G-13: a tool's options take no row, so the image stays where it is."""
+    canvas = user.window.canvas
+    before = area(user, canvas)
+    top = user.window.menuWidget()
+    assert top is not None
+    top_row = area(user, top)
+    for tool in ToolId:
+        user.window.activate_tool(tool)
+        QApplication.processEvents()
+        assert area(user, canvas) == before, tool
+        assert top_row.contains(area(user, row_of(user, "Style"))), tool
+
+
+def test_new_window_shows_every_option_of_a_tool(
+    open_editor: Callable[[QImage], User],
+) -> None:
+    """UX-G-13: even for a tiny capture, no shape option starts out hidden."""
+    tiny = QImage(40, 30, QImage.Format.Format_ARGB32)
+    window = open_editor(tiny).window
+    window.resize(window._initial_size())
+    wide = window.screen().availableGeometry().width() * 0.85
+    assert window.width() == max(720, min(int(wide), 1000))

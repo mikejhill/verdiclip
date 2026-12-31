@@ -45,15 +45,17 @@ what is legible. Outlines have light gaps between their dashes for that reason.
 - Corners: 6 px controls, 10 px cards. Windows 11 rounds menus itself.
 - Space: 4, 8, 12, 16, 20 px. Dialogs have a 20 px margin.
 - Type: the system font at its own size; 20 px semibold page titles; semibold
-  for the primary action and the style bar's subject.
+  for the primary action.
 - Icons: drawn in `editor/icons.py` on a 48-unit grid with a 3.5-unit round
   stroke. An active tool's icon takes the accent.
 
 ## Where things go
 
-- **Editor:** menus on the left of the top row and actions on the right, ending
-  in Copy image. The next row belongs to the style bar, which begins with what
-  its controls apply to. Tools run down the left. The rows are compact, because every pixel they take is taken from the image.
+- **Editor:** one top row holds the menus, then the active tool's options, then
+  Copy image at the right end. Options have no row of their own, which would be
+  empty for some tools. Tools run down the left. The rows are compact, because
+  every pixel they take is taken from the image. Icons with tooltips, not text
+  labels, say what a control does.
   Controls that don't fit go in a card that opens over the canvas from the end of
   their bar, with an outline edge so it reads as separate.
 - **Settings:** sections in a sidebar, options in cards.

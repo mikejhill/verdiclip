@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Final, NamedTuple
+from typing import Final, NamedTuple, override
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -14,6 +14,7 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QIcon,
+    QMoveEvent,
     QPainter,
     QPen,
 )
@@ -69,6 +70,8 @@ GLYPH_SIZE: Final = 22
 # What a number field needs beside its digits: its padding, frame, and arrows
 NUMBER_FRAME: Final = 38
 MAX_TYPED_SIZE: Final = 999
+# Room for most font names, while the other options still fit beside the menus
+FONT_WIDTH: Final = 130
 
 
 class StyleField(StrEnum):
@@ -297,7 +300,7 @@ class StyleBar(QToolBar):
         self._width = QSpinBox()
         self._width.setRange(1, 60)
         self._font = QFontComboBox()
-        self._font.setMaximumWidth(170)
+        self._font.setMaximumWidth(FONT_WIDTH)
         # As high as the number fields beside it
         policy = self._font.sizePolicy()
         policy.setVerticalPolicy(QSizePolicy.Policy.Preferred)
@@ -332,6 +335,12 @@ class StyleBar(QToolBar):
         self._build()
         self.set_icons(IconFactory(self.palette().windowText().color()))
         self.show_for(FieldLabels(), Style())
+
+    @override
+    def moveEvent(self, event: QMoveEvent) -> None:
+        """Take the open panel along when the menus change width."""
+        super().moveEvent(event)
+        self.row.arrange()
 
     def set_icons(self, icons: IconFactory) -> None:
         """Draw every icon with ``icons`` (called on theme changes)."""
