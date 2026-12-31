@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.2](https://github.com/mikejhill/verdiclip/compare/v1.17.1...v1.17.2) (2026-12-31)
+
+
+### Bug Fixes
+
+* **editor:** show short tab names whole ([#307](https://github.com/mikejhill/verdiclip/issues/307)) ([3df55e0](https://github.com/mikejhill/verdiclip/commit/3df55e0b9fa0d607d24b6c2198940dd72b50b5a4))
+
 ## [1.17.1](https://github.com/mikejhill/verdiclip/compare/v1.17.0...v1.17.1) (2026-12-31)
 
 
