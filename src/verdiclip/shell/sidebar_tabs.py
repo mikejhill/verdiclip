@@ -8,6 +8,7 @@ from PySide6.QtCore import QEvent, QRect, QSize, Qt
 from PySide6.QtGui import (
     QFont,
     QFontMetrics,
+    QHoverEvent,
     QKeyEvent,
     QPainter,
     QPaintEvent,
@@ -33,6 +34,7 @@ class SidebarTabBar(QTabBar):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._glyphs: list[str] = []
+        self._pointed = -1  # The row under the pointer
         self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         self.setMouseTracking(True)
         self.setDrawBase(False)
@@ -68,9 +70,13 @@ class SidebarTabBar(QTabBar):
 
     @override
     def event(self, event: QEvent) -> bool:
-        """Repaint as the pointer moves between rows."""
-        if event.type() in (QEvent.Type.HoverMove, QEvent.Type.HoverLeave):
-            self.update()
+        """Follow the pointer from row to row."""
+        if isinstance(event, QHoverEvent):
+            left = event.type() == QEvent.Type.HoverLeave
+            pointed = -1 if left else self.tabAt(event.position().toPoint())
+            if pointed != self._pointed:
+                self._pointed = pointed
+                self.update()
         return super().event(event)
 
     @override
@@ -80,7 +86,6 @@ class SidebarTabBar(QTabBar):
         palette = self.palette()
         accent = palette.color(QPalette.ColorRole.Highlight)
         ink = palette.color(QPalette.ColorRole.WindowText)
-        pointed = self.tabAt(self.mapFromGlobal(self.cursor().pos()))
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         try:
@@ -88,7 +93,7 @@ class SidebarTabBar(QTabBar):
                 current = index == self.currentIndex()
                 row = self.tabRect(index).adjusted(_INSET, 2, -_INSET, -2)
                 self._paint_row(painter, index, row, current=current)
-                if current or index == pointed:
+                if current or index == self._pointed:
                     fill = accent if current else ink
                     fill.setAlpha(_TINT_ALPHA if current else _HOVER_ALPHA)
                     painter.setPen(Qt.PenStyle.NoPen)
