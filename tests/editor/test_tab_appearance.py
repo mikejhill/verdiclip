@@ -1,7 +1,7 @@
 """Rendered tab hierarchy follows user palette and keyboard focus."""
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle
@@ -24,6 +24,25 @@ def ink_contrast(bar: DocumentTabBar, index: int) -> int:
     )
 
 
+def capitals_center(bar: DocumentTabBar, tab: QRect) -> float:
+    """Return the middle row of a name's painted "H"."""
+    bar.setTabText(bar.tabAt(tab.center()), "HHHH")
+    tab = bar.tabRect(bar.tabAt(tab.topLeft() + QPoint(5, 5)))
+    area = tab.adjusted(12, 10, 0, -2)
+    area.setWidth(12)
+    image = bar.grab(area).toImage()
+    fill = image.pixelColor(0, 0).lightness()
+    rows = [
+        y
+        for y in range(image.height())
+        if any(
+            abs(image.pixelColor(x, y).lightness() - fill) > 60
+            for x in range(image.width())
+        )
+    ]
+    return area.top() + (rows[0] + rows[-1]) / 2
+
+
 def two_tabs(qtbot: QtBot) -> DocumentTabBar:
     """Return a shown strip whose first tab is current."""
     bar = DocumentTabBar(36)
@@ -43,6 +62,17 @@ def test_current_tab_opens_onto_the_canvas(qtbot: QtBot) -> None:
     backdrop = ChromeStyle(bar.palette()).backdrop
     assert image.pixel(current.center().x(), bar.height() - 1) == backdrop.rgb()
     assert image.pixel(other.center().x(), bar.height() - 1) != backdrop.rgb()
+
+
+def test_accent_is_solid_and_the_first_tab_has_no_left_edge(qtbot: QtBot) -> None:
+    """UX-TAB-09: both accent rows are full strength; the tools' line is the edge."""
+    bar = two_tabs(qtbot)
+    image = bar.grab().toImage()
+    middle, accent = bar.tabRect(0).center().x(), bar.palette().highlight().color()
+    assert [image.pixel(middle, y) for y in (5, 6)] == [accent.rgb()] * 2
+    backdrop = ChromeStyle(bar.palette()).backdrop.rgb()
+    assert image.pixel(0, bar.height() - 1) == backdrop
+    assert image.pixel(bar.tabRect(0).right(), bar.height() - 1) != backdrop
 
 
 def test_tab_is_no_wider_than_its_name_needs(qtbot: QtBot) -> None:
@@ -80,7 +110,7 @@ def test_close_button_is_level_with_the_name(qtbot: QtBot) -> None:
             button = bar.tabButton(index, DocumentTabBar.ButtonPosition.RightSide)
             tab = bar.tabRect(index)
             assert tab.right() + 1 - button.geometry().right() - 1 == 8
-            assert abs(button.geometry().center().y() - (tab.center().y() + 2)) <= 1
+            assert abs(button.geometry().center().y() - capitals_center(bar, tab)) <= 1
 
 
 @pytest.mark.parametrize(("alpha", "muted"), [(255, True), (128, False)])
