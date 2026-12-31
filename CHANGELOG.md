@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.1](https://github.com/mikejhill/verdiclip/compare/v1.17.0...v1.17.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **editor:** sharpen the current tab's edges and level its close button ([#304](https://github.com/mikejhill/verdiclip/issues/304)) ([229ff48](https://github.com/mikejhill/verdiclip/commit/229ff4835ee3dc97bc888d24d60b74c9feaea731))
+
 ## [1.17.0](https://github.com/mikejhill/verdiclip/compare/v1.16.1...v1.17.0) (2026-12-31)
 
 
