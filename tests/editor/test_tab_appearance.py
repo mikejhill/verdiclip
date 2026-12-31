@@ -2,7 +2,7 @@
 
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle
 from pytestqt.qtbot import QtBot
@@ -13,9 +13,17 @@ from verdiclip.editor.tab_bar import DocumentTabBar
 MARK_Y = 6  # Inside the accent along a current tab's top edge
 
 
+def painted(bar: DocumentTabBar, area: QRect | None = None) -> QImage:
+    """Return what ``bar`` shows, one pixel per logical pixel at any scale."""
+    shown = bar.grab(area or bar.rect())
+    image = shown.toImage().scaled(shown.deviceIndependentSize().toSize())
+    image.setDevicePixelRatio(1)
+    return image
+
+
 def ink_contrast(bar: DocumentTabBar, index: int) -> int:
     """Return how far the strongest pixel of a tab's name is from its fill."""
-    image = bar.grab(bar.tabRect(index).adjusted(12, 10, -30, -4)).toImage()
+    image = painted(bar, bar.tabRect(index).adjusted(12, 10, -30, -4))
     fill = image.pixelColor(0, 0).lightness()
     return max(
         abs(image.pixelColor(x, y).lightness() - fill)
@@ -30,7 +38,7 @@ def capitals_center(bar: DocumentTabBar, tab: QRect) -> float:
     tab = bar.tabRect(bar.tabAt(tab.topLeft() + QPoint(5, 5)))
     area = tab.adjusted(12, 10, 0, -2)
     area.setWidth(12)
-    image = bar.grab(area).toImage()
+    image = painted(bar, area)
     fill = image.pixelColor(0, 0).lightness()
     rows = [
         y
@@ -57,7 +65,7 @@ def two_tabs(qtbot: QtBot) -> DocumentTabBar:
 def test_current_tab_opens_onto_the_canvas(qtbot: QtBot) -> None:
     """UX-TAB-09: it is the canvas color down to the strip's last row."""
     bar = two_tabs(qtbot)
-    image = bar.grab().toImage()
+    image = painted(bar)
     current, other = bar.tabRect(0), bar.tabRect(1)
     backdrop = ChromeStyle(bar.palette()).backdrop
     assert image.pixel(current.center().x(), bar.height() - 1) == backdrop.rgb()
@@ -67,7 +75,7 @@ def test_current_tab_opens_onto_the_canvas(qtbot: QtBot) -> None:
 def test_accent_is_solid_and_the_first_tab_has_no_left_edge(qtbot: QtBot) -> None:
     """UX-TAB-09: both accent rows are full strength; the tools' line is the edge."""
     bar = two_tabs(qtbot)
-    image = bar.grab().toImage()
+    image = painted(bar)
     middle, accent = bar.tabRect(0).center().x(), bar.palette().highlight().color()
     assert [image.pixel(middle, y) for y in (5, 6)] == [accent.rgb()] * 2
     backdrop = ChromeStyle(bar.palette()).backdrop.rgb()
@@ -95,9 +103,9 @@ def test_pointed_at_tab_is_washed(qtbot: QtBot) -> None:
     corner = bar.tabRect(1).topLeft() + QPoint(10, 10)
     window = bar.palette().window().color().rgb()
     QTest.mouseMove(bar, bar.tabRect(0).center())
-    assert bar.grab().toImage().pixel(corner) == window
+    assert painted(bar).pixel(corner) == window
     QTest.mouseMove(bar, bar.tabRect(1).center())
-    assert bar.grab().toImage().pixel(corner) != window
+    assert painted(bar).pixel(corner) != window
 
 
 def test_close_button_is_level_with_the_name(qtbot: QtBot) -> None:
@@ -167,21 +175,21 @@ def test_active_marker_and_focus_survive_palette_changes(
     qtbot.waitUntil(bar.isActiveWindow)
     bar.clearFocus()
     first = bar.tabRect(0)
-    image = bar.grab().toImage()
+    image = painted(bar)
     point = QPoint(first.center().x(), first.top() + MARK_Y)
     assert image.pixelColor(point) == QColor(accent)
     assert bar.tabRect(0).height() >= 30
     assert bar.elideMode() == Qt.TextElideMode.ElideMiddle
     bar.setCurrentIndex(1)
     second = bar.tabRect(1)
-    assert bar.grab().toImage().pixelColor(
+    assert painted(bar).pixelColor(
         QPoint(second.center().x(), second.top() + MARK_Y)
     ) == QColor(accent)
     bar.setFocus()
     assert bar.hasFocus()
-    focused = bar.grab().toImage()
+    focused = painted(bar)
     bar.clearFocus()
-    assert focused != bar.grab().toImage()
+    assert focused != painted(bar)
     assert bar.accessibleName() == "Capture tabs"
     side = bar.style().styleHint(QStyle.StyleHint.SH_TabBar_CloseButtonPosition)
     close = bar.tabButton(1, DocumentTabBar.ButtonPosition(side))
@@ -190,14 +198,14 @@ def test_active_marker_and_focus_survive_palette_changes(
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text):
         palette.setColor(QPalette.ColorGroup.Disabled, role, QColor("#00ff00"))
     bar.setPalette(palette)
-    before_disabled_tint = bar.grab(bar.tabRect(0)).toImage()
+    before_disabled_tint = painted(bar, bar.tabRect(0))
     disabled = QColor("#ff007f")
     palette.setColor(
         QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText, disabled
     )
     palette.setColor(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text, disabled)
     bar.setPalette(palette)
-    pixels = bar.grab(bar.tabRect(0)).toImage()
+    pixels = painted(bar, bar.tabRect(0))
     # Compare two controlled disabled brushes. Antialiasing and native close
     # glyphs can contain individual colored samples even before this change.
     # Green -> magenta must increase the integrated magenta/green opponent
