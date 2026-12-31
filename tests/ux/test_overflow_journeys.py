@@ -25,6 +25,7 @@ from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.session import ToolId
 from verdiclip.editor.style_bar import FIELD_LAYOUT, StyleBar, TextFit
+from verdiclip.editor.window import ROOMY_WIDTH
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.settings import OutputSettings
 
@@ -461,6 +462,11 @@ def test_new_window_shows_every_option_of_a_tool(
     """UX-G-13: even for a tiny capture, no shape option starts out hidden."""
     tiny = QImage(40, 30, QImage.Format.Format_ARGB32)
     window = open_editor(tiny).window
-    window.resize(window._initial_size())
-    wide = window.screen().availableGeometry().width() * 0.85
-    assert window.width() == max(720, min(int(wide), 1000))
+    most = (window.screen().availableGeometry().size() * 0.85).width()
+    assert window._initial_size().width() == max(720, min(most, ROOMY_WIDTH))
+
+    window.resize(ROOMY_WIDTH, 600)
+    QApplication.processEvents()
+    for tool in ToolId:
+        window.activate_tool(tool)
+        assert not window._style_bar.row.hidden_groups, tool

@@ -24,6 +24,7 @@ DISMISSING: Final = frozenset(
         QEvent.Type.KeyPress,
         QEvent.Type.Leave,
         QEvent.Type.MouseButtonPress,
+        QEvent.Type.ShortcutOverride,  # A shortcut's key never arrives as a press
         QEvent.Type.Wheel,
     }
 )

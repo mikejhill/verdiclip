@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
-from PySide6.QtGui import QHelpEvent, QKeyEvent, QMouseEvent
+from PySide6.QtGui import QHelpEvent, QKeyEvent, QKeySequence, QMouseEvent, QShortcut
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QCheckBox, QLabel, QMenu, QToolTip, QWidget
 
 from verdiclip.shell.settings_dialog import METADATA_TITLE_TIP
@@ -215,6 +216,17 @@ class TestWait:
 
         move_over(box)
         move_over(box, Qt.MouseButton.LeftButton)
+        qtbot.wait(SHOW_AFTER_MS + 100)
+        assert tip_label() is None
+
+    def test_a_shortcut_cancels_it(self, qtbot: QtBot, box: QCheckBox) -> None:
+        """Qt takes a shortcut's key before any control sees it pressed."""
+        used: list[bool] = []
+        QShortcut(QKeySequence("R"), box, lambda: used.append(True))
+        move_over(box)
+        QTest.keyClick(box, Qt.Key.Key_R)
+        assert used
+
         qtbot.wait(SHOW_AFTER_MS + 100)
         assert tip_label() is None
 

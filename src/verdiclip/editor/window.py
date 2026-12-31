@@ -113,7 +113,7 @@ LAST_TAB_NUMBER: Final = 9
 # Room for the panels of controls that don't fit in the bars
 MINIMUM_SIZE: Final = (400, 360)
 # Every tool's options fit beside the menus, on a screen this wide
-ROOMY_WIDTH: Final = 1000
+ROOMY_WIDTH: Final = 1040
 # Between the menus and the style bar
 MENU_GAP: Final = 8
 TOOL_GROUPS: Final = (

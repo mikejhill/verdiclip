@@ -71,7 +71,7 @@ GLYPH_SIZE: Final = 22
 NUMBER_FRAME: Final = 38
 MAX_TYPED_SIZE: Final = 999
 # Room for most font names, while the other options still fit beside the menus
-FONT_WIDTH: Final = 130
+FONT_WIDTH: Final = 120
 
 
 class StyleField(StrEnum):
