@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 from verdiclip import APP_NAME, DOCS_URL
+from verdiclip.app_filters import app_filters_paused
 from verdiclip.design import set_role
 from verdiclip.document.annotations import CounterMarker, LabeledBox, TextNote
 from verdiclip.document.rich_text import TextAttr, TextFormat
@@ -155,6 +156,7 @@ class EditorWindow(QMainWindow):
     settings_requested = Signal()
     about_requested = Signal()
 
+    @app_filters_paused()
     def __init__(
         self,
         session: EditorSession | None,

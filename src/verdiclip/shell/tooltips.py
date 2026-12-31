@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import html
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 
 from PySide6 import QtGui
 from PySide6.QtCore import QEvent, QObject, QRect
 from PySide6.QtGui import QHelpEvent
 from PySide6.QtWidgets import QMenu, QToolTip, QWidget
 
-if TYPE_CHECKING:
-    from PySide6.QtWidgets import QApplication
+from verdiclip.app_filters import AppFilter
 
 WRAP_AFTER: Final = 70
 """Plain tooltips longer than this many characters are wrapped."""
@@ -28,19 +27,12 @@ def wrapped(text: str) -> str:
     return "<qt>" + html.escape(text, quote=False).replace("\n", "<br>") + "</qt>"
 
 
-class TooltipWrapper(QObject):
+class TooltipWrapper(AppFilter):
     """Application event filter that shows long plain tooltips wrapped.
 
     Widgets keep their plain ``toolTip()`` text (for accessibility and tests);
     only the popup is rewritten when it is about to show.
     """
-
-    @classmethod
-    def install(cls, app: QApplication) -> TooltipWrapper:
-        """Install a wrapper on ``app`` for its lifetime."""
-        wrapper = cls(app)
-        app.installEventFilter(wrapper)
-        return wrapper
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
