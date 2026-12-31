@@ -63,8 +63,13 @@ def test_filter_misses_only_what_happens_while_paused(recorder: Recorder) -> Non
 
 def test_filter_returns_after_an_error(recorder: Recorder) -> None:
     """A window that cannot be built doesn't switch the filters off."""
-    with pytest.raises(MemoryError), app_filters_paused():
+
+    @app_filters_paused()
+    def build() -> None:
         raise MemoryError
+
+    with pytest.raises(MemoryError):
+        build()
 
     send(QObject())
     assert recorder.asked == 1
