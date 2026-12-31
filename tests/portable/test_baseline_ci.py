@@ -18,6 +18,7 @@ def test_retained_jobs_are_all_required() -> None:
         "lint",
         "typecheck",
         "test",
+        "coverage",
         "capture-contracts",
         "tabs-contracts",
         "ux-gallery",
@@ -36,6 +37,16 @@ def test_retained_jobs_are_all_required() -> None:
     assert "--fail-under 95" in workflow
     assert "hosted-scrollbar" not in workflow
     assert "uia_helper" not in workflow
+
+
+def test_suites_cover_every_test_together() -> None:
+    """The two suites split ``tests`` with no gap, and coverage needs both."""
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "            tests: tests --ignore=tests/ux\n" in workflow
+    assert "            tests: tests/ux --ux-snapshots" in workflow
+    combine = next(line for line in workflow.splitlines() if "coverage combine" in line)
+    assert "coverage-components.data" in combine
+    assert "coverage-journeys.data" in combine
 
 
 def assert_only_uploads_may_fail(workflow: str) -> None:
