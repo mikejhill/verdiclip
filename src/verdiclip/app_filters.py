@@ -14,13 +14,26 @@ class AppFilter(QObject):
     """An event filter on the application, which Qt asks about every event."""
 
     paused: ClassVar[bool] = False
+    active = False  # Installed, even if paused
 
     @classmethod
     def install(cls, app: QApplication) -> Self:
-        """Install a filter on ``app`` for its lifetime."""
+        """Install this filter on ``app``, once however often it is asked."""
+        for child in app.children():
+            if isinstance(child, cls) and child.active:
+                return child
         installed = cls(app)
         app.installEventFilter(installed)
+        installed.active = True
         return installed
+
+    def remove(self) -> None:
+        """Stop filtering for good."""
+        self.active = False
+        app = QApplication.instance()
+        if app is not None:
+            app.removeEventFilter(self)
+        self.setParent(None)
 
 
 @contextmanager
@@ -35,7 +48,11 @@ def app_filters_paused() -> Generator[None]:
     if app is None or AppFilter.paused:
         yield
         return
-    filters = [child for child in app.children() if isinstance(child, AppFilter)]
+    filters = [
+        child
+        for child in app.children()
+        if isinstance(child, AppFilter) and child.active
+    ]
     for each in filters:
         app.removeEventFilter(each)
     AppFilter.paused = True
@@ -44,4 +61,5 @@ def app_filters_paused() -> Generator[None]:
     finally:
         AppFilter.paused = False
         for each in filters:
-            app.installEventFilter(each)
+            if each.active:
+                app.installEventFilter(each)

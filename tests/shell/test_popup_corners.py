@@ -41,8 +41,7 @@ def test_install_lives_as_long_as_the_app(qapp: QApplication) -> None:
     try:
         assert corners.parent() is qapp
     finally:
-        qapp.removeEventFilter(corners)
-        corners.deleteLater()
+        corners.remove()
 
 
 def test_a_refusal_is_not_an_error(monkeypatch: pytest.MonkeyPatch) -> None:

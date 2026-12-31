@@ -38,8 +38,7 @@ def recorder(qapp: QApplication) -> Iterator[Recorder]:
     """A filter installed for one test."""
     installed = Recorder.install(qapp)
     yield installed
-    qapp.removeEventFilter(installed)
-    installed.setParent(None)
+    installed.remove()
 
 
 def send(target: QObject) -> None:
@@ -59,6 +58,26 @@ def test_filter_misses_only_what_happens_while_paused(recorder: Recorder) -> Non
 
     send(target)
     assert recorder.asked == 2
+
+
+def test_removed_filter_stays_removed(recorder: Recorder) -> None:
+    """A pause brings back only the filters it put aside."""
+    with app_filters_paused():
+        recorder.remove()
+    with app_filters_paused():
+        pass
+
+    send(QObject())
+    assert recorder.asked == 0
+
+
+def test_installing_again_keeps_one_filter(
+    recorder: Recorder, qapp: QApplication
+) -> None:
+    """Two of the same filter would do the work twice."""
+    assert Recorder.install(qapp) is recorder
+    send(QObject())
+    assert recorder.asked == 1
 
 
 def test_filter_returns_after_an_error(recorder: Recorder) -> None:
