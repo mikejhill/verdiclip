@@ -7,7 +7,98 @@ from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle
 from pytestqt.qtbot import QtBot
 
+from verdiclip.editor.chrome import ChromeStyle
 from verdiclip.editor.tab_bar import DocumentTabBar
+
+MARK_Y = 6  # Inside the accent along a current tab's top edge
+
+
+def ink_contrast(bar: DocumentTabBar, index: int) -> int:
+    """Return how far the strongest pixel of a tab's name is from its fill."""
+    image = bar.grab(bar.tabRect(index).adjusted(12, 10, -30, -4)).toImage()
+    fill = image.pixelColor(0, 0).lightness()
+    return max(
+        abs(image.pixelColor(x, y).lightness() - fill)
+        for x in range(image.width())
+        for y in range(image.height())
+    )
+
+
+def two_tabs(qtbot: QtBot) -> DocumentTabBar:
+    """Return a shown strip whose first tab is current."""
+    bar = DocumentTabBar(36)
+    qtbot.addWidget(bar)
+    bar.addTab("2026-12-31_12-24-47_Screenshot.png")
+    bar.addTab("logo.png")
+    bar.resize(600, bar.sizeHint().height())
+    bar.show()
+    return bar
+
+
+def test_current_tab_opens_onto_the_canvas(qtbot: QtBot) -> None:
+    """UX-TAB-09: it is the canvas color down to the strip's last row."""
+    bar = two_tabs(qtbot)
+    image = bar.grab().toImage()
+    current, other = bar.tabRect(0), bar.tabRect(1)
+    backdrop = ChromeStyle(bar.palette()).backdrop
+    assert image.pixel(current.center().x(), bar.height() - 1) == backdrop.rgb()
+    assert image.pixel(other.center().x(), bar.height() - 1) != backdrop.rgb()
+
+
+def test_tab_is_no_wider_than_its_name_needs(qtbot: QtBot) -> None:
+    """UX-TAB-09: the room beside a name is the same however long it is."""
+    bar = two_tabs(qtbot)
+    metrics = bar.fontMetrics()
+    names = ("Weekend photo", "Weekend photo collection")
+    for index, name in enumerate(names):
+        bar.setTabText(index, name)
+    spare = [
+        bar.tabRect(index).width() - metrics.horizontalAdvance(name)
+        for index, name in enumerate(names)
+    ]
+    assert spare[0] == spare[1] <= 48
+
+
+def test_pointed_at_tab_is_washed(qtbot: QtBot) -> None:
+    """UX-TAB-09: a tab that is not current answers the pointer."""
+    bar = two_tabs(qtbot)
+    corner = bar.tabRect(1).topLeft() + QPoint(10, 10)
+    window = bar.palette().window().color().rgb()
+    QTest.mouseMove(bar, bar.tabRect(0).center())
+    assert bar.grab().toImage().pixel(corner) == window
+    QTest.mouseMove(bar, bar.tabRect(1).center())
+    assert bar.grab().toImage().pixel(corner) != window
+
+
+def test_close_button_is_level_with_the_name(qtbot: QtBot) -> None:
+    """UX-TAB-09: it keeps one place, whichever tab is current."""
+    bar = two_tabs(qtbot)
+    for current in (0, 1):
+        bar.setCurrentIndex(current)
+        bar.grab()
+        for index in (0, 1):
+            button = bar.tabButton(index, DocumentTabBar.ButtonPosition.RightSide)
+            tab = bar.tabRect(index)
+            assert tab.right() + 1 - button.geometry().right() - 1 == 8
+            assert abs(button.geometry().center().y() - (tab.center().y() + 2)) <= 1
+
+
+@pytest.mark.parametrize(("alpha", "muted"), [(255, True), (128, False)])
+def test_other_names_are_muted_except_in_a_contrast_theme(
+    qtbot: QtBot,
+    alpha: int,
+    muted: bool,  # noqa: FBT001  # Parametrized
+) -> None:
+    """UX-TAB-09: Qt fades the text where a palette has no muted color."""
+    bar = two_tabs(qtbot)
+    palette = QPalette(bar.palette())
+    palette.setColor(QPalette.ColorRole.Window, QColor("#000000"))
+    palette.setColor(QPalette.ColorRole.WindowText, QColor("#ffffff"))
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor(120, 120, 120, alpha))
+    bar.setPalette(palette)
+    QTest.mouseMove(bar, bar.tabRect(0).center())
+    assert (ink_contrast(bar, 1) < 130) is muted
+    assert ink_contrast(bar, 0) > 130
 
 
 @pytest.mark.parametrize(
@@ -47,14 +138,14 @@ def test_active_marker_and_focus_survive_palette_changes(
     bar.clearFocus()
     first = bar.tabRect(0)
     image = bar.grab().toImage()
-    point = QPoint(first.center().x(), first.bottom() - 5)
+    point = QPoint(first.center().x(), first.top() + MARK_Y)
     assert image.pixelColor(point) == QColor(accent)
     assert bar.tabRect(0).height() >= 30
     assert bar.elideMode() == Qt.TextElideMode.ElideMiddle
     bar.setCurrentIndex(1)
     second = bar.tabRect(1)
     assert bar.grab().toImage().pixelColor(
-        QPoint(second.center().x(), second.bottom() - 5)
+        QPoint(second.center().x(), second.top() + MARK_Y)
     ) == QColor(accent)
     bar.setFocus()
     assert bar.hasFocus()
@@ -62,10 +153,6 @@ def test_active_marker_and_focus_survive_palette_changes(
     bar.clearFocus()
     assert focused != bar.grab().toImage()
     assert bar.accessibleName() == "Capture tabs"
-    QTest.mouseMove(bar, bar.tabRect(0).center())
-    assert bar.grab().toImage().pixelColor(
-        bar.tabRect(0).topLeft() + QPoint(10, 10)
-    ) == QColor(base)
     side = bar.style().styleHint(QStyle.StyleHint.SH_TabBar_CloseButtonPosition)
     close = bar.tabButton(1, DocumentTabBar.ButtonPosition(side))
     assert close.isVisible()
