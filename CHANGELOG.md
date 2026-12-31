@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.17.0](https://github.com/mikejhill/verdiclip/compare/v1.16.1...v1.17.0) (2026-12-31)
+
+
+### Features
+
+* **editor:** join the current tab to the canvas and fit tabs to their names ([#302](https://github.com/mikejhill/verdiclip/issues/302)) ([79a66af](https://github.com/mikejhill/verdiclip/commit/79a66afbfd5bba4df689cbc6045acce2af93201e))
+
 ## [1.16.1](https://github.com/mikejhill/verdiclip/compare/v1.16.0...v1.16.1) (2026-12-31)
 
 
