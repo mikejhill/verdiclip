@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.16.0](https://github.com/mikejhill/verdiclip/compare/v1.15.1...v1.16.0) (2026-12-31)
+
+
+### Features
+
+* **editor:** put tool options beside the menus and show tooltips sooner ([#297](https://github.com/mikejhill/verdiclip/issues/297)) ([5e33f59](https://github.com/mikejhill/verdiclip/commit/5e33f592050fd2621f107bb7124746606e7a1b38))
+
 ## [1.15.1](https://github.com/mikejhill/verdiclip/compare/v1.15.0...v1.15.1) (2026-12-31)
 
 
