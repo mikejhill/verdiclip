@@ -561,7 +561,9 @@ class TestLargeControls:
     ) -> None:
         """UX-TCH-14: a number field made larger pushes the next control along."""
         for window in windows:
-            row = window.findChild(StyleBar).row  # ty: ignore[missing-attribute]
+            bar = window.findChild(StyleBar)
+            assert isinstance(bar, StyleBar)
+            row = bar.row
             placed = [w.geometry() for g in row.shown_groups for w in g.widgets]
             assert len(placed) > 5
             for one, following in itertools.pairwise(placed):
