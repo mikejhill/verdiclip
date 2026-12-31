@@ -1,8 +1,10 @@
 """Rendered tab hierarchy follows user palette and keyboard focus."""
 
+from typing import Any
+
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QImage, QPalette
+from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle
 from pytestqt.qtbot import QtBot
@@ -94,7 +96,8 @@ def test_tab_is_no_wider_than_its_name_needs(qtbot: QtBot) -> None:
         bar.tabRect(index).width() - metrics.horizontalAdvance(name)
         for index, name in enumerate(names)
     ]
-    assert spare[0] == spare[1] <= 48
+    assert abs(spare[0] - spare[1]) <= 1  # Names are rounded to whole pixels
+    assert max(spare) <= 48
 
 
 def test_pointed_at_tab_is_washed(qtbot: QtBot) -> None:
@@ -106,6 +109,31 @@ def test_pointed_at_tab_is_washed(qtbot: QtBot) -> None:
     assert painted(bar).pixel(corner) == window
     QTest.mouseMove(bar, bar.tabRect(1).center())
     assert painted(bar).pixel(corner) != window
+
+
+def test_names_that_fit_are_shown_whole(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """UX-TAB-09: at any scale, only a name past the width limit is elided."""
+    shown: list[str] = []
+    draw = QFontMetricsF.elidedText
+
+    def elided(metrics: QFontMetricsF, *args: Any) -> str:  # noqa: ANN401  # Qt's own
+        """Note what is painted."""
+        shown.append(draw(metrics, *args))
+        return shown[-1]
+
+    bar = two_tabs(qtbot)
+    monkeypatch.setattr(QFontMetricsF, "elidedText", elided)
+    for size in (8.3, 9.0, 11.7, 13.1):
+        font = bar.font()
+        font.setPointSizeF(size)
+        bar.setFont(font)
+        for name in ("Invoice draft.png", "logo-final (2).png", "Weekend photo.png"):
+            bar.setTabText(0, name)
+            shown.clear()
+            painted(bar)
+            assert name in shown
 
 
 def test_close_button_is_level_with_the_name(qtbot: QtBot) -> None:

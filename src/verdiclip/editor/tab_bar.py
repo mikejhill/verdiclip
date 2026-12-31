@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sys
 from typing import Final, cast, override
 
@@ -9,6 +10,7 @@ from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
+    QFontMetricsF,
     QGuiApplication,
     QHideEvent,
     QKeyEvent,
@@ -257,7 +259,10 @@ class DocumentTabBar(QTabBar):
     @override
     def tabSizeHint(self, index: int) -> QSize:
         """Return a tab as wide as its name and close button need, within limits."""
-        name = self.fontMetrics().horizontalAdvance(self.tabText(index))
+        # Names are fractions of a pixel wide. The pixel to spare covers a move to
+        # a display whose scale rounds them differently.
+        measured = QFontMetricsF(self.font(), self)
+        name = math.ceil(measured.horizontalAdvance(self.tabText(index))) + 1
         width = _NAME_INSET + name + self._close_room()
         return QSize(
             min(_MAX_WIDTH, max(_MIN_WIDTH, width)),
@@ -381,7 +386,7 @@ class DocumentTabBar(QTabBar):
             )
         )
         room = rect.adjusted(_NAME_INSET, _TOP, -self._close_room(), 0)
-        name = self.fontMetrics().elidedText(
+        name = QFontMetricsF(self.font(), self).elidedText(
             self.tabText(index), self.elideMode(), room.width()
         )
         painter.drawText(room, _LEVEL, name)
