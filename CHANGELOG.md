@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.0](https://github.com/mikejhill/verdiclip/compare/v1.14.1...v1.15.0) (2026-12-31)
+
+
+### Features
+
+* **editor:** use icons instead of labels, and add Apply to Settings ([#291](https://github.com/mikejhill/verdiclip/issues/291)) ([8aa5d1b](https://github.com/mikejhill/verdiclip/commit/8aa5d1b9b9c7cce891df61ee4451e0c515ada630))
+
 ## [1.14.1](https://github.com/mikejhill/verdiclip/compare/v1.14.0...v1.14.1) (2026-12-30)
 
 
