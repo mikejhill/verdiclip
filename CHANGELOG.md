@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.15.1](https://github.com/mikejhill/verdiclip/compare/v1.15.0...v1.15.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* **editor:** open editor windows several times faster ([#294](https://github.com/mikejhill/verdiclip/issues/294)) ([d036fbb](https://github.com/mikejhill/verdiclip/commit/d036fbbb2b90a22db863d7387790a70c23f67156))
+
 ## [1.15.0](https://github.com/mikejhill/verdiclip/compare/v1.14.1...v1.15.0) (2026-12-31)
 
 
