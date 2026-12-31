@@ -6,7 +6,7 @@ import math
 import sys
 from typing import Final, cast, override
 
-from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QContextMenuEvent,
@@ -16,7 +16,6 @@ from PySide6.QtGui import (
     QKeyEvent,
     QMouseEvent,
     QPainter,
-    QPainterPath,
     QPaintEvent,
     QPalette,
     QPen,
@@ -32,6 +31,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from verdiclip.design import CONTROL_RADIUS
 from verdiclip.editor.chrome import ChromeStyle
 from verdiclip.editor.tab_preview import TabDragPreview
 from verdiclip.platform.tab_drag import NativeTabDrag, Win32CaptureApi
@@ -42,9 +42,9 @@ _MAX_WIDTH: Final = 260  # Fits an automatic file name
 _NAME_INSET: Final = 14
 _NAME_GAP: Final = 4
 _CLOSE_INSET: Final = 8
-_TOP: Final = 5  # Room above a tab
-_RADIUS: Final = 8
-_MARK: Final = 2  # Thickness of the accent on the current tab
+_GAP: Final = 3  # On each side of a tab, so 6 between two
+_MARGIN: Final = 4  # Above and below a tab
+_OUTLINE_ALPHA: Final = 120
 _HOVER_ALPHA: Final = 18
 _OPAQUE: Final = 255
 _LEVEL: Final = int((Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft).value)
@@ -294,7 +294,6 @@ class DocumentTabBar(QTabBar):
             painter.setClipRegion(self.label_region())
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             chrome = ChromeStyle(self.palette())
-            self._paint_dividers(painter)
             for index in range(self.count()):
                 self._paint_tab(painter, index, chrome)
             if self._insertion >= 0 and self.count():
@@ -324,7 +323,7 @@ class DocumentTabBar(QTabBar):
             if button is None:
                 continue
             rect = self.tabRect(index)
-            center = (rect.height() + _TOP) / 2 + capitals
+            center = rect.height() / 2 + capitals
             top = min(
                 round(center - button.height() / 2), rect.height() - button.height()
             )
@@ -334,50 +333,32 @@ class DocumentTabBar(QTabBar):
             if button.pos() != spot:
                 button.move(spot)
 
-    def _paint_dividers(self, painter: QPainter) -> None:
-        """Part neighboring tabs with short lines, except beside the current one."""
-        painter.setPen(self.palette().mid().color())
-        for index in range(1, self.count()):
-            if self.currentIndex() not in {index - 1, index}:
-                rect = self.tabRect(index)
-                painter.drawLine(
-                    rect.left(), rect.top() + 11, rect.left(), rect.bottom() - 8
-                )
-
     def _paint_tab(self, painter: QPainter, index: int, chrome: ChromeStyle) -> None:
-        """Draw one tab; the current one opens onto the canvas below it."""
+        """Draw one tab; the current one is a tinted, outlined box."""
         option = QStyleOptionTab()
         self.initStyleOption(option, index)
         current = index == self.currentIndex()
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         rect = self.tabRect(index)
-        # Runs past the strip, so only the top corners are round
-        body = QRectF(rect).adjusted(0, _TOP, 0, 2 * _RADIUS)
-        if rect.left() == 0:
-            body.setLeft(-1)  # The tools' own line is this tab's left edge
-        shape = QPainterPath()
-        shape.addRoundedRect(body, _RADIUS, _RADIUS)
+        # Pen strokes straddle a path; half a pixel in, they fill whole pixels
+        box = QRectF(rect).adjusted(
+            _GAP + 0.5, _MARGIN + 0.5, -_GAP - 0.5, -_MARGIN - 0.5
+        )
         palette = self.palette()
+        painter.setPen(Qt.PenStyle.NoPen)
         if current:
-            painter.fillPath(shape, chrome.backdrop)
-            painter.setPen(palette.mid().color())
-            painter.setBrush(Qt.BrushStyle.NoBrush)
-            # Pen strokes straddle a path; half a pixel in, they fill whole pixels
-            painter.drawRoundedRect(
-                body.adjusted(0.5, 0.5, -0.5, 0), _RADIUS - 0.5, _RADIUS - 0.5
-            )
-            painter.save()
-            painter.setClipPath(shape, Qt.ClipOperation.IntersectClip)
-            painter.fillRect(
-                QRect(rect.left(), rect.top() + _TOP, rect.width(), _MARK),
-                palette.highlight(),
-            )
-            painter.restore()
+            outline = QColor(chrome.accent)
+            if not self._in_contrast_theme:
+                outline.setAlpha(_OUTLINE_ALPHA)
+            painter.setPen(outline)
+            painter.setBrush(chrome.chosen)
+            painter.drawRoundedRect(box, CONTROL_RADIUS, CONTROL_RADIUS)
         elif hovered:
             wash = palette.windowText().color()
             wash.setAlpha(_HOVER_ALPHA)
-            painter.fillPath(shape, wash)
+            painter.setBrush(wash)
+            painter.drawRoundedRect(box, CONTROL_RADIUS, CONTROL_RADIUS)
         painter.setPen(
             self._name_ink(lit=current or hovered)
             if enabled
@@ -385,7 +366,7 @@ class DocumentTabBar(QTabBar):
                 QPalette.ColorGroup.Disabled, QPalette.ColorRole.WindowText
             )
         )
-        room = rect.adjusted(_NAME_INSET, _TOP, -self._close_room(), 0)
+        room = rect.adjusted(_NAME_INSET, 0, -self._close_room(), 0)
         name = QFontMetricsF(self.font(), self).elidedText(
             self.tabText(index), self.elideMode(), room.width()
         )
@@ -393,12 +374,15 @@ class DocumentTabBar(QTabBar):
         if current and self.hasFocus():
             painter.setPen(QPen(palette.windowText().color(), 1, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(rect.adjusted(5, _TOP + 5, -6, -4), 4, 4)
+            painter.drawRoundedRect(box.adjusted(2, 2, -2, -2), 4, 4)
+
+    @property
+    def _in_contrast_theme(self) -> bool:
+        """True for a palette without a muted color: Qt fades the text instead."""
+        return self.palette().placeholderText().color().alpha() < _OPAQUE
 
     def _name_ink(self, *, lit: bool) -> QColor:
         """Return the color of a tab's name: muted unless ``lit``."""
-        muted = self.palette().placeholderText().color()
-        # Contrast themes define no muted color; Qt fades the text instead
-        if lit or muted.alpha() < _OPAQUE:
+        if lit or self._in_contrast_theme:
             return self.palette().windowText().color()
-        return muted
+        return self.palette().placeholderText().color()
