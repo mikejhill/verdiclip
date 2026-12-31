@@ -98,11 +98,14 @@ def test_current_tab_is_a_box_apart_from_the_canvas(qtbot: QtBot) -> None:
 def test_outline_is_sharp_at_any_scale(qtbot: QtBot, scale: float) -> None:
     """UX-TAB-09: each side fills whole pixels, so none is blurred."""
     bar = two_tabs(qtbot)
+    palette = QPalette(bar.palette())
+    palette.setColor(QPalette.ColorRole.PlaceholderText, QColor("#5a6662"))
+    bar.setPalette(palette)  # Not a contrast theme, so the line is see-through
     image = QImage(bar.size() * scale, QImage.Format.Format_RGB32)
     image.setDevicePixelRatio(scale)
     bar.render(image)
     tab = bar.tabRect(0)
-    middle, level = round(200 * scale), round(8 * scale)
+    middle, level = round(tab.center().x() * scale), round(8 * scale)
     height, width = image.height(), round((tab.right() + 1) * scale)
     down = [image.pixel(middle, y) for y in range(height // 4)]
     up = [image.pixel(middle, height - 1 - y) for y in range(height // 4)]

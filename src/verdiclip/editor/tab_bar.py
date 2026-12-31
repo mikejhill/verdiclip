@@ -341,19 +341,25 @@ class DocumentTabBar(QTabBar):
         hovered = bool(option.state & QStyle.StateFlag.State_MouseOver)
         enabled = bool(option.state & QStyle.StateFlag.State_Enabled)
         rect = self.tabRect(index)
-        line = _hairline(painter)
-        box = _snapped(
-            painter, QRectF(rect).adjusted(_GAP, _MARGIN, -_GAP, -_MARGIN), line
-        )
+        box = _snapped(painter, QRectF(rect).adjusted(_GAP, _MARGIN, -_GAP, -_MARGIN))
         palette = self.palette()
         painter.setPen(Qt.PenStyle.NoPen)
         if current:
             outline = QColor(chrome.accent)
             if not self._in_contrast_theme:
                 outline.setAlpha(_OUTLINE_ALPHA)
-            painter.setPen(QPen(outline, line))
             painter.setBrush(chrome.chosen)
             painter.drawRoundedRect(box, CONTROL_RADIUS, CONTROL_RADIUS)
+            # Stroked apart from the fill, which would end halfway under the line
+            line = _hairline(painter)
+            half = line / 2
+            painter.setPen(QPen(outline, line))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRoundedRect(
+                box.adjusted(half, half, -half, -half),
+                CONTROL_RADIUS - half,
+                CONTROL_RADIUS - half,
+            )
         elif hovered:
             wash = palette.windowText().color()
             wash.setAlpha(_HOVER_ALPHA)
@@ -374,7 +380,7 @@ class DocumentTabBar(QTabBar):
         if current and self.hasFocus():
             painter.setPen(QPen(palette.windowText().color(), 1, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
-            painter.drawRoundedRect(box.adjusted(2, 2, -2, -2), 4, 4)
+            painter.drawRoundedRect(box.adjusted(2.5, 2.5, -2.5, -2.5), 3.5, 3.5)
 
     @property
     def _in_contrast_theme(self) -> bool:
@@ -394,10 +400,10 @@ def _hairline(painter: QPainter) -> float:
     return max(1, math.floor(scale)) / scale
 
 
-def _snapped(painter: QPainter, rect: QRectF, line: float) -> QRectF:
-    """Return where to stroke ``rect`` so the line fills whole screen pixels.
+def _snapped(painter: QPainter, rect: QRectF) -> QRectF:
+    """Return ``rect`` with its edges moved onto whole screen pixels.
 
-    At 125% or 150% scale its edges fall between pixels, which blurs them.
+    At 125% or 150% scale they fall between pixels, which blurs them.
     """
     onto_screen = painter.deviceTransform()
     spot = onto_screen.mapRect(rect)
@@ -406,5 +412,4 @@ def _snapped(painter: QPainter, rect: QRectF, line: float) -> QRectF:
         QPointF(round(spot.right()), round(spot.bottom())),
     )
     back, _ = onto_screen.inverted()
-    half = line / 2  # A stroke straddles its path
-    return back.mapRect(edges).adjusted(half, half, -half, -half)
+    return back.mapRect(edges)
