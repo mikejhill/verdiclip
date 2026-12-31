@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import pytest
@@ -478,7 +479,11 @@ def test_lines_set_the_areas_apart(user: User) -> None:
     status = area(user, window.statusBar())
 
     def has_line(x: int, y: int) -> bool:
-        return shot.pixelColor(x, y).name() == line
+        # Anywhere in the scaled pixel: a line can be thinner than one
+        scale = shot.devicePixelRatio()
+        columns = range(int(x * scale), math.ceil((x + 1) * scale))
+        rows = range(int(y * scale), math.ceil((y + 1) * scale))
+        return any(shot.pixelColor(c, r).name() == line for c in columns for r in rows)
 
     assert has_line(5, under)
     assert has_line(1000, under)

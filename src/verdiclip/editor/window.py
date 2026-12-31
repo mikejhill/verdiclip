@@ -116,7 +116,7 @@ MINIMUM_SIZE: Final = (400, 360)
 # Every tool's options fit beside the menus, on a screen this wide
 ROOMY_WIDTH: Final = 1040
 # On either side of the line between the menus and the style bar
-MENU_GAP: Final = 4
+MENU_GAP: Final = 3
 TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
