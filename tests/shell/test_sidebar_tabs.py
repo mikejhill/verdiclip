@@ -6,7 +6,7 @@ import pytest
 from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
 from PySide6.QtGui import QColor, QHoverEvent, QPalette
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QLabel, QTabBar
 from pytestqt.qtbot import QtBot
 
 from verdiclip.design import LIGHT, build_palette
@@ -29,6 +29,13 @@ def tabs(qtbot: QtBot) -> SidebarTabs:
     widget.show()
     qtbot.waitExposed(widget)
     return widget
+
+
+def row_color(bar: QTabBar, index: int) -> QColor:
+    """Return the color inside row ``index``'s fill, clear of its icon."""
+    image = bar.grab().toImage()
+    at = bar.tabRect(index).topLeft() + QPoint(12, 6)
+    return image.pixelColor(at * image.devicePixelRatio())
 
 
 def test_rows_are_stacked_and_clickable(tabs: SidebarTabs) -> None:
@@ -70,10 +77,9 @@ def test_current_and_focused_rows_look_different(tabs: SidebarTabs) -> None:
     """The current row is tinted, and focus shows."""
     bar = tabs.tabBar()
     bar.clearFocus()
-    corner = QPoint(12, 6)  # Inside a row's fill, clear of its icon
 
     def color(index: int) -> QColor:
-        return bar.grab().toImage().pixelColor(bar.tabRect(index).topLeft() + corner)
+        return row_color(bar, index)
 
     window = bar.palette().color(QPalette.ColorRole.Window)
     assert color(0) != window
@@ -92,9 +98,7 @@ def test_row_under_the_pointer_is_tinted(tabs: SidebarTabs) -> None:
     def tinted(kind: QEvent.Type, at: QPointF) -> list[bool]:
         # Sent directly: the real pointer can be anywhere on a shared machine
         QApplication.sendEvent(bar, QHoverEvent(kind, at, at, away))
-        image = bar.grab().toImage()
-        corners = [bar.tabRect(i).topLeft() + QPoint(12, 6) for i in (1, 2)]
-        return [image.pixelColor(corner) != window for corner in corners]
+        return [row_color(bar, i) != window for i in (1, 2)]
 
     second, third = (QPointF(bar.tabRect(i).center()) for i in (1, 2))
     assert tinted(QEvent.Type.HoverEnter, second) == [True, False]
