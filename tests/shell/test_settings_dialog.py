@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 
@@ -683,3 +683,71 @@ def test_every_page_fits_or_scrolls(qtbot: QtBot) -> None:
                 assert group.rect().contains(
                     field.mapTo(group, field.rect().bottomRight())
                 )
+
+
+class TestApply:
+    """Settings take effect without closing the window (UX-TRY-04)."""
+
+    def test_apply_sends_the_settings_and_stays_open(
+        self, dialog: SettingsDialog
+    ) -> None:
+        """Apply is offered for each new change, and OK still works after it."""
+        sent: list[Settings] = []
+        dialog.applied.connect(sent.append)
+        dialog.show()
+        assert not dialog.apply_button.isEnabled()
+
+        dialog._magnifier.toggle()
+        dialog.apply_button.click()
+
+        assert sent == [dialog.result_settings()]
+        assert dialog.isVisible()
+        assert not dialog.apply_button.isEnabled()
+        dialog._magnifier.toggle()
+        assert dialog.apply_button.isEnabled()
+        dialog._magnifier.toggle()
+        assert not dialog.apply_button.isEnabled()
+
+    def test_every_kind_of_field_enables_apply(self, dialog: SettingsDialog) -> None:
+        """Text, choices, numbers, and colors all count as changes."""
+        edits: tuple[Callable[[], object], ...] = (
+            lambda: dialog._metadata_author.setText("Someone"),
+            lambda: dialog._theme.setCurrentIndex(1),
+            lambda: dialog._font_size.setValue(33),
+            lambda: dialog._width.setValue(7),
+            lambda: dialog._quality.setValue(12),
+            lambda: dialog._stroke._choose(Color(1, 2, 3)),
+        )
+        for edit in edits:
+            assert not dialog.apply_button.isEnabled()
+            edit()
+            assert dialog.apply_button.isEnabled()
+            dialog.apply()
+
+    def test_empty_folder_falls_back_to_the_applied_one(
+        self, dialog: SettingsDialog, tmp_path: Path
+    ) -> None:
+        """Clearing the folder after Apply doesn't bring back an older one."""
+        dialog._folder.setText(str(tmp_path / "new"))
+        dialog.apply()
+
+        dialog._folder.clear()
+
+        assert dialog.result_settings().output.directory == tmp_path / "new"
+
+    def test_making_the_app_default_counts_as_applied(
+        self, dialog: SettingsDialog
+    ) -> None:
+        """Open with is on at once, so turning it off again is a change."""
+        assert not dialog._open_with.isChecked()
+
+        dialog.make_default_button().click()
+        assert not dialog.apply_button.isEnabled()
+        dialog._open_with.setChecked(False)
+
+        assert dialog.apply_button.isEnabled()
+
+    def test_invalid_fields_cannot_be_applied(self, dialog: SettingsDialog) -> None:
+        """Apply follows the same rules as OK."""
+        dialog.hotkey_edit("region").setText("nonsense")
+        assert not dialog.apply_button.isEnabled()

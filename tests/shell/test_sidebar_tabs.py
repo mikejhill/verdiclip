@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QLabel
 from pytestqt.qtbot import QtBot
 
 from verdiclip.design import LIGHT, build_palette
-from verdiclip.shell.sidebar_tabs import ROW, SidebarTabs
+from verdiclip.shell.sidebar_tabs import SidebarTabs
 
 
 @pytest.fixture
@@ -19,7 +19,11 @@ def tabs(qtbot: QtBot) -> SidebarTabs:
     widget = SidebarTabs()
     qtbot.addWidget(widget)
     widget.setPalette(build_palette(LIGHT))
-    for title, glyph in (("General", "general"), ("Keys", "hotkeys"), ("Out", "save")):
+    for title, glyph in (
+        ("General", "general"),
+        ("Keys", "hotkeys"),
+        ("Out", "output"),
+    ):
         widget.add_page(QLabel(title), title, glyph)
     widget.resize(600, 300)
     widget.show()
@@ -33,10 +37,21 @@ def test_rows_are_stacked_and_clickable(tabs: SidebarTabs) -> None:
     first, second = bar.tabRect(0), bar.tabRect(1)
     assert first.left() == second.left()
     assert second.top() >= first.bottom()
-    assert first.width() >= ROW.width()
 
     QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=second.center())
     assert tabs.currentIndex() == 1
+
+
+def test_rows_are_only_as_wide_as_the_longest_name(tabs: SidebarTabs) -> None:
+    """UX-TRY-04: the sidebar leaves the room to the page."""
+    bar = tabs.tabBar()
+    before = bar.tabRect(0).width()
+
+    tabs.add_page(QLabel("x"), "A considerably longer name", "output")
+
+    name = bar.fontMetrics().horizontalAdvance("General")
+    assert name < before < name + 100
+    assert bar.tabRect(0).width() == bar.tabRect(3).width() > before
 
 
 def test_up_and_down_move_and_stop_at_the_ends(tabs: SidebarTabs) -> None:

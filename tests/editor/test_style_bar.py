@@ -15,28 +15,12 @@ from verdiclip.document.style import TRANSPARENT, Color, HAlign, Style, VAlign
 from verdiclip.editor.session import ToolId
 from verdiclip.editor.style_bar import (
     FIELD_LAYOUT,
-    LABEL_MARGINS,
     PALETTE,
     PALETTE_NAMES,
     ColorButton,
     StyleBar,
     TextFit,
 )
-
-
-def test_field_labels_keep_clear_of_the_separator_before_them(qtbot: QtBot) -> None:
-    """Each field label has room on its left, so "Text" doesn't touch the bar edge."""
-    bar = StyleBar()
-    qtbot.addWidget(bar)
-
-    labels = [x for x in bar.findChildren(QLabel) if x.objectName() != "note"]
-
-    assert len(labels) == 5  # The tool, then line, fill, outline, and width
-    for label in labels:
-        margins = label.contentsMargins()
-        assert margins.left() == LABEL_MARGINS[0] > 0
-        assert margins.right() == LABEL_MARGINS[2]
-
 
 # Each control's edit, applied to a default style
 
@@ -176,20 +160,49 @@ def test_populating_emits_nothing(qtbot: QtBot) -> None:
     assert len(changes) == 1
 
 
-def test_labels_follow_the_tool(qtbot: QtBot) -> None:
-    """The field labels name what each control means for the tool."""
+def test_fields_are_named_by_icons_and_tooltips(qtbot: QtBot) -> None:
+    """UX-SEL-12: no field shows a text label, and each says what it sets."""
     bar = StyleBar()
     qtbot.addWidget(bar)
 
     bar.show_for(FIELD_LAYOUT[ToolId.TEXT], Style())
-    assert bar._stroke_label.text() == "Color"
-    assert bar._fill_label.text() == "Background"
-    assert bar._outline_label.text() == "Outline"
-    assert bar._width_label.text() == "Width"
+    assert bar._stroke.toolTip() == "Text color"
+    assert bar._fill.accessibleName() == "Background color"
+    assert bar._outline.toolTip() == "Outline color"
+    assert bar._width.toolTip() == "Outline width in pixels"
+    line = bar._width_glyph.pixmap().toImage()
 
     bar.show_for(FIELD_LAYOUT[ToolId.OBFUSCATE], Style())
-    assert bar._width_label.text() == "Pixel size"
-    assert bar._fill_label.text() == ""
+    assert bar._width.accessibleName() == "Pixel size"
+    assert bar._width_glyph.pixmap().toImage() != line
+    assert not any(label.text() for label in bar.findChildren(QLabel))
+
+
+def test_very_large_sizes_are_shown_as_they_are(qtbot: QtBot) -> None:
+    """A counter dragged beyond the usual range still shows its real size."""
+    bar = StyleBar()
+    qtbot.addWidget(bar)
+    labels = FIELD_LAYOUT[ToolId.COUNTER]
+
+    bar.show_for(labels, Style(font_size=1200))
+    assert bar._font_size.value() == 1200
+    bar.show_for(labels, Style(font_size=20))
+    assert bar._font_size.value() == 20
+
+
+def test_color_icon_shows_the_glyph_and_the_color(qtbot: QtBot) -> None:
+    """The bar under a glyph is the color, or struck through for none."""
+    bar = StyleBar()
+    qtbot.addWidget(bar)
+
+    def under_glyph(color: Color) -> QColor:
+        bar.show_for(FIELD_LAYOUT[ToolId.TEXT], Style(fill=color))
+        image = bar._fill.icon().pixmap(48, 48).toImage()
+        scale = image.width() / 48
+        return image.pixelColor(round(10 * scale), round(41 * scale))
+
+    assert under_glyph(Color(0, 0, 255)) == QColor(0, 0, 255)
+    assert under_glyph(TRANSPARENT).alpha() == 0
 
 
 def test_font_family_is_shown(qtbot: QtBot) -> None:
@@ -215,10 +228,11 @@ def test_controls_explain_themselves(qtbot: QtBot) -> None:
     bar = StyleBar()
     qtbot.addWidget(bar)
 
-    assert bar._stroke.toolTip() == "Line or text color"
+    bar.show_for(FIELD_LAYOUT[ToolId.RECTANGLE], Style())
+    assert bar._stroke.toolTip() == "Line and text color"
     assert bar._fill.toolTip() == "Fill color"
-    assert bar._outline.toolTip() == "Outline color"
     assert bar._width.toolTip() == "Line width in pixels"
+    assert bar._font_size.toolTip() == "Font size"
     assert bar._bold.toolTip() == "Bold (Ctrl+B)"
     assert bar._italic.toolTip() == "Italic (Ctrl+I)"
     assert bar._underline.toolTip() == "Underline (Ctrl+U)"

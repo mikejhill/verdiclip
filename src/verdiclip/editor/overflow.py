@@ -120,8 +120,9 @@ class ControlGroup:
         """Return the size ``widget`` needs, style sheet included."""
         widget.ensurePolished()
         # A font list's least size can exceed the size it asks for
-        least = widget.minimumSizeHint().expandedTo(widget.minimumSize())
-        return widget.sizeHint().expandedTo(least).boundedTo(widget.maximumSize())
+        size = widget.sizeHint().expandedTo(widget.minimumSizeHint())
+        # The style sheet can raise the least size past the largest; it then wins
+        return size.boundedTo(widget.maximumSize()).expandedTo(widget.minimumSize())
 
 
 class OverflowRow(QWidget):

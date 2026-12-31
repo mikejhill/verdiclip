@@ -28,7 +28,7 @@ def test_factory_glyphs_do_not_resolve_text_fonts(
     factory = IconFactory(QColor("#202020"))
     for tool in ToolId:
         assert not factory.tool(tool).isNull()
-    for action in ("copy_image", "save", "undo", "redo", "settings", "image"):
+    for action in ("copy_image", "settings", "region"):
         assert not factory.action(action).isNull()
     for style in (
         "align_left",
@@ -39,8 +39,12 @@ def test_factory_glyphs_do_not_resolve_text_fonts(
         "align_bottom",
         "shadow",
         "auto_fit",
+        "width",
+        "pixels",
     ):
         assert not factory.style(style).isNull()
+    for purpose in ("line", "letter", "marker", "outline", "fill"):
+        assert not factory.color(purpose, None).isNull()
 
 
 def glyph_icon(factory: IconFactory, glyph: str) -> QIcon:
@@ -120,7 +124,7 @@ def test_fixed_glyphs_keep_shape_and_contrast_at_requested_raster_scales(
             assert has_color(image, corner, ink)
 
 
-@pytest.mark.parametrize("glyph", ["save", "more_right", "more_down"])
+@pytest.mark.parametrize("glyph", ["copy_image", "more_right", "more_down"])
 def test_disabled_icons_fade(qapp: QApplication, glyph: str) -> None:
     """An unavailable action looks it, whatever the ink."""
     del qapp

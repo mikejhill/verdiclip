@@ -255,8 +255,7 @@ QMenu::separator {{ height: 1px; background: {t.border}; margin: 5px 8px; }}
 QStatusBar {{ background: {t.window}; color: {t.muted};
   border-top: 1px solid {t.border}; }}
 QStatusBar::item {{ border: none; }}
-QLabel#subject {{ font-weight: 600; }}
-QLabel#note, QStatusBar QLabel {{ color: {t.muted}; padding: 0 6px; }}
+QStatusBar QLabel {{ color: {t.muted}; padding: 0 6px; }}
 QToolTip {{ background: {t.card}; color: {t.text};
   border: 1px solid {t.border}; padding: 5px 7px; }}
 QTabBar::close-button {{ image: {image("close")}; border-radius: 4px; }}

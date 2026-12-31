@@ -28,6 +28,7 @@ from verdiclip.document.commands import AddAnnotations
 from verdiclip.document.document import Document
 from verdiclip.document.style import Style
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
+from verdiclip.editor.contracts import RECOVER_TEXT
 from verdiclip.editor.jobs import JobKind, JobOutcome
 from verdiclip.editor.page import DocumentPage, DocumentRecord
 from verdiclip.editor.session import EditorSession, ToolId
@@ -104,7 +105,7 @@ def test_recover_action_handles_attached_and_parked_documents_independently(
     monkeypatch.setattr(EditorWindow, "attach_page", attaching)
     menu = QMenu(host)
     workspace.populate_window_menu(menu, host)
-    recover = next(a for a in menu.actions() if a.text() == "Recover retained tabs")
+    recover = next(a for a in menu.actions() if a.text() == RECOVER_TEXT)
     recover.trigger()
     assert workspace.host_of(attached.record.identifier) is host
     assert workspace.host_of(blocked.record.identifier) is None
@@ -927,7 +928,7 @@ def test_context_menu_move_and_close_resolve_stable_page(
 def test_window_menu_refresh_has_no_duplicate_targets(
     workspace: Workspace, sample_image: QImage, tmp_path: Path
 ) -> None:
-    """Reopening the menu exposes current tabs/hosts and one recovery command."""
+    """Reopening the menu lists current tabs and hosts, and nothing to recover."""
     source = open_document(workspace, sample_image, tmp_path)
     target = open_document(workspace, sample_image, tmp_path, new=True)
     menu = QMenu(source)
@@ -935,7 +936,7 @@ def test_window_menu_refresh_has_no_duplicate_targets(
         menu.addAction(label)
     for _ in range(2):
         workspace.populate_window_menu(menu, source)
-        assert sum(a.text() == "Recover retained tabs" for a in menu.actions()) == 1
+        assert all(a.text() != RECOVER_TEXT for a in menu.actions())
         move = next(
             a.menu() for a in menu.actions() if a.text() == "Move tab to window"
         )
@@ -1014,7 +1015,7 @@ def test_failed_transfer_restores_both_active_tabs_and_host_registry(
         for record in workspace.documents
     )
     assert failures
-    assert "document is retained" in failures[0]
+    assert "Nothing was lost" in failures[0]
     assert source.statusBar().currentMessage() == failures[0]
     # A window created for the move is gone, not left open and empty
     assert {
@@ -1399,9 +1400,7 @@ def test_close_rollback_recovery_retains_documents_and_releases_job_reservations
         for number in range(5):
             menu.addAction(str(number))
         workspace.populate_window_menu(menu, host)
-        assert any(
-            action.text() == "Recover retained tabs" for action in menu.actions()
-        )
+        assert any(action.text() == RECOVER_TEXT for action in menu.actions())
         for record in records:
             ticket = record.jobs.begin(JobKind.ANALYSIS)
             assert record.jobs.finish(ticket) is JobOutcome.CURRENT
@@ -1524,7 +1523,8 @@ def test_retained_presentation_failure_preserves_work_and_can_retry(
     monkeypatch.setattr(host, "show", fail_show)
     workspace.present_retained()
     assert errors.count() == 1
-    assert "Recover retained tabs" in errors.at(0)[0]
+    assert RECOVER_TEXT in errors.at(0)[0]
+    assert workspace.needs_recovery
     assert workspace.documents == documents
     assert page.record.session.history.state_id == state
     assert page.record.session.document.annotations

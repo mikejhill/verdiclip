@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import Final
+from typing import Final, NamedTuple
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -60,12 +60,15 @@ PALETTE: Final = (
     Color(0x75, 0x75, 0x75),
     Color(0xFF, 0xFF, 0xFF),
 )
-# Room before a field's label, so it doesn't sit on the separator before it
-LABEL_MARGINS: Final = (8, 0, 2, 0)
-# Icon size for color swatches and the bar's toggle buttons
+# Room around the icon that says what a number is
+GLYPH_MARGINS: Final = (4, 0, 2, 0)
+# Icon size of a plain color swatch
 SWATCH_SIZE: Final = 18
+# Icon size in the style bar: some icons hold a glyph and a color under it
+GLYPH_SIZE: Final = 22
 # What a number field needs beside its digits: its padding, frame, and arrows
 NUMBER_FRAME: Final = 38
+MAX_TYPED_SIZE: Final = 999
 
 
 class StyleField(StrEnum):
@@ -81,20 +84,27 @@ class StyleField(StrEnum):
     ALIGN = "align"
 
 
+class FieldName(NamedTuple):
+    """What a field sets for a tool: an ``IconFactory`` glyph and a tooltip."""
+
+    glyph: str
+    text: str
+
+
 @dataclass(frozen=True, slots=True)
 class FieldLabels:
     """Which fields a tool uses and what to call them."""
 
-    stroke: str = ""
-    fill: str = ""
-    outline: str = ""
-    width: str = ""
+    stroke: FieldName | None = None
+    fill: FieldName | None = None
+    outline: FieldName | None = None
+    width: FieldName | None = None
     font: bool = False
     shadow: bool = False
 
     @property
     def fields(self) -> frozenset[StyleField]:
-        """Return the fields with a label."""
+        """Return the fields with a name."""
         shown = {
             StyleField.STROKE: bool(self.stroke),
             StyleField.FILL: bool(self.fill),
@@ -106,11 +116,15 @@ class FieldLabels:
         return frozenset(f for f, visible in shown.items() if visible)
 
 
+_LINE_WIDTH: Final = FieldName("width", "Line width in pixels")
 _LABELED: Final = FieldLabels(
-    stroke="Line & text", fill="Fill", width="Width", font=True
+    stroke=FieldName("line", "Line and text color"),
+    fill=FieldName("fill", "Fill color"),
+    width=_LINE_WIDTH,
+    font=True,
 )
 _RECTANGLE: Final = replace(_LABELED, shadow=True)
-_LINE: Final = FieldLabels(stroke="Line", width="Width")
+_LINE: Final = FieldLabels(stroke=FieldName("line", "Line color"), width=_LINE_WIDTH)
 FIELD_LAYOUT: Final[dict[str, FieldLabels]] = {
     ToolId.SELECT: FieldLabels(),
     ToolId.CROP: FieldLabels(),
@@ -120,27 +134,36 @@ FIELD_LAYOUT: Final[dict[str, FieldLabels]] = {
     ToolId.ARROW: _LINE,
     ToolId.FREEHAND: _LINE,
     ToolId.TEXT: FieldLabels(
-        stroke="Color",
-        fill="Background",
-        outline="Outline",
-        width="Width",
+        stroke=FieldName("letter", "Text color"),
+        fill=FieldName("fill", "Background color"),
+        outline=FieldName("outline", "Outline color"),
+        width=FieldName("width", "Outline width in pixels"),
         font=True,
         shadow=True,
     ),
-    ToolId.COUNTER: FieldLabels(stroke="Number", fill="Circle", font=True),
-    ToolId.HIGHLIGHT: FieldLabels(fill="Color"),
-    ToolId.OBFUSCATE: FieldLabels(width="Pixel size"),
+    ToolId.COUNTER: FieldLabels(
+        stroke=FieldName("letter", "Number color"),
+        fill=FieldName("fill", "Circle color"),
+        font=True,
+    ),
+    ToolId.HIGHLIGHT: FieldLabels(fill=FieldName("marker", "Highlight color")),
+    ToolId.OBFUSCATE: FieldLabels(width=FieldName("pixels", "Pixel size")),
 }
 
 
 class ColorButton(QToolButton):
-    """A swatch button with a palette menu, "None", and "More colors…"."""
+    """A button showing a color, with a menu of colors.
+
+    It shows a plain swatch until ``set_name`` says what the color is for.
+    """
 
     color_chosen = Signal(object)  # Color
 
     def __init__(self, *, allow_none: bool, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._color = TRANSPARENT
+        self._icons: IconFactory | None = None
+        self._glyph = ""
         self._allow_none = allow_none
         self.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         self.setIconSize(QSize(SWATCH_SIZE, SWATCH_SIZE))
@@ -154,7 +177,28 @@ class ColorButton(QToolButton):
     def set_color(self, color: Color) -> None:
         """Show ``color`` without emitting."""
         self._color = color
-        self.setIcon(self.swatch(color))
+        self._redraw()
+
+    def set_icons(self, icons: IconFactory) -> None:
+        """Draw the glyph with ``icons`` (called on theme changes)."""
+        self._icons = icons
+        self._redraw()
+
+    def set_name(self, name: FieldName) -> None:
+        """Say what the color is for, by glyph and tooltip."""
+        self._glyph = name.glyph
+        self.setToolTip(name.text)
+        self.setAccessibleName(name.text)
+        self._redraw()
+
+    def _redraw(self) -> None:
+        """Show the color, under the glyph for what it is for if there is one."""
+        if self._icons is None or not self._glyph:
+            self.setIcon(self.swatch(self._color))
+            return
+        none = self._color.is_transparent
+        shown = None if none else QtConvert.color(self._color)
+        self.setIcon(self._icons.color(self._glyph, shown))
 
     @staticmethod
     def swatch(color: Color) -> QIcon:
@@ -237,20 +281,16 @@ class StyleBar(QToolBar):
     def __init__(self, parent: QWidget | None = None, *, target: int = 0) -> None:
         super().__init__("Style", parent)
         self.setMovable(False)
-        self.setIconSize(QSize(SWATCH_SIZE, SWATCH_SIZE))
+        self.setIconSize(QSize(GLYPH_SIZE, GLYPH_SIZE))
         self._updating = False
-        self._subject = QLabel()  # What the bar's controls belong to
-        self._subject.setObjectName("subject")
-        self._subject.setContentsMargins(*LABEL_MARGINS)
-        self._note = QLabel()
-        self._note.setObjectName("note")
-        self._stroke_label = QLabel()
         self._stroke = ColorButton(allow_none=False)
-        self._fill_label = QLabel()
         self._fill = ColorButton(allow_none=True)
-        self._outline_label = QLabel()
         self._outline = ColorButton(allow_none=True)
-        self._width_label = QLabel()
+        for button in (self._stroke, self._fill, self._outline):
+            button.setIconSize(self.iconSize())
+        self._width_glyph = QLabel()  # Says what the number beside it is
+        self._width_glyph.setContentsMargins(*GLYPH_MARGINS)
+        self._width_name = _LINE_WIDTH
         self._width = QSpinBox()
         self._width.setRange(1, 60)
         self._font = QFontComboBox()
@@ -261,11 +301,12 @@ class StyleBar(QToolBar):
         self._font.setSizePolicy(policy)
         self._font.setToolTip("Font")
         self._font_size = QSpinBox()
-        self._font_size.setRange(6, 200)
+        self._font_size.setRange(6, MAX_TYPED_SIZE)
+        self._font_size.setToolTip("Font size")
         for field in (self._width, self._font, self._font_size):
             field.setMinimumSize(target, target)
         for number in (self._width, self._font_size):
-            digits = number.fontMetrics().horizontalAdvance("000")
+            digits = number.fontMetrics().horizontalAdvance("0000")
             number.setFixedWidth(max(target, digits + NUMBER_FRAME))
         self._bold = QAction("B", self)
         self._italic = QAction("I", self)
@@ -290,7 +331,11 @@ class StyleBar(QToolBar):
         self.show_for(FieldLabels(), Style())
 
     def set_icons(self, icons: IconFactory) -> None:
-        """Draw the toggle icons with ``icons`` (called on theme changes)."""
+        """Draw every icon with ``icons`` (called on theme changes)."""
+        self._icons = icons
+        for button in (self._stroke, self._fill, self._outline):
+            button.set_icons(icons)
+        self._show_width_name(self._width_name)
         self._shadow.setIcon(icons.style("shadow"))
         self._auto_fit.setIcon(icons.style("auto_fit"))
         for h, action in self._h_align.items():
@@ -316,10 +361,15 @@ class StyleBar(QToolBar):
             for field, groups in self._groups.items():
                 for group in groups:
                     self.row.set_wanted(group, wanted=field in fields)
-            self._stroke_label.setText(labels.stroke)
-            self._fill_label.setText(labels.fill)
-            self._outline_label.setText(labels.outline)
-            self._width_label.setText(labels.width)
+            for button, name in (
+                (self._stroke, labels.stroke),
+                (self._fill, labels.fill),
+                (self._outline, labels.outline),
+            ):
+                if name is not None:
+                    button.set_name(name)
+            if labels.width is not None:
+                self._show_width_name(labels.width)
             self._stroke.set_color(style.stroke)
             self._fill.set_color(style.fill)
             self._outline.set_color(style.outline)
@@ -329,19 +379,24 @@ class StyleBar(QToolBar):
             self._v_align[style.v_align].setChecked(True)
             self._width.setValue(round(style.width))
             self._font.setCurrentFont(QFont(style.font_family))
+            # A counter can be dragged past any size worth typing
+            self._font_size.setMaximum(max(MAX_TYPED_SIZE, style.font_size))
             self._font_size.setValue(style.font_size)
             self.show_text_format(TextFormat.of(style))
         finally:
             self._updating = False
         self.row.arrange()
 
-    def describe(self, subject: str, note: str = "") -> None:
-        """Name what the controls belong to, with ``note`` where there are none."""
-        self._subject.setText(subject)
-        self._note.setText(note)
-        self.row.set_wanted(self._subject_group, wanted=bool(subject))
-        self.row.set_wanted(self._note_group, wanted=bool(note))
-        self.row.arrange()
+    def _show_width_name(self, name: FieldName) -> None:
+        """Say what the width field sets, by glyph and tooltip."""
+        self._width_name = name
+        glyph = self._icons.style(name.glyph)
+        self._width_glyph.setPixmap(
+            glyph.pixmap(self.iconSize(), self.devicePixelRatioF())
+        )
+        for widget in (self._width_glyph, self._width):
+            widget.setToolTip(name.text)
+        self._width.setAccessibleName(name.text)
 
     def show_text_format(self, fmt: TextFormat) -> None:
         """Check B, I, and U as ``fmt`` has them (the words being typed)."""
@@ -358,12 +413,10 @@ class StyleBar(QToolBar):
     def _build(self) -> None:
         """Add widgets and wire their edits."""
         self.addWidget(self.row)
-        self._subject_group = self.row.add_group(self._subject)
-        self._note_group = self.row.add_group(self._note)
-        self._group(StyleField.STROKE, self._stroke_label, self._stroke)
-        self._group(StyleField.FILL, self._fill_label, self._fill)
-        self._group(StyleField.OUTLINE, self._outline_label, self._outline)
-        self._group(StyleField.WIDTH, self._width_label, self._width)
+        self._group(StyleField.STROKE, self._stroke)
+        self._group(StyleField.FILL, self._fill, line=False)
+        self._group(StyleField.OUTLINE, self._outline, line=False)
+        self._group(StyleField.WIDTH, self._width_glyph, self._width)
         self._group(StyleField.FONT, self._font, self._font_size)
         # While typing, these format the selected words; otherwise all the text
         tips = {
@@ -388,10 +441,6 @@ class StyleBar(QToolBar):
             self._choices(self._h_align),
             self._choices(self._v_align),
         ]
-        self._stroke.setToolTip("Line or text color")
-        self._fill.setToolTip("Fill color")
-        self._outline.setToolTip("Outline color")
-        self._width.setToolTip("Line width in pixels")
         self._outline.color_chosen.connect(
             lambda c: self._emit(lambda s: replace(s, outline=c))
         )
@@ -423,12 +472,9 @@ class StyleBar(QToolBar):
             lambda v: self._emit(lambda s: replace(s, font_size=v))
         )
 
-    def _group(self, field: StyleField, *widgets: QWidget) -> None:
+    def _group(self, field: StyleField, *widgets: QWidget, line: bool = True) -> None:
         """Add ``widgets`` as the group shown for ``field``."""
-        for widget in widgets:
-            if isinstance(widget, QLabel):
-                widget.setContentsMargins(*LABEL_MARGINS)
-        self._groups[field] = [self.row.add_group(*widgets)]
+        self._groups[field] = [self.row.add_group(*widgets, line=line)]
 
     def _toggle(self, field: StyleField, action: QAction, tip: str) -> None:
         """Add a checkable icon ``action`` shown for ``field``."""

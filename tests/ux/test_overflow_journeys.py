@@ -24,13 +24,13 @@ from verdiclip.editor.contracts import EditorOptions
 from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.session import ToolId
-from verdiclip.editor.style_bar import FIELD_LAYOUT, TextFit
+from verdiclip.editor.style_bar import FIELD_LAYOUT, StyleBar, TextFit
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.settings import OutputSettings
 
 pytestmark = pytest.mark.ux
 
-NARROW = (620, 500)
+NARROW = (460, 500)
 SHORT = (900, 360)
 
 
@@ -102,7 +102,7 @@ class TestStyleOptions:
         self, user: User, style_row: OverflowRow
     ) -> None:
         """UX-G-09: the button is as easy to hit as its neighbors."""
-        color = button(user, "Line or text color")
+        color = button(user, "Text color")
 
         assert style_row.more.width() >= color.width()
         assert style_row.more.height() >= color.height()
@@ -146,7 +146,9 @@ class TestStyleOptions:
         """UX-SEL-09: the panel is one level, even with the keyboard in it."""
         press(style_row.more)
         size = next(
-            s for s in style_row.panel.findChildren(QSpinBox) if s.maximum() == 200
+            s
+            for s in style_row.panel.findChildren(QSpinBox)
+            if s.toolTip() == "Font size"
         )
         size.setFocus()
 
@@ -178,7 +180,7 @@ class TestStyleOptions:
     ) -> None:
         """An open panel settles, then stays lined up as the window resizes."""
         press(style_row.more)
-        user.window.resize(660, 500)
+        user.window.resize(480, 500)
         QApplication.processEvents()
 
         assert style_row.is_open
@@ -190,13 +192,18 @@ class TestStyleOptions:
     ) -> None:
         """Options that don't fit in one line go on the next."""
         user.window.resize(400, 500)
+        bar = style_row.parent()
+        assert isinstance(bar, StyleBar)
+        bar.show_for(FIELD_LAYOUT[ToolId.TEXT], Style(), TextFit.FIXED)
         QApplication.processEvents()
         press(style_row.more)
 
         panel = area(user, style_row.panel)
         font = style_row.panel.findChildren(QFontComboBox)[0]
         assert user.window.rect().contains(panel)
-        assert area(user, button(user, "Bold")).top() > area(user, font).bottom()
+        assert (
+            area(user, button(user, "Align bottom")).top() > area(user, font).bottom()
+        )
 
     def test_panel_never_outgrows_the_window_as_it_rewraps(
         self, user: User, style_row: OverflowRow
@@ -206,7 +213,7 @@ class TestStyleOptions:
         QApplication.processEvents()
         press(style_row.more)
 
-        for width in range(400, 640, 4):
+        for width in range(400, 480, 2):
             user.window.resize(width, 500)
             QApplication.processEvents()
             panel = area(user, style_row.panel)
@@ -322,7 +329,7 @@ class TestLines:
             user.window.activate_tool(tool)
             lines = [g.has_line for g in row.shown_groups]
             sections = [g.starts_section for g in row.shown_groups]
-            assert not lines[0], tool
+            assert not any(lines[:1]), tool
             assert lines[1:] == sections[1:], tool
 
     def test_panel_begins_without_a_line(

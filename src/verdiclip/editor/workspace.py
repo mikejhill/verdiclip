@@ -10,6 +10,7 @@ from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
 from verdiclip.editor.closing import CloseTransaction
+from verdiclip.editor.contracts import RECOVER_TEXT, recover_hint
 from verdiclip.editor.page import DocumentPage, DocumentRecord
 from verdiclip.editor.session import EditorSession
 from verdiclip.editor.transfer import TabTransfer
@@ -80,6 +81,13 @@ class Workspace(QObject):
         page = self._pages.get(identifier)
         if page is not None:
             page.changed.emit()
+
+    @property
+    def needs_recovery(self) -> bool:
+        """True while an open image could not be shown in any window."""
+        stopped = not self._presentation_timer.isActive()  # Gave up retrying
+        failed = stopped and any(host.pages for host in self._pending_presentations)
+        return failed or any(self.host_of(key) is None for key in self._documents)
 
     def recover_retained(self, *, activate: bool = False) -> bool:
         """Retry independent views; only an explicit UI action requests activation."""
@@ -397,8 +405,8 @@ class Workspace(QObject):
             except (RuntimeError, MemoryError) as error:
                 self._presentation_timer.stop()
                 self.presentation_failed.emit(
-                    f"Editor retained but could not be shown. Retry Window > "
-                    f"Recover retained tabs. {error}"
+                    f"An image could not be shown. Nothing was lost. "
+                    f"{recover_hint()} {error}"
                 )
                 return
         if not self._pending_presentations:
@@ -654,9 +662,8 @@ class Workspace(QObject):
         for action in menu.actions()[5:]:
             menu.removeAction(action)
             action.deleteLater()
-        menu.addAction(
-            "Recover retained tabs", lambda: self.recover_retained(activate=True)
-        )
+        if self.needs_recovery:
+            menu.addAction(RECOVER_TEXT, lambda: self.recover_retained(activate=True))
         if not source.pages:
             return
         self._add_targets(

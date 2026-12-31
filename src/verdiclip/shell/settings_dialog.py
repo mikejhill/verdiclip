@@ -59,7 +59,6 @@ from verdiclip.settings import (
     UpdateSettings,
 )
 from verdiclip.shell.hotkey_field import HotkeyField
-from verdiclip.shell.sidebar_tabs import ROW as SIDEBAR_ROW
 from verdiclip.shell.sidebar_tabs import SidebarTabs
 from verdiclip.shell.skill_dialog import SkillDialog
 
@@ -168,6 +167,7 @@ MODIFIERS_HELP: Final = (
 class SettingsDialog(QDialog):
     """Edit ``Settings``; ``result_settings`` holds the accepted values."""
 
+    applied = Signal(object)  # Settings, to put into effect with the dialog open
     make_default_requested = Signal()
     # True while a hotkey field records, so global hotkeys don't take the keys
     hotkey_recording_changed = Signal(bool)
@@ -222,6 +222,23 @@ class SettingsDialog(QDialog):
         self._keep_empty = QCheckBox(
             "Keep the editor window open after its last tab closes"
         )
+        self._init_general_controls()
+        self._buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+            | QDialogButtonBox.StandardButton.Apply
+        )
+        self._in_effect: Settings | None = None
+        self._watching = False
+        self._build()
+        self._load(settings)
+        self._validate()
+        if self.ok_enabled():
+            self._in_effect = self.result_settings()
+        self._watch_changes()
+
+    def _init_general_controls(self) -> None:
+        """Create the General tab's Windows, update, and ctl controls."""
         self._run_at_login = QCheckBox("Start VerdiClip when I sign in to Windows")
         self._start_menu = QCheckBox("Show VerdiClip in the Start menu")
         self._open_with = QCheckBox("Show VerdiClip in “Open with” for image files")
@@ -235,12 +252,6 @@ class SettingsDialog(QDialog):
         self._install_updates = QCheckBox(
             "Install updates automatically when no image is open"
         )
-        self._buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        self._build()
-        self._load(settings)
-        self._validate()
 
     def _init_metadata_controls(self) -> None:
         """Create the Output tab's metadata controls."""
@@ -364,6 +375,18 @@ class SettingsDialog(QDialog):
         """True when every field is valid."""
         return self._buttons.button(QDialogButtonBox.StandardButton.Ok).isEnabled()
 
+    @property
+    def apply_button(self) -> QPushButton:
+        """Return the button that applies changes and keeps the dialog open."""
+        return self._buttons.button(QDialogButtonBox.StandardButton.Apply)
+
+    def apply(self) -> None:
+        """Put the settings into effect without closing."""
+        settings = self.result_settings()
+        self._initial = self._in_effect = settings
+        self.applied.emit(settings)
+        self._update_apply()
+
     # Building
 
     def _build(self) -> None:
@@ -383,6 +406,7 @@ class SettingsDialog(QDialog):
         tabs.currentChanged.connect(self._cancel_recordings)
         self._buttons.accepted.connect(self.accept)
         self._buttons.rejected.connect(self.reject)
+        self.apply_button.clicked.connect(self.apply)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 12, 0, 12)
         layout.addWidget(tabs)
@@ -437,7 +461,7 @@ class SettingsDialog(QDialog):
             heights.append(layout.totalHeightForWidth(PAGE_WIDTH))
         room = self.screen().availableGeometry().height() - SCREEN_MARGIN
         footer = self._buttons.sizeHint().height() + 2 * PAGE_MARGINS[1]
-        tabs.setMinimumWidth(PAGE_WIDTH + SIDEBAR_ROW.width())
+        tabs.setMinimumWidth(PAGE_WIDTH + tabs.tabBar().sizeHint().width())
         self.resize(self.sizeHint().width(), min(max(heights) + footer, room))
 
     @override
@@ -826,6 +850,26 @@ class SettingsDialog(QDialog):
         self._install_updates.setChecked(settings.updates.install)
         self._install_updates.setEnabled(settings.updates.check)
 
+    def _watch_changes(self) -> None:
+        """Keep Apply up to date with every field."""
+        changes = [self._stroke.color_chosen]
+        changes += [box.toggled for box in self.findChildren(QCheckBox)]
+        changes += [box.currentIndexChanged for box in self.findChildren(QComboBox)]
+        changes += [edit.textChanged for edit in self.findChildren(QLineEdit)]
+        changes += [box.valueChanged for box in (self._quality, self._font_size)]
+        changes.append(self._width.valueChanged)
+        for signal in changes:
+            signal.connect(self._update_apply)
+        self._watching = True
+        self._update_apply()
+
+    def _update_apply(self) -> None:
+        """Offer Apply only for valid changes that aren't in effect yet."""
+        if not self._watching:
+            return  # The fields are still being filled in
+        changed = self.ok_enabled() and self.result_settings() != self._in_effect
+        self.apply_button.setEnabled(changed)
+
     def _cancel_recordings(self) -> None:
         """Stop every hotkey recording, keeping the values from before it."""
         for field in self._hotkey_fields.values():
@@ -846,6 +890,11 @@ class SettingsDialog(QDialog):
         """Turn on Open with and ask the app to open the default-apps page."""
         self._open_with.setChecked(True)
         self.make_default_requested.emit()
+        if self._in_effect is not None:
+            # The app turns this one option on right away
+            integration = replace(self._in_effect.integration, open_with=True)
+            self._in_effect = replace(self._in_effect, integration=integration)
+        self._update_apply()
 
     def _validate(self) -> None:
         """Show per-field problems and enable OK only when all fields are valid."""
@@ -877,6 +926,7 @@ class SettingsDialog(QDialog):
         valid = self._validate_pattern() and valid
         valid = self._validate_actions() and valid
         self._buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(valid)
+        self._update_apply()
 
     def _validate_actions(self) -> bool:
         """Require at least one after-capture action."""
