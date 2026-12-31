@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import pytest
@@ -20,6 +21,7 @@ from pytestqt.qtbot import QtBot
 from tests.ux.conftest import NO_MODS, User
 
 from verdiclip.document.style import Style
+from verdiclip.editor.chrome import ChromeStyle
 from verdiclip.editor.contracts import EditorOptions
 from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.overflow import OverflowRow
@@ -457,6 +459,46 @@ def test_options_sit_beside_the_menus(user: User) -> None:
         QApplication.processEvents()
         assert area(user, canvas) == before, tool
         assert top_row.contains(area(user, row_of(user, "Style"))), tool
+
+
+def test_lines_set_the_areas_apart(user: User) -> None:
+    """UX-G-15: menus, options, tools, and status bar each end in a visible line."""
+    window = user.window
+    window.resize(1040, 600)
+    window.activate_tool(ToolId.RECTANGLE)
+    QApplication.processEvents()
+    shot = window.grab().toImage()
+    line = ChromeStyle(window.palette()).area_line.name()
+    options, tools = area(user, row_of(user, "Style")), row_of(user, "Tools")
+    top = window.menuWidget()
+    assert top is not None
+    under = area(user, top).bottom()
+    tool_bar = tools.parentWidget()
+    assert tool_bar is not None
+    beside = area(user, tool_bar).right()
+    status = area(user, window.statusBar())
+
+    def has_line(x: int, y: int) -> bool:
+        # Anywhere in the scaled pixel: a line can be thinner than one
+        scale = shot.devicePixelRatio()
+        columns = range(int(x * scale), math.ceil((x + 1) * scale))
+        rows = range(int(y * scale), math.ceil((y + 1) * scale))
+        return any(shot.pixelColor(c, r).name() == line for c in columns for r in rows)
+
+    assert has_line(5, under)
+    assert has_line(1000, under)
+    assert has_line(beside, 300)
+    assert has_line(500, status.top())
+    menus = area(user, window.menuBar())
+    middle = menus.center().y()
+    between = range(menus.right() + 1, options.left())
+    assert any(has_line(x, middle) for x in between)
+
+    window.activate_tool(ToolId.SELECT)
+    QApplication.processEvents()
+    shot = window.grab().toImage()
+    assert not any(has_line(x, middle) for x in between)
+    assert area(user, row_of(user, "Style")) == options
 
 
 def test_new_window_shows_every_option_of_a_tool(

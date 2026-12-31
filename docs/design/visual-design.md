@@ -15,8 +15,9 @@ the two together. UX-G-07, UX-G-08 and UX-G-12 in the
    it.
 3. **One primary action per window.** The editor's is **Copy image**; a dialog's
    is its default button. Everything else is quiet until pointed at.
-4. **Group with space and cards, not lines.** Lines separate only toolbar groups
-   and menu sections.
+4. **Group with space and cards; use lines to part areas.** In the editor, firm
+   lines set the menus, the tool options, the tools, and the status bar apart.
+   Fainter ones separate toolbar groups and menu sections.
 5. **Contrast is a floor, not a style.** `tests/test_design.py` measures every
    text and control-edge pair.
 6. **The user's contrast theme wins.** With one on, VerdiClip uses Windows' own

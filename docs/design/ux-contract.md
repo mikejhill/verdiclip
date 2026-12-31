@@ -28,6 +28,7 @@ window state, or text the user can read — never internal state.
 | UX-G-12 | Every window shares one look, specified in [Visual design](visual-design.md). Text reaches 4.5:1 contrast and the edges that identify a control 3:1, in both themes. While a Windows contrast theme is on, its colors and native controls are used instead. |
 | UX-G-13 | The bars above the image are compact: the active tool's options sit between the menus and Copy image, so menus, options and tabs together are at most 80 px high, except with large touch controls. A tool without options leaves no empty row, and choosing a tool never moves the image. With regular controls, a new window is wide enough for every shape and text tool's options where the screen allows. |
 | UX-G-14 | A tooltip shows once the pointer has rested on a control for 0.3 s, and at once while another tooltip is showing. A press, a key, the wheel, or leaving the control cancels it. |
+| UX-G-15 | Lines set the editor's areas apart: under the top row, beside the tools, above the status bar, and between the menus and the active tool's options. They are firmer than the lines between groups inside a bar. With no options, the line beside the menus is hidden and nothing moves. |
 
 Brand requirement **UX-G-11**: editor and tray use the same emerald tile,
 white V, and mint capture corners. The icon retains transparent padding and

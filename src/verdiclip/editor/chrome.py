@@ -89,6 +89,25 @@ class ChromeStyle:
         """Return the color of ink on an accent fill."""
         return self._on_accent
 
+    @property
+    def area_line(self) -> QColor:
+        """Return the color of lines between areas: firmer than those in a bar."""
+        faint, firm = self._border, self._outline
+        return QColor(
+            (faint.red() + firm.red()) // 2,
+            (faint.green() + firm.green()) // 2,
+            (faint.blue() + firm.blue()) // 2,
+        )
+
+    def top_row_sheet(self) -> str:
+        """Return a sheet that sets the top row, and its parts, off by lines."""
+        line = self.area_line.name()
+        return (
+            f"QWidget#topRow {{ border-bottom: 1px solid {line}; }}"
+            f"QFrame#areaLine {{ background: {line}; border: none;"
+            " margin: 6px 0; }"
+        )
+
     def toolbar_sheet(self, button: int = BUTTON_SIZE) -> str:
         """Return a style sheet for tool and action buttons.
 
@@ -146,8 +165,9 @@ class ChromeStyle:
         )
 
     def status_sheet(self, target: int = 0) -> str:
-        """Return a style sheet for the status bar's zoom buttons."""
+        """Return a style sheet for the status bar and its zoom buttons."""
         return (
+            f"QStatusBar {{ border-top: 1px solid {self.area_line.name()}; }}"
             "QToolButton { border: none; border-radius: 5px; padding: 3px 5px;"
             f" min-height: {max(target, 18)}px; min-width: {target}px; }}"
             f"QToolButton:hover {{ background: {self._rgba(self._text, 0.08)}; }}"

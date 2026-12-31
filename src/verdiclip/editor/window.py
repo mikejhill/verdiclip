@@ -39,6 +39,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -114,8 +115,8 @@ LAST_TAB_NUMBER: Final = 9
 MINIMUM_SIZE: Final = (400, 360)
 # Every tool's options fit beside the menus, on a screen this wide
 ROOMY_WIDTH: Final = 1040
-# Between the menus and the style bar
-MENU_GAP: Final = 8
+# On either side of the line between the menus and the style bar
+MENU_GAP: Final = 3
 TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
@@ -196,6 +197,8 @@ class EditorWindow(QMainWindow):
         chrome = ChromeStyle(self.palette())
         self._icons = IconFactory(self.palette().windowText().color(), chrome.accent)
         self._menus = QMenuBar()
+        self._top_row = QWidget()
+        self._options_line = QFrame()
         self._style_bar = StyleBar(self, target=self._sizes.target)
         self._tool_actions: dict[ToolId, QAction] = {}
         self._actions: dict[str, QAction] = {}
@@ -1072,15 +1075,24 @@ class EditorWindow(QMainWindow):
         The style bar fills the room between the others, so a tool without
         options leaves no empty row, and the image never moves for one with.
         """
-        top = QWidget()
-        row = QHBoxLayout(top)
+        self._top_row.setObjectName("topRow")
+        self._top_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
+        self._options_line.setObjectName("areaLine")
+        self._options_line.setFixedWidth(1)
+        # The options stay where they are when a tool without any hides the line
+        policy = self._options_line.sizePolicy()
+        policy.setRetainSizeWhenHidden(True)
+        self._options_line.setSizePolicy(policy)
+        row = QHBoxLayout(self._top_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         row.addWidget(self._menus, alignment=Qt.AlignmentFlag.AlignVCenter)
         row.addSpacing(MENU_GAP)
+        row.addWidget(self._options_line)
+        row.addSpacing(MENU_GAP)
         row.addWidget(self._style_bar, 1)
         row.addWidget(actions)
-        self.setMenuWidget(top)
+        self.setMenuWidget(self._top_row)
 
     @override
     def menuBar(self) -> QMenuBar:
@@ -1097,6 +1109,9 @@ class EditorWindow(QMainWindow):
             menus = TOUCH_MENU_SHEET if self._large_controls else ""
             fields = chrome.field_sheet(self._sizes.target)
             sheet = chrome.toolbar_sheet(size) + fields + menus
+            if bar.orientation() is Qt.Orientation.Vertical:
+                line = chrome.area_line.name()
+                sheet += f"QToolBar {{ border-right: 1px solid {line}; }}"
             row = bar.findChild(OverflowRow)
             if row is not None:
                 row.panel.setStyleSheet(sheet)
@@ -1107,6 +1122,7 @@ class EditorWindow(QMainWindow):
             bar.setStyleSheet(sheet)  # Last, as the row then measures everything
             if row is not None:
                 row.updateGeometry()
+        self._top_row.setStyleSheet(chrome.top_row_sheet())
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
@@ -1548,12 +1564,19 @@ class EditorWindow(QMainWindow):
             if isinstance(first, TextNote):
                 fit = TextFit.AUTO if first.auto_fit else TextFit.FIXED
             tool = KIND_TOOLS[first.kind]
-            self._style_bar.show_for(FIELD_LAYOUT[tool], first.style, fit)
+            self._show_options(FIELD_LAYOUT[tool], first.style, fit)
             self._show_typing_format()
             return
         tool = self._current_tool_id()
-        self._style_bar.show_for(FIELD_LAYOUT[tool], self._session.styles.get(tool))
+        self._show_options(FIELD_LAYOUT[tool], self._session.styles.get(tool))
         self._show_typing_format()
+
+    def _show_options(
+        self, labels: FieldLabels, style: Style, fit: TextFit = TextFit.NONE
+    ) -> None:
+        """Fill the style bar, set off from the menus if anything is in it."""
+        self._style_bar.show_for(labels, style, fit)
+        self._options_line.setVisible(bool(self._style_bar.row.shown_groups))
 
     def _show_typing_format(self) -> None:
         """While typing, show B/I/U for the words at the caret, not the note."""
@@ -1567,7 +1590,7 @@ class EditorWindow(QMainWindow):
         if self._page_ref is None:
             self.setWindowTitle(self._application_label)
             self._hint.setText(EMPTY_HINT)
-            self._style_bar.show_for(FieldLabels(), Style())
+            self._show_options(FieldLabels(), Style())
             for label in (self._position, self._size, self._zoom):
                 label.setText("")
             return
