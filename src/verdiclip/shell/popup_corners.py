@@ -3,20 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Final, override
+from typing import Final, override
 
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QWidget
 
+from verdiclip.app_filters import AppFilter
 from verdiclip.platform.window_corners import round_corners
-
-if TYPE_CHECKING:
-    from PySide6.QtWidgets import QApplication
 
 _POPUPS: Final = (Qt.WindowType.Popup, Qt.WindowType.ToolTip)
 
 
-class PopupCorners(QObject):
+class PopupCorners(AppFilter):
     """Application event filter that rounds each popup as it is shown."""
 
     def __init__(
@@ -26,13 +24,6 @@ class PopupCorners(QObject):
     ) -> None:
         super().__init__(parent)
         self._round = rounder or round_corners
-
-    @classmethod
-    def install(cls, app: QApplication) -> PopupCorners:
-        """Install a filter on ``app`` for its lifetime."""
-        corners = cls(app)
-        app.installEventFilter(corners)
-        return corners
 
     @override
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:

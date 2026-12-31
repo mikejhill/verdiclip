@@ -34,12 +34,14 @@ def _changes(bar: StyleBar) -> list[Callable[[Style], Style]]:
 def _menu_texts(button: ColorButton) -> list[str]:
     menu = button.menu()
     assert menu is not None
+    menu.aboutToShow.emit()  # As it does before it lists the colors
     return [a.text() for a in menu.actions() if not a.isSeparator()]
 
 
 def _menu_action(button: ColorButton, text: str) -> QAction:
     menu = button.menu()
     assert menu is not None
+    menu.aboutToShow.emit()
     return next(a for a in menu.actions() if a.text() == text)
 
 

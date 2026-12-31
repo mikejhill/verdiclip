@@ -53,6 +53,7 @@ from PySide6.QtWidgets import (
 )
 
 from verdiclip import APP_NAME, DOCS_URL
+from verdiclip.app_filters import app_filters_paused
 from verdiclip.design import set_role
 from verdiclip.document.annotations import CounterMarker, LabeledBox, TextNote
 from verdiclip.document.rich_text import TextAttr, TextFormat
@@ -155,6 +156,7 @@ class EditorWindow(QMainWindow):
     settings_requested = Signal()
     about_requested = Signal()
 
+    @app_filters_paused()
     def __init__(
         self,
         session: EditorSession | None,
@@ -738,7 +740,6 @@ class EditorWindow(QMainWindow):
         self._center.addWidget(self._empty)
         self.setCentralWidget(self._center)
         self._build_actions()
-        self._build_empty_state()
         self._build_menus()
         self._build_toolbars()
         self._build_status_bar()
@@ -1070,7 +1071,6 @@ class EditorWindow(QMainWindow):
             menus = TOUCH_MENU_SHEET if self._large_controls else ""
             fields = chrome.field_sheet(self._sizes.target)
             sheet = chrome.toolbar_sheet(size) + fields + menus
-            bar.setStyleSheet(sheet)
             row = bar.findChild(OverflowRow)
             if row is not None:
                 row.panel.setStyleSheet(sheet)
@@ -1078,6 +1078,8 @@ class EditorWindow(QMainWindow):
                 more = "more_down" if upright else "more_right"
                 row.more.setIcon(self._icons.action(more))
                 row.more.setIconSize(bar.iconSize())
+            bar.setStyleSheet(sheet)  # Last, as the row then measures everything
+            if row is not None:
                 row.updateGeometry()
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
@@ -1094,7 +1096,12 @@ class EditorWindow(QMainWindow):
         action.setIconVisibleInMenu(False)
 
     def _build_empty_state(self) -> None:
-        """Say how to get an image into a window that has none (UX-TAB-07)."""
+        """Say how to get an image into a window that has none (UX-TAB-07).
+
+        Built when first needed, as most windows open with an image.
+        """
+        if self._empty.layout() is not None:
+            return
         mark = QLabel()
         mark.setPixmap(self._icons.brand().pixmap(QSize(56, 56)))
         title = QLabel(EMPTY_TITLE)
@@ -1555,6 +1562,8 @@ class EditorWindow(QMainWindow):
 
     def _show_document_chrome(self, *, shown: bool) -> None:
         """Enable document commands only while a tab is open."""
+        if not shown:
+            self._build_empty_state()
         self._center.setCurrentWidget(self._tabs if shown else self._empty)
         if not shown:
             for row in self._overflow_rows:

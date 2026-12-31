@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMenu, QWidget
 
+from verdiclip.app_filters import app_filters_paused
 from verdiclip.editor.closing import CloseTransaction
 from verdiclip.editor.contracts import RECOVER_TEXT, recover_hint
 from verdiclip.editor.page import DocumentPage, DocumentRecord
@@ -198,6 +199,7 @@ class Workspace(QObject):
         page.dispose()
         page.deleteLater()
 
+    @app_filters_paused()
     def open_document(  # noqa: PLR0913 - explicit admission policy
         self,
         session: EditorSession,
@@ -264,6 +266,7 @@ class Workspace(QObject):
             raise
         return target
 
+    @app_filters_paused()
     def open_empty(
         self, delivery: ImageDelivery, options: window_types.EditorOptions
     ) -> window_types.EditorWindow:

@@ -133,6 +133,7 @@ src/verdiclip/
 ├── exceptions.py      AppError hierarchy
 ├── settings.py        Frozen Settings dataclasses + SettingsStore (JSON ⇄ dataclasses, migration)
 ├── design.py          Colors, palette and style sheet every window shares (visual-design.md)
+├── app_filters.py     App-wide event filters, paused while windows are built
 ├── geometry.py        Point / Rect value objects (pure Python)
 ├── startup_lifetime.py Startup cleanup that never hides the original error
 ├── document/          Pure model, no widgets

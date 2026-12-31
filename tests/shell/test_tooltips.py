@@ -26,7 +26,7 @@ def wrapper(qapp: QApplication) -> Iterator[TooltipWrapper]:
     """Install the wrapper on the test app, then remove it."""
     installed = TooltipWrapper.install(qapp)
     yield installed
-    qapp.removeEventFilter(installed)
+    installed.remove()
     QToolTip.hideText()
 
 

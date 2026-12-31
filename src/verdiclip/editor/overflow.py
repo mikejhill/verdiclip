@@ -26,12 +26,8 @@ LINE_ROOM: Final = 9
 PANEL_PADDING: Final = 6
 # Between the bar and its panel, and the least room kept at the window's edges
 PANEL_GAP: Final = 2
-# After these, controls may need a different height
-RESIZING_EVENTS: Final = (
-    QEvent.Type.LayoutRequest,
-    QEvent.Type.StyleChange,
-    QEvent.Type.FontChange,
-)
+# Only these change what a control needs; measuring them all is slow
+RESIZING_EVENTS: Final = (QEvent.Type.StyleChange, QEvent.Type.FontChange)
 MORE_TIP: Final = "More options"
 
 
@@ -147,6 +143,7 @@ class OverflowRow(QWidget):
         self._closes_on_choice = closes_on_choice
         self._arranging = False
         self._thickness: int | None = None
+        self._more_size: QSize | None = None
         self.more = QToolButton(self)
         self.more.setObjectName("more")
         self.more.setCheckable(True)
@@ -192,7 +189,7 @@ class OverflowRow(QWidget):
         """
         if self._thickness is None:
             sizes = [g.size_needed(line=False) for g in self._groups]
-            sizes.append(ControlGroup.size_of(self.more))
+            sizes.append(self._size_of_more())
             self._thickness = max(self._across(size) for size in sizes)
         return self._thickness
 
@@ -204,7 +201,7 @@ class OverflowRow(QWidget):
     @override
     def minimumSizeHint(self) -> QSize:
         """Return room for the "more" button alone."""
-        length = self._along(ControlGroup.size_of(self.more))
+        length = self._along(self._size_of_more())
         return self._sized(length, self.thickness())
 
     # Layout
@@ -229,23 +226,30 @@ class OverflowRow(QWidget):
 
     @override
     def event(self, event: QEvent) -> bool:
-        """Lay out again when a control's size changes, such as a new label."""
-        if event.type() in RESIZING_EVENTS:
+        """Lay out again when the look of the controls changes."""
+        kind = event.type()
+        if kind in RESIZING_EVENTS:
             self._forget_sizes()
-        if event.type() == QEvent.Type.LayoutRequest:
-            self.arrange()
+        elif kind == QEvent.Type.LayoutRequest:
+            self._arrange()
         return super().event(event)
 
     def arrange(self) -> None:
-        """Lay out again after the controls or their contents changed."""
-        self._forget_sizes()
+        """Lay out again after the groups that apply changed."""
         self._arrange()
 
     def _forget_sizes(self) -> None:
         """Measure every control again when it is next laid out."""
         self._thickness = None
+        self._more_size = None
         for group in self._groups:
             group.forget_sizes()
+
+    def _size_of_more(self) -> QSize:
+        """Return the size of the "more" button."""
+        if self._more_size is None:
+            self._more_size = ControlGroup.size_of(self.more)
+        return self._more_size
 
     def _arrange(self) -> None:
         """Place the groups that fit in the bar and the rest in the panel."""
@@ -264,7 +268,7 @@ class OverflowRow(QWidget):
                 group.move_to(self if index < fitting else self.panel)
                 group.set_shown(shown=True)
             end = self._place_line(shown[:fitting], QPoint(0, 0), self.thickness())
-            size = ControlGroup.size_of(self.more)
+            size = self._size_of_more()
             if self.more.isHidden() == bool(self._hidden):
                 self.more.setVisible(bool(self._hidden))
             self._mark_more()
@@ -305,7 +309,7 @@ class OverflowRow(QWidget):
             ends.append(end)
         if not ends or ends[-1] <= room:
             return len(shown)
-        room -= self._along(ControlGroup.size_of(self.more)) + SPACING
+        room -= self._along(self._size_of_more()) + SPACING
         return sum(e <= room for e in ends)
 
     def _place_line(self, groups: list[ControlGroup], at: QPoint, thick: int) -> int:
