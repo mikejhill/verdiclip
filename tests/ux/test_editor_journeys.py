@@ -1622,15 +1622,20 @@ class TestLook:
         press("zoom_out")
         assert user.window.canvas.zoom == pytest.approx(before)
 
-    def test_copy_image_is_the_only_button_beside_the_menus(self, user: User) -> None:
-        """UX-OUT-01: the menus hold everything else; the button copies."""
+    def test_copy_image_is_the_only_button_beside_the_options(self, user: User) -> None:
+        """UX-OUT-01: the menu holds everything else; the button copies."""
         button = user.window.findChild(QToolButton, "primaryAction")
         assert isinstance(button, QToolButton)
         assert button.toolTip() == "Copy image (Ctrl+Shift+C)"
         user.window.activate_tool(ToolId.SELECT)
         top = user.window.menuWidget()
         assert top is not None
-        shown = [b for b in top.findChildren(QToolButton) if b.isVisible()]
+        strip = user.window.tab_bar  # Its scroll arrows are buttons too
+        shown = [
+            b
+            for b in top.findChildren(QToolButton)
+            if b.isVisible() and not strip.isAncestorOf(b)
+        ]
         assert shown == [button]
 
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)

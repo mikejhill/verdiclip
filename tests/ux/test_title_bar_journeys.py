@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QColor, QImage
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QMenu, QWidget
 from pytestqt.qtbot import QtBot
 from tests.ux.conftest import User
 
@@ -75,13 +75,97 @@ def test_taskbar_title_is_short_and_plain(user: User) -> None:
 
 
 def test_tabs_are_in_the_title_bar(bar: Bar) -> None:
-    """UX-G-16: the top of the window is the tabs, then the menus."""
-    tabs, menus = bar.place(bar.window.tab_bar), bar.place(bar.window.menuBar())
+    """UX-G-16: the top of the window is the menu button, tabs, window buttons."""
+    tabs, menu = bar.place(bar.window.tab_bar), bar.place(bar.window.menuBar())
     close = bar.place(bar.button("Close"))
     assert tabs.top() == close.top() == 0
     assert close.right() == bar.window.width() - 1
     assert tabs.right() < bar.place(bar.button("Minimize")).left()
-    assert tabs.bottom() < menus.top()
+    assert menu.left() == 0
+    assert menu.right() < tabs.left() < 60
+    assert abs(menu.center().y() - tabs.center().y()) <= 1
+
+
+def open_popup(qtbot: QtBot) -> QMenu:
+    """Return the menu on top once one is open."""
+    qtbot.waitUntil(lambda: isinstance(QApplication.activePopupWidget(), QMenu))
+    menu = QApplication.activePopupWidget()
+    assert isinstance(menu, QMenu)
+    return menu
+
+
+def names(menu: QMenu) -> list[str]:
+    """Return the names in ``menu``, without lines."""
+    return [a.text().replace("&", "") for a in menu.actions() if a.text()]
+
+
+def test_menu_button_opens_every_command(qtbot: QtBot, bar: Bar) -> None:
+    """UX-G-17: file commands at once, the rest one level down."""
+    button = bar.window.menuBar()
+    QTest.mouseClick(
+        button,
+        Qt.MouseButton.LeftButton,
+        pos=button.actionGeometry(button.actions()[0]).center(),
+    )
+    menu = open_popup(qtbot)
+    assert names(menu) == [
+        "New window",
+        "Open image…",
+        "Save",
+        "Save as…",
+        "Copy image",
+        "Print…",
+        "Edit",
+        "Image",
+        "View",
+        "Window",
+        "Tools",
+        "Settings…",
+        "Help",
+        "Close",
+    ]
+    letters = [
+        a.text()[a.text().index("&") + 1].lower() for a in menu.actions() if a.text()
+    ]
+    assert len(set(letters)) == len(letters), "Each letter must choose one thing"
+    menu.close()
+
+
+@pytest.mark.parametrize(
+    ("keys", "first"),
+    [
+        ("Alt+F", "New window"),
+        ("Alt+E", "Undo"),
+        ("Alt+I", "Rotate left"),
+        ("Alt+V", "Zoom in"),
+        ("Alt+W", "Next tab"),
+        ("Alt+T", "Select"),
+        ("Alt+H", "Documentation"),
+    ],
+)
+def test_familiar_keys_open_their_menus(
+    qtbot: QtBot, user: User, keys: str, first: str
+) -> None:
+    """UX-G-17: Alt and a letter still work without a menu bar."""
+    user.shortcut(keys)
+    menu = open_popup(qtbot)
+    assert names(menu)[0] == first
+    corner = user.window.menuBar().mapToGlobal(QPoint(0, 0))
+    assert menu.x() <= corner.x() + 10
+    assert menu.y() > corner.y()
+    while (popup := QApplication.activePopupWidget()) is not None:
+        popup.close()
+
+
+def test_alt_alone_reaches_the_menu(qtbot: QtBot, user: User) -> None:
+    """UX-G-17: as in any Windows app, then Down opens it."""
+    QTest.keyClick(user.window, Qt.Key.Key_Alt)
+    bar = user.window.menuBar()
+    assert bar.activeAction() is bar.actions()[0]
+    QTest.keyClick(bar, Qt.Key.Key_Down)
+    menu = open_popup(qtbot)
+    assert names(menu)[0] == "New window"
+    menu.close()
 
 
 def test_window_buttons_do_what_they_say(bar: Bar) -> None:
@@ -121,7 +205,7 @@ def test_windows_is_told_what_each_part_is(bar: Bar) -> None:
     assert bar.area(on_tab, middle) is FrameArea.CONTENT
     assert bar.area(tabs.left() + tab.right() + 20, middle) is FrameArea.DRAG
     assert bar.area(tabs.right() + 10, middle) is FrameArea.DRAG
-    assert bar.area(tabs.left() // 2, middle) is FrameArea.MENU
+    assert bar.area(tabs.left() // 2, middle) is FrameArea.CONTENT
     maximize = bar.place(bar.button("Maximize"))
     assert bar.area(maximize.center().x(), 1) is FrameArea.MAXIMIZE
     for name in ("Minimize", "Close"):
@@ -147,10 +231,9 @@ def test_top_edge_resizes_until_maximized(bar: Bar) -> None:
     assert bar.area(on_tab, 4) is FrameArea.CONTENT
     assert bar.area(tabs.right() + 10, 5) is FrameArea.TOP
     assert bar.area(tabs.right() + 10, 6) is FrameArea.DRAG
-    assert bar.area(3, 3) is FrameArea.TOP_LEFT
     bar.click("Maximize")
     assert bar.area(on_tab, 0) is FrameArea.CONTENT
-    assert bar.area(3, 0) is FrameArea.MENU
+    assert bar.area(bar.place(bar.window.tab_bar).right() + 10, 0) is FrameArea.DRAG
 
 
 def test_many_tabs_leave_room_to_drag(

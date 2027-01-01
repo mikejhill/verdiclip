@@ -240,7 +240,7 @@ QGroupBox::title {{ subcontrol-origin: margin; subcontrol-position: top left;
   left: 0; padding: 2px 0; color: {t.muted}; }}
 
 QMenuBar {{ background: {t.window}; }}
-QMenuBar::item {{ padding: 5px 10px; margin: 3px 0 3px 2px; border-radius: 5px;
+QMenuBar::item {{ padding: 5px 8px; margin: 3px 0; border-radius: 5px;
   background: transparent; }}
 QMenuBar::item:selected {{ background: {t.control_hover}; }}
 QMenuBar::item:pressed {{ background: {t.control_pressed}; }}

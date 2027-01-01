@@ -132,7 +132,7 @@ def test_windows_sees_each_part(native: NativeWindow) -> None:
     assert native.hit(strip, QPoint(past, 1)) == FrameArea.TOP
     assert native.hit(maximize, maximize.rect().center()) == FrameArea.MAXIMIZE
     assert native.hit(close, close.rect().center()) == FrameArea.CONTENT
-    assert native.hit(bar, QPoint(18, middle)) == FrameArea.MENU
+    assert native.hit(bar, QPoint(18, middle)) == FrameArea.CONTENT  # The menu
     left, top, _, height = native.contents
     assert native.hit_screen(left - 3, top + height // 2) == 10  # HTLEFT
 

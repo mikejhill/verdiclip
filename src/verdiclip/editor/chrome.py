@@ -22,7 +22,7 @@ class ControlSizes:
     """How large a window's controls are; set when it opens (UX-T9)."""
 
     button: int  # In the tool palette
-    action: int  # Beside the menus
+    action: int  # Beside the options
     compact_button: int  # In the style bar
     icon: int
     tab: int
@@ -48,7 +48,7 @@ TOUCH_MENU_SHEET: Final = (
     " color: palette(highlighted-text); }"
 )
 TOUCH_MENU_BAR_SHEET: Final = (
-    "QMenuBar::item { padding: 15px 12px; }"
+    "QMenuBar::item { padding: 15px 14px; margin: 0; }"
     "QMenuBar::item:selected { background: palette(highlight);"
     " color: palette(highlighted-text); }" + TOUCH_MENU_SHEET
 )
@@ -111,13 +111,9 @@ class ChromeStyle:
         )
 
     def top_row_sheet(self) -> str:
-        """Return a sheet that sets the top row, and its parts, off by lines."""
+        """Return a sheet that sets the top row off by a line."""
         line = self.area_line.name()
-        return (
-            f"QWidget#topRow {{ border-bottom: 1px solid {line}; }}"
-            f"QFrame#areaLine {{ background: {line}; border: none;"
-            " margin: 6px 0; }"
-        )
+        return f"QWidget#topRow {{ border-bottom: 1px solid {line}; }}"
 
     def toolbar_sheet(self, button: int = BUTTON_SIZE) -> str:
         """Return a style sheet for tool and action buttons.

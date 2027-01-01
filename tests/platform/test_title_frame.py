@@ -213,10 +213,9 @@ def test_dragging_the_bar_is_left_to_windows(frame: Frame) -> None:
     assert frame.host.toggles == 0
 
 
-@pytest.mark.parametrize("area", [FrameArea.DRAG, FrameArea.MENU])
-def test_right_click_opens_the_system_menu(frame: Frame, area: FrameArea) -> None:
+def test_right_click_opens_the_system_menu(frame: Frame) -> None:
     """Windows would do nothing, having no caption there."""
-    assert frame.send(title_frame.WM_NCRBUTTONUP, int(area), 5) == 0
+    assert frame.send(title_frame.WM_NCRBUTTONUP, int(FrameArea.DRAG), 5) == 0
     assert frame.api.menus == [(WINDOW, 5)]
 
 

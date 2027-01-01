@@ -40,13 +40,9 @@ class FrameArea(IntEnum):
 
     CONTENT = 1
     DRAG = 2
-    MENU = 3
     MAXIMIZE = 9
     TOP = 12
     TOP_LEFT = 13
-
-
-_MENU_AREAS: Final = frozenset({FrameArea.DRAG, FrameArea.MENU})
 
 
 class TitleHost(Protocol):
@@ -267,7 +263,7 @@ class TitleFrame:
             return self._measure(message)
         if kind == WM_NCHITTEST:
             return self._hit(message)
-        if kind == WM_NCRBUTTONUP and message.wParam in _MENU_AREAS:
+        if kind == WM_NCRBUTTONUP and message.wParam == FrameArea.DRAG:
             # Windows opens it only over a caption of its own
             self._api.show_menu(int(message.hWnd or 0), message.lParam)
             return 0

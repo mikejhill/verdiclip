@@ -33,13 +33,13 @@ from PySide6.QtGui import (
     QImage,
     QKeyEvent,
     QKeySequence,
+    QShortcut,
     QShowEvent,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
-    QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -115,17 +115,15 @@ STATUS_TIMEOUT_MS: Final = 4000
 LAST_TAB_NUMBER: Final = 9
 # Room for the panels of controls that don't fit in the bars
 MINIMUM_SIZE: Final = (400, 360)
-# Every tool's options fit beside the menus, on a screen this wide
+# Every tool's options fit, with room for a few tabs
 ROOMY_WIDTH: Final = 1040
-# On either side of the line between the menus and the style bar
-MENU_GAP: Final = 3
 TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
     (ToolId.TEXT, ToolId.COUNTER),
     (ToolId.HIGHLIGHT, ToolId.OBFUSCATE),
 )
-# The one button beside the menus, which hold every other command
+# The one button beside the options; the menu holds every other command
 PRIMARY_ACTION: Final = "copy_image"
 ZOOM_ACTIONS: Final = ("zoom_out", "zoom_in")
 IMAGE_ACTIONS: Final = (
@@ -135,6 +133,53 @@ IMAGE_ACTIONS: Final = (
     "flip_vertical",
     "resize",
 )
+# The menu, by level. None is a line
+FILE_MENU: Final = (
+    "new_window",
+    "open",
+    None,
+    "save",
+    "save_as",
+    "copy_image",
+    "print",
+)
+COMMAND_MENUS: Final = {
+    "&Edit": (
+        "undo",
+        "redo",
+        None,
+        "copy",
+        "paste",
+        "delete",
+        "select_all",
+        "edit_text",
+        None,
+        "to_front",
+        "forward",
+        "backward",
+        "to_back",
+    ),
+    "I&mage": (
+        "rotate_left",
+        "rotate_right",
+        None,
+        "flip_horizontal",
+        "flip_vertical",
+        None,
+        "resize",
+    ),
+    "&View": ("zoom_in", "zoom_out", "zoom_actual", "zoom_fit"),
+}
+# The keys that open each part directly. Their letters match the names' where the
+# menu's own commands leave them free
+MENU_KEYS: Final = {
+    "&Edit": "Alt+E",
+    "I&mage": "Alt+I",
+    "&View": "Alt+V",
+    "&Window": "Alt+W",
+    "Too&ls": "Alt+T",
+    "&Help": "Alt+H",
+}
 # The canvas menu, on an annotation and elsewhere
 MARK_MENU: Final = ("edit_text", "copy", "delete", None, "forward", "backward")
 IMAGE_MENU: Final = ("paste", "select_all", None, "zoom_fit")
@@ -200,16 +245,15 @@ class EditorWindow(QMainWindow):
         self._approved_close: tuple[CloseApproval, ...] | None = None
         self._tab_bar = DocumentTabBar(self._sizes.tab, self._sizes.target)
         self._tabs = DocumentTabs(self._tab_bar, self)
-        self._title_bar = TitleBar(self._tab_bar, self._sizes.tab)
+        self._menus = QMenuBar()
+        self._title_bar = TitleBar(self._menus, self._tab_bar, self._sizes.tab)
         self._title_frame = title_frame(self)
         self._tabs.setAccessibleName("Open captures")
         self._empty = QWidget()
         self._center = QStackedWidget(self)
         chrome = ChromeStyle(self.palette())
         self._icons = IconFactory(self.palette().windowText().color(), chrome.accent)
-        self._menus = QMenuBar()
         self._top_row = QWidget()
-        self._options_line = QFrame()
         self._style_bar = StyleBar(self, target=self._sizes.target)
         self._tool_actions: dict[ToolId, QAction] = {}
         self._actions: dict[str, QAction] = {}
@@ -954,71 +998,56 @@ class EditorWindow(QMainWindow):
             )
 
     def _build_menus(self) -> None:
-        """Create the menu bar."""
+        """Fill the menu behind the button at the left end of the title bar."""
         bar = self.menuBar()
         if self._large_controls:
             bar.setStyleSheet(TOUCH_MENU_BAR_SHEET)
-        layout = {
-            "&File": [
-                "new_window",
-                "open",
-                None,
-                "save",
-                "save_as",
-                "copy_image",
-                "print",
-                None,
-                "settings",
-                None,
-                "close",
-            ],
-            "&Edit": [
-                "undo",
-                "redo",
-                None,
-                "copy",
-                "paste",
-                "delete",
-                "select_all",
-                "edit_text",
-                None,
-                "to_front",
-                "forward",
-                "backward",
-                "to_back",
-            ],
-            "&Image": [
-                "rotate_left",
-                "rotate_right",
-                None,
-                "flip_horizontal",
-                "flip_vertical",
-                None,
-                "resize",
-            ],
-            "&View": ["zoom_in", "zoom_out", "zoom_actual", "zoom_fit"],
-        }
-        for title, names in layout.items():
-            menu = bar.addMenu(title)
+        # One menu, as its button is all there is room for beside the tabs. File
+        # commands are in it directly; the rest are a level down
+        self._menu = bar.addMenu("Menu")
+        for name in FILE_MENU:
+            self._add_to(self._menu, name)
+        self._menu.addSeparator()
+        menus = {title: self._menu.addMenu(title) for title in MENU_KEYS}
+        for title, names in COMMAND_MENUS.items():
             for name in names:
-                if name is None:
-                    menu.addSeparator()
-                else:
-                    menu.addAction(self._actions[name])
-        tabs = bar.addMenu("&Window")
+                self._add_to(menus[title], name)
+        tabs = menus["&Window"]
         for name in ("next_tab", "previous_tab", "tab_left", "tab_right", "detach_tab"):
             tabs.addAction(self._actions[name])
         tabs.aboutToShow.connect(
             lambda: self._workspace.populate_window_menu(tabs, self)
         )
-        tools = bar.addMenu("&Tools")
-        tools.addSeparator()
         for action in self._tool_actions.values():
-            tools.addAction(action)
-        help_menu = bar.addMenu("&Help")
+            menus["Too&ls"].addAction(action)
+        help_menu = menus["&Help"]
         help_menu.addAction(self._actions["help"])
         help_menu.addSeparator()
         help_menu.addAction(self._actions["about"])
+        self._menu.insertAction(help_menu.menuAction(), self._actions["settings"])
+        self._menu.insertSeparator(self._actions["settings"])
+        self._menu.addSeparator()
+        self._menu.addAction(self._actions["close"])
+        QShortcut(QKeySequence("Alt+F"), self, self._open_menu)
+        for title, keys in MENU_KEYS.items():
+            QShortcut(
+                QKeySequence(keys), self, lambda m=menus[title]: self._open_submenu(m)
+            )
+
+    def _add_to(self, menu: QMenu, name: str | None) -> None:
+        """Add the named command to ``menu``, or a line for None."""
+        if name is None:
+            menu.addSeparator()
+        else:
+            menu.addAction(self._actions[name])
+
+    def _open_menu(self) -> None:
+        """Open the menu from the keyboard."""
+        self._menus.setActiveAction(self._menu.menuAction())
+
+    def _open_submenu(self, menu: QMenu) -> None:
+        """Open one part of the menu by itself, where the whole would open."""
+        menu.popup(self._menus.mapToGlobal(QPoint(0, self._menus.height())))
 
     def canvas_menu(self, *, on_mark: bool, by_touch: bool) -> QMenu:
         """Return the commands for a mark, or for the image where there is none."""
@@ -1047,7 +1076,7 @@ class EditorWindow(QMainWindow):
         self.canvas_menu(on_mark=on_mark, by_touch=by_touch).popup(at)
 
     def _build_toolbars(self) -> None:
-        """Create the tool palette, the actions beside the menus, and the style bar."""
+        """Create the tool palette, the style bar, and the action beside it."""
         palette = QToolBar("Tools", self)
         palette.setMovable(False)
         palette.setIconSize(QSize(self._sizes.icon, self._sizes.icon))
@@ -1078,26 +1107,15 @@ class EditorWindow(QMainWindow):
         self._apply_chrome()
 
     def _build_top_row(self, actions: QToolBar) -> None:
-        """Put the menus, the style bar, and ``actions`` in a row under the title bar.
+        """Put the style bar and ``actions`` in a row under the title bar.
 
-        The style bar fills the room between the others, so a tool without
-        options leaves no empty row, and the image never moves for one with.
+        The row stays for a tool without options, so the image never moves.
         """
         self._top_row.setObjectName("topRow")
         self._top_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
-        self._options_line.setObjectName("areaLine")
-        self._options_line.setFixedWidth(1)
-        # The options stay where they are when a tool without any hides the line
-        policy = self._options_line.sizePolicy()
-        policy.setRetainSizeWhenHidden(True)
-        self._options_line.setSizePolicy(policy)
         row = QHBoxLayout(self._top_row)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
-        row.addWidget(self._menus, alignment=Qt.AlignmentFlag.AlignVCenter)
-        row.addSpacing(MENU_GAP)
-        row.addWidget(self._options_line)
-        row.addSpacing(MENU_GAP)
         row.addWidget(self._style_bar, 1)
         row.addWidget(actions)
         head = QWidget()
@@ -1110,7 +1128,7 @@ class EditorWindow(QMainWindow):
 
     @override
     def menuBar(self) -> QMenuBar:
-        """Return the menus, which share their row with the style bar."""
+        """Return the bar with the menu button, which is in the title bar."""
         return self._menus
 
     def _apply_chrome(self) -> None:
@@ -1142,6 +1160,7 @@ class EditorWindow(QMainWindow):
             action.setIcon(self._icons.tool(tool_id))
         for name in ZOOM_ACTIONS:
             self._set_action_icon(name, self._icons)
+        self._menu.setIcon(self._icons.action("menu"))
         self._set_action_icon(PRIMARY_ACTION, IconFactory(chrome.on_accent))
         self.statusBar().setStyleSheet(chrome.status_sheet(self._sizes.target))
 
@@ -1613,9 +1632,8 @@ class EditorWindow(QMainWindow):
     def _show_options(
         self, labels: FieldLabels, style: Style, fit: TextFit = TextFit.NONE
     ) -> None:
-        """Fill the style bar, set off from the menus if anything is in it."""
+        """Fill the style bar."""
         self._style_bar.show_for(labels, style, fit)
-        self._options_line.setVisible(bool(self._style_bar.row.shown_groups))
 
     def _show_typing_format(self) -> None:
         """While typing, show B/I/U for the words at the caret, not the note."""

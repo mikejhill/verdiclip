@@ -1,16 +1,17 @@
-"""The editor's title bar: app icon, document tabs, and window buttons."""
+"""The editor's title bar: menu button, document tabs, and window buttons."""
 
 from __future__ import annotations
 
 from enum import Enum, auto
 from typing import Final, override
 
-from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtCore import QEvent, QLineF, QPoint, QPointF, QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QEnterEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
     QAbstractButton,
     QHBoxLayout,
     QLabel,
+    QMenuBar,
     QSizePolicy,
     QWidget,
 )
@@ -19,8 +20,7 @@ from verdiclip.editor.tab_bar import DocumentTabBar
 from verdiclip.platform.title_frame import FrameArea
 
 BUTTON_WIDTH: Final = 46  # As Windows' own
-ICON_SIZE: Final = 16
-ICON_ROOM: Final = 36  # Lines the icon up with the first menu's name
+TITLE_INDENT: Final = 8
 # Always left empty beside the tabs, however many there are, to drag the window by
 DRAG_ROOM: Final = 48
 # How far down the window's top edge resizes it: less over a tab, which has only
@@ -160,20 +160,6 @@ class WindowButton(QAbstractButton):
         )
 
 
-class WindowIcon(QWidget):
-    """The window's icon, drawn sharp at any display scale."""
-
-    @override
-    def paintEvent(self, event: QPaintEvent) -> None:
-        """Draw the icon in the middle."""
-        del event
-        box = QRect(0, 0, ICON_SIZE, ICON_SIZE)
-        box.moveCenter(self.rect().center())
-        painter = QPainter(self)
-        self.window().windowIcon().paint(painter, box)
-        painter.end()
-
-
 def _title_ink(widget: QWidget) -> QColor:
     """Return the title bar's ink, muted while another window is active."""
     palette = widget.palette()
@@ -189,12 +175,14 @@ class TitleBar(QWidget):
     which those are.
     """
 
-    def __init__(self, tabs: DocumentTabBar, height: int) -> None:
+    def __init__(self, menus: QMenuBar, tabs: DocumentTabBar, height: int) -> None:
         super().__init__()
+        self._menus = menus
         self._tabs = tabs
-        self._icon = WindowIcon()
-        self._icon.setFixedWidth(ICON_ROOM)
+        menus.setToolTip("Menu (Alt)")
+        menus.setAccessibleName("Menu")
         self._title = QLabel()
+        self._title.setIndent(TITLE_INDENT)
         self._minimize = WindowButton(WindowCommand.MINIMIZE, "Minimize")
         self._maximize = WindowButton(WindowCommand.MAXIMIZE, "Maximize")
         self._close = WindowButton(WindowCommand.CLOSE, "Close")
@@ -206,7 +194,7 @@ class TitleBar(QWidget):
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
-        row.addWidget(self._icon)
+        row.addWidget(menus, alignment=Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(tabs, 1)
         row.addWidget(self._title, 1)
         row.addSpacing(DRAG_ROOM)
@@ -231,8 +219,7 @@ class TitleBar(QWidget):
         self._tabs.setVisible(not text)
 
     def refresh(self) -> None:
-        """Follow the window's icon, colors, activation, and maximized state."""
-        self._icon.update()
+        """Follow the window's colors, activation, and maximized state."""
         maximized = self.window().isMaximized()
         if maximized is not self._maximize.restores:
             self._maximize.set_restores(restores=maximized)
@@ -261,7 +248,7 @@ class TitleBar(QWidget):
         if self._maximize.geometry().contains(spot):
             return FrameArea.MAXIMIZE
         child = self.childAt(spot)
-        if child in {self._minimize, self._close}:
+        if child in {self._menus, self._minimize, self._close}:
             return FrameArea.CONTENT
         in_strip = child is not None and (
             child is self._tabs or self._tabs.isAncestorOf(child)
@@ -274,6 +261,4 @@ class TitleBar(QWidget):
             TAB_EDGE if on_tab else EDGE
         ):
             return FrameArea.TOP_LEFT if spot.x() < CORNER else FrameArea.TOP
-        if on_tab:
-            return FrameArea.CONTENT
-        return FrameArea.MENU if child is self._icon else FrameArea.DRAG
+        return FrameArea.CONTENT if on_tab else FrameArea.DRAG
