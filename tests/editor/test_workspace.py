@@ -1054,13 +1054,13 @@ def test_detached_placement_clamps_both_far_edges_exactly(
     target = open_document(workspace, sample_image, tmp_path, new=True)
     area = source.screen().availableGeometry()
     requested: list[QRect] = []
-    original = target.move
+    original = target.setGeometry
 
-    def record_position(x: int, y: int) -> None:
-        requested.append(QRect(x, y, target.width(), target.height()))
-        original(x, y)
+    def record_geometry(x: int, y: int, width: int, height: int) -> None:
+        requested.append(QRect(x, y, width, height))
+        original(x, y, width, height)
 
-    monkeypatch.setattr(target, "move", record_position)
+    monkeypatch.setattr(target, "setGeometry", record_geometry)
     transfer = TabTransfer(source, source.pages[0], target, index=None, position=None)
     transfer._position(target, QPoint(area.right() + 10000, area.bottom() + 10000))
     assert requested[-1].right() == area.right()

@@ -344,6 +344,7 @@ class IconFactory:
     def _draw_action(self, p: QPainter, name: str) -> None:
         """Draw the glyph for action ``name``."""
         drawers = {
+            "menu": self._draw_menu,
             "copy_image": self._draw_copy,
             "settings": self._draw_gear,
             "more_right": lambda q: self._draw_chevrons(q, down=False),
@@ -377,6 +378,12 @@ class IconFactory:
             p.drawPolyline(
                 QPolygonF([QPointF(y, x) if down else QPointF(x, y) for x, y in points])
             )
+
+    @staticmethod
+    def _draw_menu(p: QPainter) -> None:
+        """Three lines: a menu."""
+        for y in (12, 24, 36):
+            p.drawLine(QPointF(7, y), QPointF(41, y))
 
     @staticmethod
     def _draw_plus(p: QPainter, *, upright: bool) -> None:

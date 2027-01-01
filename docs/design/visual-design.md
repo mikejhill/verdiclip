@@ -16,7 +16,7 @@ the two together. UX-G-07, UX-G-08 and UX-G-12 in the
 3. **One primary action per window.** The editor's is **Copy image**; a dialog's
    is its default button. Everything else is quiet until pointed at.
 4. **Group with space and cards; use lines to part areas.** In the editor, firm
-   lines set the menus, the tool options, the tools, and the status bar apart.
+   lines set the tool options, the tools, and the status bar apart.
    Fainter ones separate toolbar groups and menu sections.
 5. **Contrast is a floor, not a style.** `tests/test_design.py` measures every
    text and control-edge pair.
@@ -52,11 +52,15 @@ what is legible. Outlines have light gaps between their dashes for that reason.
 
 ## Where things go
 
-- **Editor:** one top row holds the menus, then the active tool's options, then
-  Copy image at the right end. Options have no row of their own, which would be
-  empty for some tools. Tools run down the left. The rows are compact, because
-  every pixel they take is taken from the image. Icons with tooltips, not text
-  labels, say what a control does.
+- **Title bar:** the editor draws its own, which holds the menu button and the tabs,
+  so the current image's name isn't shown twice and no row is spent on a title or a
+  menu bar. Windows still runs the frame (`platform/title_frame.py`), so the window
+  snaps, resizes, and casts a shadow like any other. Its buttons have the size,
+  shapes, and red of Windows' own. Dialogs keep the standard title bar.
+- **Editor:** the row under the title bar belongs to the active tool's options, with
+  Copy image at its right end. Tools run down the left. The rows are compact,
+  because every pixel they take is taken from the image. Icons with tooltips, not
+  text labels, say what a control does.
   Controls that don't fit go in a card that opens over the canvas from the end of
   their bar, with an outline edge so it reads as separate.
 - **Tabs:** the current one is a 28 px box in a 36 px strip, tinted like the active

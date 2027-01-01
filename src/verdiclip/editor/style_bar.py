@@ -70,7 +70,7 @@ GLYPH_SIZE: Final = 22
 # What a number field needs beside its digits: its padding, frame, and arrows
 NUMBER_FRAME: Final = 38
 MAX_TYPED_SIZE: Final = 999
-# Room for most font names, while the other options still fit beside the menus
+# Room for most font names, while the other options still fit
 FONT_WIDTH: Final = 120
 
 
@@ -338,7 +338,7 @@ class StyleBar(QToolBar):
 
     @override
     def moveEvent(self, event: QMoveEvent) -> None:
-        """Take the open panel along when the menus change width."""
+        """Take the open panel along when the row changes width."""
         super().moveEvent(event)
         self.row.arrange()
 

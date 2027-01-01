@@ -1441,15 +1441,17 @@ class TestHelpMenu:
     """The editor's Help menu: documentation and About."""
 
     def test_help_is_the_last_menu(self, make_app: AppFactory, qtbot: QtBot) -> None:
-        """UX-TRY-10: Help sits last on the menu bar, after Tools."""
+        """UX-TRY-10: Help is the last submenu, after Tools and Settings."""
         app = make_app()
         app.press_hotkey("fullscreen")
         qtbot.waitUntil(lambda: len(app.controller.editors) == 1)
-        bar = app.controller.editors[0].menuBar()
+        menu = app.controller.editors[0].menuBar().actions()[0].menu()
+        assert isinstance(menu, QMenu)
 
-        titles = [a.text().replace("&", "") for a in bar.actions()]
-        help_menu = bar.actions()[-1].menu()
+        submenus = [a for a in menu.actions() if isinstance(a.menu(), QMenu)]
+        help_menu = submenus[-1].menu()
 
+        titles = [a.text().replace("&", "") for a in submenus]
         assert titles[-2:] == ["Tools", "Help"]
         assert isinstance(help_menu, QMenu)
         labels = [a.text().replace("&", "") for a in help_menu.actions()]

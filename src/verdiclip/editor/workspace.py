@@ -439,7 +439,7 @@ class Workspace(QObject):
                 max(index if index is not None else old, 0), len(source.pages) - 1
             )
             if old != slot:
-                # QTabWidget briefly removes the page while handling moveTab.
+                # The window briefly removes the page while handling moveTab.
                 # Commit before focus loss can notify an incomplete tab stack.
                 page.canvas.editors.commit()
                 source.tab_bar.moveTab(old, slot)

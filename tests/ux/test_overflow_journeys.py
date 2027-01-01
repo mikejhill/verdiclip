@@ -442,13 +442,13 @@ def test_smallest_window_fits_both_panels(
 
 
 def test_bars_leave_the_height_to_the_image(user: User) -> None:
-    """UX-G-13: menus, style bar and tabs together take little of the window."""
+    """UX-G-13: style bar and tabs together take little of the window."""
     top = user.window.canvas.mapTo(user.window, QPoint(0, 0)).y()
     assert top <= 80
 
 
-def test_options_sit_beside_the_menus(user: User) -> None:
-    """UX-G-13: a tool's options take no row, so the image stays where it is."""
+def test_options_never_move_the_image(user: User) -> None:
+    """UX-G-13: their row stays for a tool without any."""
     canvas = user.window.canvas
     before = area(user, canvas)
     top = user.window.menuWidget()
@@ -462,14 +462,14 @@ def test_options_sit_beside_the_menus(user: User) -> None:
 
 
 def test_lines_set_the_areas_apart(user: User) -> None:
-    """UX-G-15: menus, options, tools, and status bar each end in a visible line."""
+    """UX-G-15: options, tools, and status bar each end in a visible line."""
     window = user.window
     window.resize(1040, 600)
     window.activate_tool(ToolId.RECTANGLE)
     QApplication.processEvents()
     shot = window.grab().toImage()
     line = ChromeStyle(window.palette()).area_line.name()
-    options, tools = area(user, row_of(user, "Style")), row_of(user, "Tools")
+    tools = row_of(user, "Tools")
     top = window.menuWidget()
     assert top is not None
     under = area(user, top).bottom()
@@ -489,16 +489,6 @@ def test_lines_set_the_areas_apart(user: User) -> None:
     assert has_line(1000, under)
     assert has_line(beside, 300)
     assert has_line(500, status.top())
-    menus = area(user, window.menuBar())
-    middle = menus.center().y()
-    between = range(menus.right() + 1, options.left())
-    assert any(has_line(x, middle) for x in between)
-
-    window.activate_tool(ToolId.SELECT)
-    QApplication.processEvents()
-    shot = window.grab().toImage()
-    assert not any(has_line(x, middle) for x in between)
-    assert area(user, row_of(user, "Style")) == options
 
 
 def test_new_window_shows_every_option_of_a_tool(
