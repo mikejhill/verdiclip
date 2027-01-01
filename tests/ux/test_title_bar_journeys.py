@@ -13,6 +13,7 @@ from pytestqt.qtbot import QtBot
 from tests.ux.conftest import User
 
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
+from verdiclip.editor.tab_strip import TabStrip
 from verdiclip.editor.title_bar import TitleBar, WindowButton
 from verdiclip.editor.window import EditorWindow
 from verdiclip.platform.title_frame import FrameArea
@@ -247,7 +248,12 @@ def test_many_tabs_leave_room_to_drag(
         strip.addTab(f"2027-01-01_10-00-{number:02}_Screenshot.png")
     qtbot.wait(20)
     assert bar.window.width() == bar.window.minimumWidth()
-    tabs, minimize = bar.place(strip), bar.place(bar.button("Minimize"))
+    view = bar.window.findChild(TabStrip)
+    assert isinstance(view, TabStrip)
+    assert view.list_button.isVisible()
+    spot = bar.place(view.list_button).center()
+    assert bar.area(spot.x(), spot.y()) is FrameArea.CONTENT
+    tabs, minimize = bar.place(view), bar.place(bar.button("Minimize"))
     assert minimize.left() - tabs.right() > 40
     assert bar.area(tabs.right() + 10, tabs.center().y()) is FrameArea.DRAG
 

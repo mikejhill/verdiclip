@@ -576,7 +576,7 @@ class Workspace(QObject):
             window.tab_bar.show_insertion()
         target = self._target_at(position)
         if target is not None:
-            target.tab_bar.show_insertion(target.tab_bar.insertion_at(position))
+            target.tab_bar.carry_over(position)
 
     def _finish_drag(self, position: QPoint) -> None:
         drag = self._drag

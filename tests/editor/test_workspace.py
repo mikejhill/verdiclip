@@ -32,6 +32,7 @@ from verdiclip.editor.contracts import RECOVER_TEXT
 from verdiclip.editor.jobs import JobKind, JobOutcome
 from verdiclip.editor.page import DocumentPage, DocumentRecord
 from verdiclip.editor.session import EditorSession, ToolId
+from verdiclip.editor.tab_strip import TabStrip
 from verdiclip.editor.window import EditorOptions, EditorWindow
 from verdiclip.editor.workspace import Workspace
 from verdiclip.geometry import Point, Rect
@@ -708,6 +709,36 @@ def test_queued_drop_commits_once_or_cancellation_vetoes_it(  # noqa: PLR0913 - 
     expected = source if cancel else target
     assert workspace.host_of(page.record.identifier) is expected
     assert len(workspace.documents) == 2
+
+
+def test_tab_from_another_window_scrolls_a_full_strip(
+    workspace: Workspace,
+    sample_image: QImage,
+    tmp_path: Path,
+    qtbot: QtBot,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """UX-TAB-10: it can be dropped among tabs out of view there too."""
+    source = open_document(workspace, sample_image, tmp_path)
+    page = source.pages[0]
+    target = open_document(workspace, sample_image, tmp_path, new=True)
+    target.resize(500, 400)
+    for number in range(12):
+        target.tab_bar.addTab(f"Trail map {number}")
+    target.show()
+    strip = target.findChild(TabStrip)
+    assert isinstance(strip, TabStrip)
+    strip.scroll_to(0)
+    monkeypatch.setattr(QApplication, "widgetAt", lambda _point: target.tab_bar)
+    view = target.tab_bar.parentWidget()
+    assert view is not None
+    source.tab_bar.drag_started.emit(page.record.identifier)
+    source.tab_bar.drag_moved.emit(view.mapToGlobal(QPoint(view.width() - 5, 18)))
+    qtbot.waitUntil(lambda: strip.offset >= 40)
+    source.tab_bar.drag_cancelled.emit()
+    qtbot.waitUntil(lambda: not strip._carry.isActive())
+    while target.tab_bar.count() > 1:
+        target.tab_bar.removeTab(1)
 
 
 def test_queued_drop_aborts_when_dragged_tab_closed_before_commit(

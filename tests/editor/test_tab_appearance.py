@@ -1,10 +1,8 @@
 """Rendered tab hierarchy follows user palette and keyboard focus."""
 
-from typing import Any
-
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPalette
+from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle
 from pytestqt.qtbot import QtBot
@@ -94,6 +92,36 @@ def test_current_tab_is_a_box_apart_from_the_canvas(qtbot: QtBot) -> None:
     assert image.pixel(bar.tabRect(1).left() + 8, 8) == window
 
 
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 2.0])
+def test_lines_part_inactive_tabs(qtbot: QtBot, scale: float) -> None:
+    """UX-TAB-09: a sharp line between two of them, and none beside the current."""
+    bar = two_tabs(qtbot)
+    for name in ("Trail map.png", "Recipe.png"):
+        bar.addTab(name)
+    bar.resize(900, bar.height())
+
+    def lined() -> list[bool]:
+        """Return whether a line stands before each tab but the first."""
+        image = QImage(bar.size() * scale, QImage.Format.Format_RGB32)
+        image.setDevicePixelRatio(scale)
+        bar.render(image)
+        window = bar.palette().window().color().rgb()
+        found = []
+        for index in range(1, 4):
+            left = round(bar.tabRect(index).left() * scale)
+            level = image.height() // 2
+            near = [image.pixel(left + x, level) for x in range(-2, 3)]
+            drawn = [pixel for pixel in near if pixel != window]
+            assert len(set(drawn)) <= 1, "the line is blurred"
+            assert len(drawn) <= int(scale), "the line is too thick"
+            found.append(bool(drawn))
+        return found
+
+    assert lined() == [False, True, True]
+    bar.setCurrentIndex(2)
+    assert lined() == [True, False, False]
+
+
 @pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 1.75, 2.0])
 def test_outline_is_sharp_at_any_scale(qtbot: QtBot, scale: float) -> None:
     """UX-TAB-09: each side fills whole pixels, so none is blurred."""
@@ -153,15 +181,15 @@ def test_names_that_fit_are_shown_whole(
 ) -> None:
     """UX-TAB-09: at any scale, only a name past the width limit is elided."""
     shown: list[str] = []
-    draw = QFontMetricsF.elidedText
+    fit = DocumentTabBar.shown_name
 
-    def elided(metrics: QFontMetricsF, *args: Any) -> str:  # noqa: ANN401  # Qt's own
+    def fitted(bar: DocumentTabBar, index: int, room: float) -> str:
         """Note what is painted."""
-        shown.append(draw(metrics, *args))
+        shown.append(fit(bar, index, room))
         return shown[-1]
 
     bar = two_tabs(qtbot)
-    monkeypatch.setattr(QFontMetricsF, "elidedText", elided)
+    monkeypatch.setattr(DocumentTabBar, "shown_name", fitted)
     for size in (8.3, 9.0, 11.7, 13.1):
         font = bar.font()
         font.setPointSizeF(size)
@@ -284,7 +312,6 @@ def test_active_marker_and_focus_survive_palette_changes(
     )
     assert after_chroma > before_chroma, (before_chroma, after_chroma)
     bar.resize(180, 60)
-    assert bar.usesScrollButtons()
     assert not bar.grab().isNull()
     bar.setEnabled(False)
     assert not bar.grab().isNull()

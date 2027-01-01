@@ -1175,6 +1175,11 @@ class EditorWindow(QMainWindow):
         for name in chain(ZOOM_ACTIONS, *ROW_COMMANDS):
             self._set_action_icon(name, self._icons)
         self._menu.setIcon(self._icons.action("menu"))
+        self._title_bar.strip.set_look(
+            self._icons.action("list"),
+            chrome.toolbar_sheet(self._sizes.compact_button),
+            QSize(self._sizes.icon, self._sizes.icon),
+        )
         self._set_action_icon(PRIMARY_ACTION, IconFactory(chrome.on_accent))
         self.statusBar().setStyleSheet(chrome.status_sheet(self._sizes.target))
 
