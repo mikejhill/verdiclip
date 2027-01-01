@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.20.0](https://github.com/mikejhill/verdiclip/compare/v1.19.0...v1.20.0) (2027-01-01)
+
+
+### Features
+
+* **editor:** keep undo, rotate, flip, and resize above the image ([#319](https://github.com/mikejhill/verdiclip/issues/319)) ([b9a921d](https://github.com/mikejhill/verdiclip/commit/b9a921dc6779e2af8e359630a0d3285430f5a608))
+
 ## [1.19.0](https://github.com/mikejhill/verdiclip/compare/v1.18.2...v1.19.0) (2027-01-01)
 
 
