@@ -97,6 +97,9 @@ class TabTransfer:
         """Keep a detached editor inside an actual screen's available area."""
         screen = QGuiApplication.screenAt(position) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
+        # Give it its native frame first: its own title bar makes that smaller than
+        # the one Qt would otherwise allow for
+        target.winId()
         target.resize(
             min(self.source.width(), area.width()),
             min(self.source.height(), area.height()),

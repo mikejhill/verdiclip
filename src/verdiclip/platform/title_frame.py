@@ -21,6 +21,7 @@ WM_NCMOUSEMOVE: Final = 0x00A0
 WM_NCLBUTTONDOWN: Final = 0x00A1
 WM_NCLBUTTONUP: Final = 0x00A2
 WM_NCLBUTTONDBLCLK: Final = 0x00A3
+WM_NCRBUTTONUP: Final = 0x00A5
 WM_NCMOUSELEAVE: Final = 0x02A2
 _POINTER_MESSAGES: Final = frozenset(
     {
@@ -43,6 +44,9 @@ class FrameArea(IntEnum):
     MAXIMIZE = 9
     TOP = 12
     TOP_LEFT = 13
+
+
+_MENU_AREAS: Final = frozenset({FrameArea.DRAG, FrameArea.MENU})
 
 
 class TitleHost(Protocol):
@@ -78,6 +82,9 @@ class FrameApi(Protocol):
 
     def watch_leave(self, handle: int) -> None:
         """Ask for one message when the pointer leaves the frame."""
+
+    def show_menu(self, handle: int, parameter: int) -> None:
+        """Open the system menu at a message's screen position."""
 
     def strip_caption(self, handle: int) -> None:
         """Have Windows measure the frame again, keeping the contents' size."""
@@ -120,6 +127,8 @@ class Win32FrameApi:  # pragma: no cover - needs real Windows frames
     _GET_HIDING_BAR: Final = 11  # ABM_GETAUTOHIDEBAREX
     _HIDING_BAR_ROOM: Final = 2
     _LEAVE_FRAME: Final = 0x0002 | 0x0010  # TME_LEAVE | TME_NONCLIENT
+    # Undocumented, but what the taskbar sends, and unchanged since Windows 95
+    _SHOW_MENU: Final = 0x0313
 
     def __init__(self) -> None:
         # Private library objects, so these signatures stay out of others' way
@@ -142,6 +151,12 @@ class Win32FrameApi:  # pragma: no cover - needs real Windows frames
         user32.ScreenToClient.argtypes = (handle, ctypes.c_void_p)
         user32.ClientToScreen.argtypes = (handle, ctypes.c_void_p)
         user32.GetWindowRect.argtypes = (handle, ctypes.c_void_p)
+        user32.PostMessageW.argtypes = (
+            handle,
+            types.UINT,
+            types.WPARAM,
+            types.LPARAM,
+        )
         user32.TrackMouseEvent.argtypes = (ctypes.c_void_p,)
         user32.SetWindowPos.argtypes = (
             handle,
@@ -205,6 +220,10 @@ class Win32FrameApi:  # pragma: no cover - needs real Windows frames
         )
         self._user32.TrackMouseEvent(ctypes.byref(track))
 
+    def show_menu(self, handle: int, parameter: int) -> None:
+        """Ask as the taskbar does, so Windows picks which commands apply."""
+        self._user32.PostMessageW(handle, self._SHOW_MENU, 0, parameter)
+
     def strip_caption(self, handle: int) -> None:
         """Shorten the window by the title strip its contents gain."""
         corner = ctypes.wintypes.POINT(0, 0)
@@ -230,18 +249,28 @@ class TitleFrame:
         self._host = host
         self._api = api
         self._pressed = False
+        self._adopted = 0
 
     def adopt(self, handle: int) -> None:
         """Take over the title strip of a window Windows has just created."""
+        self._adopted = handle
         self._api.strip_caption(handle)
 
     def handle(self, message: ctypes.wintypes.MSG) -> int | None:
         """Return the answer to ``message``, or None to leave it to Qt."""
         kind = message.message
         if kind == WM_NCCALCSIZE and message.wParam:
+            # Qt has a window measured while still creating it. Without its caption
+            # then, Qt would take the taller contents for the size asked for.
+            if message.hWnd != self._adopted:
+                return None
             return self._measure(message)
         if kind == WM_NCHITTEST:
             return self._hit(message)
+        if kind == WM_NCRBUTTONUP and message.wParam in _MENU_AREAS:
+            # Windows opens it only over a caption of its own
+            self._api.show_menu(int(message.hWnd or 0), message.lParam)
+            return 0
         if kind in _POINTER_MESSAGES:
             return self._point(message)
         return None

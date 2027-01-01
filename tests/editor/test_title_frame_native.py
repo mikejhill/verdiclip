@@ -89,19 +89,25 @@ class NativeWindow:
 
 
 @pytest.fixture
-def native(qtbot: QtBot, sample_image: QImage) -> Iterator[NativeWindow]:
-    """A shown editor, 900 by 600."""
+def unshown(qtbot: QtBot, sample_image: QImage) -> Iterator[EditorWindow]:
+    """An editor, 900 by 600, that has never been shown."""
     if sys.platform != "win32" or QGuiApplication.platformName() != "windows":
         pytest.skip("Requires QT_QPA_PLATFORM=windows")
     session = EditorSession(Document(sample_image), EditorSettings(), delivered=True)
     window = create_editor_window(session, ImageDelivery(OutputSettings()))
     qtbot.addWidget(window)
     window.resize(900, 600)
-    window.show()
-    qtbot.waitExposed(window)
-    QTest.qWait(200)
-    yield NativeWindow(window)
+    yield window
     window.close()
+
+
+@pytest.fixture
+def native(qtbot: QtBot, unshown: EditorWindow) -> NativeWindow:
+    """A shown editor, 900 by 600."""
+    unshown.show()
+    qtbot.waitExposed(unshown)
+    QTest.qWait(200)
+    return NativeWindow(unshown)
 
 
 def test_frame_is_an_ordinary_one_without_a_caption(native: NativeWindow) -> None:
@@ -144,6 +150,32 @@ def test_maximized_window_fits_and_restores(native: NativeWindow) -> None:
     native.click_maximize()
     assert not native.window.isMaximized()
     assert native.window.geometry() == before
+
+
+def test_window_first_shown_maximized_restores_to_its_size(
+    unshown: EditorWindow,
+) -> None:
+    """Its size was asked for before Windows had measured any frame."""
+    unshown.showMaximized()
+    QTest.qWait(400)
+    assert unshown.isMaximized()
+    unshown.showNormal()
+    QTest.qWait(400)
+    assert (unshown.width(), unshown.height()) == (900, 600)
+
+
+def test_window_placed_before_it_is_shown_stays_there(unshown: EditorWindow) -> None:
+    """As a tab dragged out to a new window is."""
+    unshown.winId()
+    unshown.resize(800, 500)
+    unshown.move(120, 140)
+    unshown.show()
+    QTest.qWait(200)
+    shown = NativeWindow(unshown)
+    _, top, width, height = shown.contents
+    scale = unshown.devicePixelRatioF()
+    assert top == shown.outer.top == round(140 * scale)
+    assert (width, height) == (round(800 * scale), round(500 * scale))
 
 
 def test_geometry_survives_hiding_and_moving(native: NativeWindow) -> None:

@@ -49,6 +49,7 @@ class Api:
         self.hit = int(FrameArea.CONTENT)
         self.watched: list[int] = []
         self.stripped: list[int] = []
+        self.menus: list[tuple[int, int]] = []
 
     def default(self, message: ctypes.wintypes.MSG) -> int:
         """Measure or hit-test like an ordinary window."""
@@ -85,6 +86,10 @@ class Api:
         """Record the request."""
         self.watched.append(handle)
 
+    def show_menu(self, handle: int, parameter: int) -> None:
+        """Record the request."""
+        self.menus.append((handle, parameter))
+
     def strip_caption(self, handle: int) -> None:
         """Record the request."""
         self.stripped.append(handle)
@@ -97,6 +102,7 @@ class Frame:
         self.host = Host()
         self.api = Api()
         self.frame = TitleFrame(self.host, self.api)
+        self.frame.adopt(WINDOW)
 
     def send(self, kind: int, word: int = 0, long: int = 0) -> int | None:
         """Send one message."""
@@ -207,6 +213,19 @@ def test_dragging_the_bar_is_left_to_windows(frame: Frame) -> None:
     assert frame.host.toggles == 0
 
 
+@pytest.mark.parametrize("area", [FrameArea.DRAG, FrameArea.MENU])
+def test_right_click_opens_the_system_menu(frame: Frame, area: FrameArea) -> None:
+    """Windows would do nothing, having no caption there."""
+    assert frame.send(title_frame.WM_NCRBUTTONUP, int(area), 5) == 0
+    assert frame.api.menus == [(WINDOW, 5)]
+
+
+def test_right_click_on_the_maximize_button_does_nothing(frame: Frame) -> None:
+    """It is a button, not a part of the bar."""
+    assert frame.send(title_frame.WM_NCRBUTTONUP, MAXIMIZE) is None
+    assert frame.api.menus == []
+
+
 def test_other_messages_are_left_alone(frame: Frame) -> None:
     """Including a measurement that carries no areas."""
     assert frame.send(0x0200) is None
@@ -215,8 +234,13 @@ def test_other_messages_are_left_alone(frame: Frame) -> None:
 
 def test_new_window_gives_up_its_caption(frame: Frame) -> None:
     """Windows creates it with one."""
-    frame.frame.adopt(WINDOW)
     assert frame.api.stripped == [WINDOW]
+
+
+def test_window_keeps_its_caption_until_adopted(frame: Frame) -> None:
+    """Qt would take contents that grew during creation for the size asked for."""
+    frame.frame.adopt(WINDOW + 1)
+    assert frame.send(title_frame.WM_NCCALCSIZE, 1) is None
 
 
 def test_no_frame_without_windows(frame: Frame, qapp: object) -> None:
