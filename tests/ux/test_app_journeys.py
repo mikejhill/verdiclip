@@ -1781,6 +1781,114 @@ class TestEmptyWindow:
         assert window.pages == ()
 
 
+class TestReopenedFile:
+    """UX-TAB-11: a file opens in one tab unless the user allows more."""
+
+    def _picture(self, folder: Path, name: str) -> Path:
+        path = folder / name
+        QImage(20, 20, QImage.Format.Format_RGB32).save(str(path))
+        return path
+
+    def _open(self, app: App, path: Path) -> EditorWindow:
+        editor = app.controller.open_image(path)
+        assert editor is not None
+        return editor
+
+    def test_reopening_a_file_returns_to_its_tab(
+        self, make_app: AppFactory, tmp_path: Path
+    ) -> None:
+        """UX-TAB-11: the file's tab is selected, with its content untouched."""
+        app = make_app()
+        first = self._picture(tmp_path, "first.png")
+        editor = self._open(app, first)
+        original = editor.session
+        self._open(app, self._picture(tmp_path, "second.png"))
+        (tmp_path / "sub").mkdir()
+        respelled = tmp_path / "sub" / ".." / "first.png"
+
+        shown = self._open(app, respelled)
+
+        assert shown is editor
+        assert len(editor.pages) == 2
+        assert editor.session is original
+        assert editor.saved_path == first
+
+    def test_reopening_restores_the_window_that_has_the_file(
+        self, make_app: AppFactory, tmp_path: Path
+    ) -> None:
+        """UX-TAB-11: an open from another window goes to the file's own window."""
+        app = make_app()
+        path = self._picture(tmp_path, "first.png")
+        editor = self._open(app, path)
+        app.controller.tray.action("new_window").trigger()
+        other = next(w for w in app.controller.editors if w is not editor)
+        editor.showMinimized()
+
+        other.open_image_requested.emit(path)
+
+        assert not editor.isMinimized()
+        assert len(editor.pages) == 1
+        assert other.pages == ()
+
+    def test_cli_open_returns_the_open_document(
+        self, make_app: AppFactory, tmp_path: Path
+    ) -> None:
+        """UX-TAB-11: `ctl open` answers with the tab that has the file."""
+        app = make_app()
+        path = self._picture(tmp_path, "first.png")
+        opened = app.controller.open_file(path)
+
+        again = app.controller.open_file(path)
+
+        assert again is opened
+        assert app.controller.workspace.documents == (opened,)
+
+    def test_an_open_menu_keeps_the_current_tab(
+        self, make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UX-TAB-11: reopening behind a menu neither switches nor duplicates."""
+        app = make_app()
+        first = self._picture(tmp_path, "first.png")
+        second = self._picture(tmp_path, "second.png")
+        self._open(app, first)
+        editor = self._open(app, second)
+        monkeypatch.setattr(Workspace, "_protected_ui", staticmethod(lambda: True))
+
+        self._open(app, first)
+
+        assert editor.saved_path == second
+        assert len(editor.pages) == 2
+
+    def test_setting_allows_a_file_in_two_tabs(
+        self, make_app: AppFactory, tmp_path: Path
+    ) -> None:
+        """UX-TAB-11: with the setting on, each open adds a tab."""
+        app = make_app()
+        current = app.controller.settings
+        app.controller.apply_settings(
+            replace(current, editor=replace(current.editor, allow_duplicate_files=True))
+        )
+        path = self._picture(tmp_path, "first.png")
+        self._open(app, path)
+
+        editor = self._open(app, path)
+
+        assert len(editor.pages) == 2
+
+    def test_closed_file_opens_again(
+        self, make_app: AppFactory, tmp_path: Path
+    ) -> None:
+        """UX-TAB-11: only open tabs count."""
+        app = make_app()
+        path = self._picture(tmp_path, "first.png")
+        assert self._open(app, path).close_tab()
+
+        editor = self._open(app, path)
+
+        assert editor.isVisible()
+        assert len(editor.pages) == 1
+
+
 class TestRememberedStyles:
     """Style choices carry over to the next screenshot."""
 

@@ -166,7 +166,7 @@ Open from the tray menu or with `Ctrl+,` in any editor.
 - **Modifiers** — for each combination of `Ctrl`, `Alt` and `Shift` in [Universal capture](#universal-capture): what a click captures and where the image is sent (**Default** means the after-capture actions on the Capture tab); **Restore defaults** resets them.
 - **Capture** — the magnifier while selecting; after capturing, any combination of: open in the editor, copy to the clipboard, save to the output folder; open new screenshots in the editor as tabs or windows; whether a tray notification says where each capture was saved or copied (errors and warnings always show).
 - **Output** — folder (default `Pictures\Screenshots`), file-name pattern (`{date}`, `{time}`, `{title}`, `{counter}`; hover the field for what each one becomes; default `{date}_{time}_{title}`, where `{title}` is the captured window's title (spaces become `_` when the pattern has none), or *Screenshot* / *Screen* for region and full-screen captures; `{date}` and `{time}` are the capture time, even when you save later) with a live preview, format, JPEG quality (JPEG only), and what saved files record about the capture (see [Metadata in saved files](#metadata-in-saved-files)).
-- **Editor** — the starting color, width, and font for new annotations; whether closing an unsaved image asks first; **Large touch controls** (Automatic makes them large in windows opened by a touch capture).
+- **Editor** — the starting color, width, and font for new annotations; whether the same file can be open in more than one tab; whether closing an unsaved image asks first; **Large touch controls** (Automatic makes them large in windows opened by a touch capture).
 
 ![Settings → General: Appearance, Windows (start at sign-in, Start menu, Open with, default image app), Updates, and Command line (the ctl switch and the AI agent skill installer)](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/settings-general.png)
 
@@ -222,7 +222,7 @@ verdiclip ctl render --grid 100 -o view.png # PNG of the current state, gridded 
 verdiclip ctl apply --ops edits.json        # Add, change, delete, crop, rotate: one undo step
 verdiclip ctl history                       # Undo and redo steps, CLI ones marked
 verdiclip ctl undo --only-cli               # Undo the last CLI step, never an editor step
-verdiclip ctl open shot.png                 # Open a file in a new tab
+verdiclip ctl open shot.png                 # Open a file, or show its tab
 verdiclip ctl save --path done.png          # Save, as the editor's Save would
 verdiclip ctl export --path copy.jpg        # Write a copy; Save still uses the image's file
 verdiclip ctl copy                          # Copy the image to the clipboard

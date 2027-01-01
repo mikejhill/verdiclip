@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QPoint, Qt, QTimer, Signal
@@ -265,6 +266,33 @@ class Workspace(QObject):
             self._retire_failed_admission(target, created=created_host)
             raise
         return target
+
+    def document_for(self, path: Path) -> DocumentRecord | None:
+        """Return the open document whose own file is ``path``, if any."""
+        return next((doc for doc in self.documents if doc.is_file(path)), None)
+
+    @app_filters_paused()
+    def show_document(self, record: DocumentRecord) -> window_types.EditorWindow:
+        """Bring an open document's tab and window to the front.
+
+        Like a newly opened image, it isn't selected while a menu or dialog is open.
+
+        Raises:
+            ValueError: If no window can show it.
+        """
+        host = self.host_of(record.identifier)
+        if host is None:
+            self.recover_retained(activate=True)
+            host = self.host_of(record.identifier)
+        if host is None:
+            msg = f"{record.label} is open but could not be shown. {recover_hint()}"
+            raise ValueError(msg)
+        activate = self._activation_allowed(None)
+        with host.presentation_policy(activate=activate):
+            if activate:
+                host.activate_page(self._pages[record.identifier])
+            self._present_host(host, activate=activate)
+        return host
 
     @app_filters_paused()
     def open_empty(

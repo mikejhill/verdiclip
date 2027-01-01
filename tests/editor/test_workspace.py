@@ -1697,3 +1697,51 @@ def test_empty_window_that_cannot_be_shown_is_retired(
 
     assert workspace.windows == ()
     assert not workspace._presentation_timer.isActive()
+
+
+def test_showing_a_file_recovers_its_document_from_parking(
+    workspace: Workspace,
+    sample_image: QImage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """UX-TAB-11: reopening a file whose view was lost shows it or says why not."""
+    host = open_document(workspace, sample_image, tmp_path)
+    page = host.pages[0]
+    page.record.saved_path = tmp_path / "shot.png"
+    host.take_page(page)
+    found = workspace.document_for(tmp_path / "shot.png")
+    assert found is page.record
+    attach = EditorWindow.attach_page
+
+    def fail(*_args: object) -> None:
+        raise ValueError("View could not be attached")
+
+    monkeypatch.setattr(EditorWindow, "attach_page", fail)
+    with pytest.raises(ValueError, match=RECOVER_TEXT):
+        workspace.show_document(found)
+    monkeypatch.setattr(EditorWindow, "attach_page", attach)
+
+    shown = workspace.show_document(found)
+
+    assert shown.pages == (page,)
+    assert workspace.documents == (page.record,)
+
+
+def test_unresolvable_paths_are_still_compared(
+    workspace: Workspace,
+    sample_image: QImage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """UX-TAB-11: a file on an unreachable drive is recognized by its path."""
+    record = open_document(workspace, sample_image, tmp_path).pages[0].record
+    record.saved_path = tmp_path / "shot.png"
+
+    def unreachable(_path: Path, strict: bool = False) -> Path:  # noqa: FBT001, FBT002 - Path.resolve's signature
+        raise OSError(strict)
+
+    monkeypatch.setattr(Path, "resolve", unreachable)
+
+    assert workspace.document_for(tmp_path / "shot.png") is record
+    assert workspace.document_for(tmp_path / "other.png") is None

@@ -764,22 +764,35 @@ class AppController(QObject):
     def open_image(
         self, path: Path, *, target: EditorWindow | None = None
     ) -> EditorWindow | None:
-        """Open an image file in a new editor (UX-OUT-06)."""
+        """Open an image file, or show its tab if it's open (UX-OUT-06, UX-TAB-11)."""
         try:
+            existing = self._open_already(path)
+            if existing is not None:
+                return self._workspace.show_document(existing)
             return self._open_file(path, target)
         except ValueError as err:
             self._notify("Could not open image", str(err), warning=True)
             return None
 
     def open_file(self, path: Path) -> DocumentRecord:
-        """Open an image file in a tab and return its document (``ctl open``).
+        """Open an image file as Open image… does; return its document (``ctl open``).
 
         Raises:
-            ValueError: If the file can't be read as an image.
+            ValueError: If the file can't be read as an image or shown.
         """
+        existing = self._open_already(path)
+        if existing is not None:
+            self._workspace.show_document(existing)
+            return existing
         before = self._document_ids()
         self._open_file(path, None)
         return self._admitted(before, path.name)
+
+    def _open_already(self, path: Path) -> DocumentRecord | None:
+        """Return the document to show instead of opening ``path`` again."""
+        if self._settings.editor.allow_duplicate_files:
+            return None
+        return self._workspace.document_for(path)
 
     def _open_file(self, path: Path, target: EditorWindow | None) -> EditorWindow:
         """Read ``path`` and open it; raise ValueError if it isn't an image."""
