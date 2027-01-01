@@ -35,8 +35,10 @@ _IID_MANAGER: Final = "fbf5d3b4-70c7-4163-9322-5a6f660d6fbc"
 _IID_UPDATE_MANAGER: Final = "b0ae62fd-be34-46e7-9caa-d361facbb9cc"
 _IID_VIEWPORT: Final = "28b85a3d-60a0-48bd-9ba1-5ce8d9ea3a6d"
 _IID_CONTENT: Final = "b89962cb-3d89-442b-bb58-5098fa0f9f16"
-# Interaction, both translations with inertia and rails, and scaling
-_CONFIGURATION: Final = 0x1 | 0x2 | 0x4 | 0x10 | 0x20 | 0x100 | 0x200
+# Interaction, both translations with inertia, and scaling. Rails (0x100, 0x200)
+# are left out: they hold a nearly straight pan to one axis, which suits a page of
+# text but not an image.
+_CONFIGURATION: Final = 0x1 | 0x2 | 0x4 | 0x10 | 0x20
 _MANUAL_UPDATE: Final = 0x2
 _SIZE: Final = 1000  # Of the viewport; its content only has to have some size
 

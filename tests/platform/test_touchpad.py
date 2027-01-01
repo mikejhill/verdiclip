@@ -51,6 +51,35 @@ def test_windows_without_direct_manipulation_uses_the_wheel(
     assert isinstance(gestures, TouchpadGestures) is works
 
 
+def test_a_pan_is_not_held_to_one_axis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Direct Manipulation is asked for both axes and no rails."""
+    configured: list[int] = []
+
+    class Com:
+        """Accepts every call."""
+
+        @classmethod
+        def create(cls, *_ids: str) -> Com:
+            return cls()
+
+        def obtain(self, *_args: object) -> Com:
+            return self
+
+        def call(self, slot: int, _types: object, *args: int) -> None:
+            if slot == 22:  # ActivateConfiguration
+                configured.append(args[0])
+
+        def release(self) -> None:
+            pass
+
+    monkeypatch.setattr(touchpad, "ComObject", Com)
+    NativeViewport(0).close()
+    (flags,) = configured
+    both_axes, rails = 0x2 | 0x4, 0x100 | 0x200
+    assert flags & both_axes == both_axes
+    assert not flags & rails
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows Direct Manipulation")
 def test_native_viewport_runs_frames() -> None:
     """Windows accepts every call; with no fingers nothing moves."""
