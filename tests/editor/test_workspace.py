@@ -1728,20 +1728,27 @@ def test_showing_a_file_recovers_its_document_from_parking(
     assert workspace.documents == (page.record,)
 
 
-def test_unresolvable_paths_are_still_compared(
-    workspace: Workspace,
-    sample_image: QImage,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+def test_missing_files_are_compared_by_path(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
 ) -> None:
-    """UX-TAB-11: a file on an unreachable drive is recognized by its path."""
+    """UX-TAB-11: a deleted or unreachable file is recognized by its path."""
     record = open_document(workspace, sample_image, tmp_path).pages[0].record
     record.saved_path = tmp_path / "shot.png"
 
-    def unreachable(_path: Path, strict: bool = False) -> Path:  # noqa: FBT001, FBT002 - Path.resolve's signature
-        raise OSError(strict)
-
-    monkeypatch.setattr(Path, "resolve", unreachable)
-
-    assert workspace.document_for(tmp_path / "shot.png") is record
+    assert workspace.document_for(tmp_path / "sub" / ".." / "shot.png") is record
     assert workspace.document_for(tmp_path / "other.png") is None
+
+
+def test_files_are_compared_by_identity_not_name(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
+) -> None:
+    """UX-TAB-11: a hard link is the same file; an identical copy isn't."""
+    shot, link, copy = (tmp_path / n for n in ("shot.png", "link.png", "copy.png"))
+    shot.write_bytes(b"pixels")
+    link.hardlink_to(shot)
+    copy.write_bytes(b"pixels")
+    record = open_document(workspace, sample_image, tmp_path).pages[0].record
+    record.saved_path = shot
+
+    assert workspace.document_for(link) is record
+    assert workspace.document_for(copy) is None

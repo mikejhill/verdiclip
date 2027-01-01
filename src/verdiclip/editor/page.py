@@ -52,18 +52,17 @@ class DocumentRecord:
 
     def is_file(self, path: Path) -> bool:
         """Return whether ``path`` is this image's own file, however it's spelled."""
-        return self.saved_path is not None and (
-            self._same_file_key(self.saved_path) == self._same_file_key(path)
-        )
+        own = self.saved_path
+        if own is None:
+            return False
+        try:
+            return own.samefile(path)
+        except OSError:  # Deleted, or on an unreachable drive: only names are left
+            return self._name_key(own) == self._name_key(path)
 
     @staticmethod
-    def _same_file_key(path: Path) -> str:
-        """Follow links, short names and mapped drives; ignore case on Windows."""
-        try:
-            path = path.resolve()
-        except OSError:  # An unreachable drive, for example
-            path = path.absolute()
-        return os.path.normcase(path)
+    def _name_key(path: Path) -> str:
+        return os.path.normcase(os.path.abspath(path))  # noqa: PTH100 - collapses ".."
 
     def auto_path(self) -> Path:
         """Return the next automatic save path, named for when the image was made."""
