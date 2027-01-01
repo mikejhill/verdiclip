@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, QRectF
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
@@ -221,7 +221,7 @@ def test_no_pixels_from_outside_the_crop_show(
     image = QImage(101, 101, QImage.Format.Format_RGB32)
     image.fill(QColor(0, 255, 0))
     painter = QPainter(image)
-    painter.fillRect(crop.x, crop.y, crop.width, crop.height, FILL)
+    painter.fillRect(QRectF(crop.x, crop.y, crop.width, crop.height), FILL)
     painter.end()
     window = _open(qtbot, image)
     window.session.document.restore(DocumentState(image, crop, ()))
