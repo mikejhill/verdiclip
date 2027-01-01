@@ -27,6 +27,7 @@ class FakeWindowApi:
     titles: dict[int, str] = field(default_factory=dict)
     bounds: dict[int, Rect] = field(default_factory=dict)
     foreground: int = 1
+    borders: dict[int, int] = field(default_factory=dict)
 
     def enumerate_handles(self) -> list[int]:
         """Return a stable topmost-first sequence."""
@@ -55,6 +56,10 @@ class FakeWindowApi:
     def frame_bounds(self, handle: int) -> Rect:
         """Return physical bounds, including negative screen coordinates."""
         return self.bounds.get(handle, Rect(-100, -100, 200, 200))
+
+    def border_thickness(self, handle: int) -> int:
+        """Return the configured see-through outline width."""
+        return self.borders.get(handle, 0)
 
     def foreground_handle(self) -> int:
         """Return the configured foreground handle."""
@@ -146,6 +151,17 @@ class TestWindowLocator:
         api = Unreadable(titles={2: ""})
 
         assert [w.handle for w in WindowLocator(api).stacked_windows()] == [1, 3]
+
+    def test_targets_leave_out_the_see_through_outline(self) -> None:
+        """Captured bounds start inside the outline; covers keep all of it."""
+        api = FakeWindowApi(bounds={1: Rect(10, 20, 300, 200)}, borders={1: 2})
+        locator = WindowLocator(api)
+        foreground = locator.foreground()
+
+        assert foreground is not None
+        assert foreground.bounds == Rect(12, 22, 296, 196)
+        assert locator.visible_windows()[0].bounds == Rect(12, 22, 296, 196)
+        assert locator.stacked_windows()[0].bounds == Rect(10, 20, 300, 200)
 
     def test_exclusions_and_appwindow(self) -> None:
         """Explicit exclusions win and app-window flags permit tool windows."""
@@ -274,6 +290,45 @@ class TestWin32WindowApi:
         assert api.foreground_handle() == 12
         assert native_window_library.GetForegroundWindow.restype is ctypes.wintypes.HWND
         native_window_library.GetWindowRect.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("style", "zoomed", "result", "expected"),
+        [
+            pytest.param(0x00CF0000, 0, 0, 2, id="standard"),
+            pytest.param(0x00040000, 0, 0, 2, id="resizable-without-caption"),
+            pytest.param(0x00C00000, 0, 0, 2, id="fixed-size"),
+            pytest.param(0x00CF0000, 1, 0, 0, id="maximized"),
+            pytest.param(-0x80000000, 0, 0, 0, id="frameless"),
+            pytest.param(0x00800000, 0, 0, 0, id="thin-border-only"),
+            pytest.param(0x00CF0000, 0, -1, 0, id="windows-10"),
+        ],
+    )
+    def test_border_thickness(
+        self,
+        native_window_library: Mock,
+        style: int,
+        zoomed: int,
+        result: int,
+        expected: int,
+    ) -> None:
+        """Only framed, unmaximized windows have an outline to leave out."""
+
+        def attribute(
+            _handle: int, number: int, output: ctypes.c_void_p, size: int
+        ) -> int:
+            assert (number, size) == (37, 4)
+            value = ctypes.wintypes.UINT(2)
+            ctypes.memmove(output, ctypes.byref(value), size)
+            return result
+
+        def window_long(_handle: int, index: int) -> int:
+            return {-16: style, -20: 0}[index]
+
+        native_window_library.DwmGetWindowAttribute.side_effect = attribute
+        native_window_library.GetWindowLongW.side_effect = window_long
+        native_window_library.IsZoomed.return_value = zoomed
+
+        assert Win32WindowApi().border_thickness(12) == expected
 
     def test_failures_and_fallback(self, native_window_library: Mock) -> None:
         """Unavailable DWM frames fall back while native failures raise errors."""
