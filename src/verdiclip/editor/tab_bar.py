@@ -86,6 +86,7 @@ class DocumentTabBar(QTabBar):
     drag_cancelled = Signal()
     context_requested = Signal(int, QPoint)
     layout_changed = Signal()
+    carried_over = Signal(QPoint)  # A tab from any window, in global coordinates
 
     def __init__(self, height: int = 30, close_target: int = 0) -> None:
         super().__init__()
@@ -128,6 +129,16 @@ class DocumentTabBar(QTabBar):
         """Show an indicator without modifying document/tab ownership."""
         self._insertion = index
         self.update()
+
+    @property
+    def awaits_drop(self) -> bool:
+        """True while the place for a carried tab is marked."""
+        return self._insertion >= 0
+
+    def carry_over(self, position: QPoint) -> None:
+        """Mark where a tab carried to ``position`` would land."""
+        self.show_insertion(self.insertion_at(position))
+        self.carried_over.emit(position)
 
     def moved(self, position: QPoint) -> None:
         """Receive normalized driver movement in Qt global coordinates."""

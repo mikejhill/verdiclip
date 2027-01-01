@@ -159,24 +159,33 @@ def test_ends_fade_where_more_tabs_are_hidden(qtbot: QtBot) -> None:
     assert not shown.strip.grab().isNull()
 
 
+def test_list_brings_back_the_current_tab(qtbot: QtBot) -> None:
+    """UX-TAB-10: choosing it again scrolls to it, though nothing else changes."""
+    shown = Strip(qtbot, 12)
+    shown.strip.scroll_to(99999)
+    assert not shown.shows(0)
+    menu = shown.strip.list_button.menu()
+    menu.aboutToShow.emit()
+    menu.actions()[0].trigger()
+    assert shown.shows(0)
+
+
 def test_tab_carried_to_an_end_scrolls_there(qtbot: QtBot) -> None:
     """UX-TAB-10: a tab can be dropped among those out of view."""
     shown = Strip(qtbot, 12)
     view = shown.bar.parentWidget()
     assert view is not None
     followed: list[QPoint] = []
-    shown.bar.drag_moved.connect(followed.append)
-    edge = view.mapToGlobal(QPoint(view.width() - 5, 18))
-    shown.bar.drag_moved.emit(edge)
+    shown.bar.carried_over.connect(followed.append)
+    shown.bar.carry_over(view.mapToGlobal(QPoint(view.width() - 5, 18)))
     qtbot.waitUntil(lambda: shown.strip.offset >= 40)
     assert len(followed) > 2
-    shown.bar.drag_released.emit(edge)
+    shown.bar.show_insertion()  # Dropped, cancelled, or carried elsewhere
     stopped = shown.strip.offset
     qtbot.wait(60)
     assert shown.strip.offset == stopped
-    shown.bar.drag_moved.emit(view.mapToGlobal(QPoint(5, 18)))
+    shown.bar.carry_over(view.mapToGlobal(QPoint(5, 18)))
     qtbot.waitUntil(lambda: shown.strip.offset == 0)
-    shown.bar.drag_moved.emit(view.mapToGlobal(QPoint(5, 400)))
     qtbot.waitUntil(lambda: not shown.strip._carry.isActive())
 
 

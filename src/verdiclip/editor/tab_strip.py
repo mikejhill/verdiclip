@@ -99,9 +99,7 @@ class TabStrip(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Expanding)
         bar.layout_changed.connect(self._arrange)
         bar.currentChanged.connect(self._arrange)
-        bar.drag_moved.connect(self._follow_carried)
-        bar.drag_released.connect(self._carry.stop)
-        bar.drag_cancelled.connect(self._carry.stop)
+        bar.carried_over.connect(self._follow_carried)
 
     @property
     def offset(self) -> int:
@@ -192,9 +190,12 @@ class TabStrip(QWidget):
             action = menu.addAction(name)
             action.setCheckable(True)
             action.setChecked(index == self._bar.currentIndex())
-            action.triggered.connect(
-                lambda _=False, i=index: self._bar.setCurrentIndex(i)
-            )
+            action.triggered.connect(lambda _=False, i=index: self._choose(i))
+
+    def _choose(self, index: int) -> None:
+        """Show a tab, which may be the current one scrolled out of view."""
+        self._bar.setCurrentIndex(index)
+        self._show_current()
 
     def _follow_carried(self, position: QPoint) -> None:
         """Keep scrolling while a tab is carried near an end."""
@@ -215,8 +216,8 @@ class TabStrip(QWidget):
     def _carry_on(self) -> None:
         """Scroll a little, and let the marker follow."""
         direction = self._carry_direction()
-        if not direction:
+        if not direction or not self._bar.awaits_drop:
             self._carry.stop()
             return
         self.scroll_to(self._offset + direction * _CARRY_STEP)
-        self._bar.drag_moved.emit(self._carried)
+        self._bar.carry_over(self._carried)
