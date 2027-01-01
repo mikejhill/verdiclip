@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.18.2](https://github.com/mikejhill/verdiclip/compare/v1.18.1...v1.18.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* **editor:** keep the transparency grid from showing along image edges ([#312](https://github.com/mikejhill/verdiclip/issues/312)) ([523fb85](https://github.com/mikejhill/verdiclip/commit/523fb859e5f4f2f3cb1e2fbf857ef708958adb57))
+
 ## [1.18.1](https://github.com/mikejhill/verdiclip/compare/v1.18.0...v1.18.1) (2027-01-01)
 
 
