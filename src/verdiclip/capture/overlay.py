@@ -27,6 +27,7 @@ from PySide6.QtGui import (
     QCursor,
     QEventPoint,
     QFont,
+    QFontInfo,
     QGuiApplication,
     QImage,
     QKeyEvent,
@@ -86,6 +87,7 @@ DIM: Final = QColor(0, 0, 0, 110)
 LABEL_PADDING: Final = 10
 PANEL_RADIUS: Final = 6
 RETICLE: Final = QColor(255, 0, 0, 140)
+GUIDE: Final = QColor(255, 255, 255, 140)
 _CTRL: Final = Qt.KeyboardModifier.ControlModifier
 _ALT: Final = Qt.KeyboardModifier.AltModifier
 _SHIFT: Final = Qt.KeyboardModifier.ShiftModifier
@@ -471,10 +473,11 @@ class SelectionOverlay(QWidget):
                 self._paint_touch(painter)
                 return
             self._paint_target(painter)
-            self._paint_crosshair(painter)
-            cursor = self._local_cursor()
-            if self._show_magnifier and cursor is not None:
-                self._paint_magnifier(painter, cursor)
+            pointer = self._pointer_here()
+            if pointer is not None:
+                self._paint_crosshair(painter, pointer)
+                if self._show_magnifier:
+                    self._paint_loupe(painter, pointer, *self._magnifier_spot(pointer))
         finally:
             painter.end()
 
@@ -532,7 +535,7 @@ class SelectionOverlay(QWidget):
         """Show the point being placed in a corner away from the finger."""
         if self._shared.touched != self._geometry:
             return
-        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
+        size = self._loupe_size() / self._geometry.scale
         margin = MAGNIFIER_OFFSET
         height = READOUT_HEIGHT + (size + READOUT_HEIGHT if self._show_magnifier else 0)
         touch = self._shared.touch
@@ -545,7 +548,7 @@ class SelectionOverlay(QWidget):
         )
         x, y = round(spot.x), round(spot.y)
         if self._show_magnifier:
-            self._paint_loupe(painter, self._geometry.to_local(focus), x, y)
+            self._paint_loupe(painter, focus, self._pixels(x), self._pixels(y))
         picked = self._shared.touch.picked
         if picked is not None and picked.area is not None:
             box = QRectF(x, y + height - READOUT_HEIGHT, size, READOUT_HEIGHT)
@@ -603,59 +606,99 @@ class SelectionOverlay(QWidget):
             bar = self._bar.geometry()
             shown = self._shows_bar()
             return [Rect(bar.x(), bar.y(), bar.width(), bar.height())] if shown else []
-        cursor = self._local_cursor()
-        if cursor is None:
+        pointer = self._pointer_here()
+        if pointer is None:
             return []
+        cursor = self._geometry.to_local(pointer)
         if not self._show_magnifier:
             return [Rect(cursor.x, cursor.y, 0, 0)]
-        x, y = self._magnifier_spot(cursor)
-        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
-        loupe = Rect(x, y, size, size + READOUT_HEIGHT)
+        scale = self._geometry.scale
+        x, y = self._magnifier_spot(pointer)
+        size = self._loupe_size()
+        height = size + self._pixels(READOUT_HEIGHT)
+        loupe = Rect(x / scale, y / scale, size / scale, height / scale)
         return [Rect(cursor.x, cursor.y, 0, 0), loupe]
 
-    def _paint_crosshair(self, painter: QPainter) -> None:
-        """Draw guide lines through the cursor."""
-        cursor = self._local_cursor()
-        if cursor is None or self._shared.dragging:
+    # The guide lines and the loupe are laid out in this monitor's own pixels.
+    # In logical ones, a fractional scale would round their edges differently
+    # at each pointer position, so they would change shape as it moves.
+
+    def _pixels(self, logical: float) -> int:
+        """Return a logical length as whole physical pixels."""
+        return round(logical * self._geometry.scale)
+
+    def _loupe_size(self) -> int:
+        """Return the loupe's side: each image pixel is a whole number of pixels."""
+        return MAGNIFIER_SOURCE_PX * self._pixels(MAGNIFIER_ZOOM)
+
+    def _pixel_here(self, physical: Point) -> tuple[int, int]:
+        """Return the pixel at ``physical``, counted from this monitor's corner."""
+        pixel = pixel_of(physical) - self._geometry.physical.top_left
+        return int(pixel.x), int(pixel.y)
+
+    def _use_pixels(self, painter: QPainter) -> None:
+        """Make ``painter`` count in physical pixels, until it is restored."""
+        painter.scale(1 / self._geometry.scale, 1 / self._geometry.scale)
+
+    def _paint_crosshair(self, painter: QPainter, pointer: Point) -> None:
+        """Draw guide lines one pixel thick along the pointer's column and row."""
+        if self._shared.dragging:
             return
-        painter.setPen(QPen(QColor(255, 255, 255, 140), 1, Qt.PenStyle.DashLine))
-        x, y = round(cursor.x), round(cursor.y)
-        painter.drawLine(x, 0, x, self.height())
-        painter.drawLine(0, y, self.width(), y)
+        x, y = self._pixel_here(pointer)
+        here = self._geometry.physical
+        pen = QPen(GUIDE, 1)
+        pen.setDashPattern([self._pixels(4), self._pixels(2)])
+        painter.save()
+        self._use_pixels(painter)
+        painter.setPen(pen)
+        painter.drawLine(x, 0, x, int(here.height))
+        painter.drawLine(0, y, int(here.width), y)
+        painter.restore()
 
-    def _paint_magnifier(self, painter: QPainter, cursor: Point) -> None:
-        """Draw a 4x loupe of the pixels around the cursor (UX-CAP-06)."""
-        self._paint_loupe(painter, cursor, *self._magnifier_spot(cursor))
+    def _magnifier_spot(self, pointer: Point) -> tuple[int, int]:
+        """Return the loupe's top left: beside ``pointer``, inside the monitor.
 
-    def _magnifier_spot(self, cursor: Point) -> tuple[int, int]:
-        """Return the loupe's top left: beside ``cursor``, inside the monitor."""
-        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
-        x = round(cursor.x) + MAGNIFIER_OFFSET
-        y = round(cursor.y) + MAGNIFIER_OFFSET
-        if x + size > self.width():
-            x = round(cursor.x) - MAGNIFIER_OFFSET - size
-        if y + size + READOUT_HEIGHT > self.height():
-            y = round(cursor.y) - MAGNIFIER_OFFSET - size - READOUT_HEIGHT
+        Like the loupe, it is in physical pixels from the monitor's corner.
+        """
+        size = self._loupe_size()
+        height = size + self._pixels(READOUT_HEIGHT)
+        offset = self._pixels(MAGNIFIER_OFFSET)
+        at_x, at_y = self._pixel_here(pointer)
+        x, y = at_x + offset, at_y + offset
+        if x + size > self._geometry.physical.width:
+            x = at_x - offset - size
+        if y + height > self._geometry.physical.height:
+            y = at_y - offset - height
         return x, y
 
-    def _paint_loupe(self, painter: QPainter, cursor: Point, x: int, y: int) -> None:
-        """Draw the loupe for ``cursor`` with its corner at ``x``, ``y``."""
-        px, py = self._cursor_pixel(cursor)
+    def _paint_loupe(self, painter: QPainter, focus: Point, x: int, y: int) -> None:
+        """Draw the pixels around ``focus`` enlarged, with the corner at ``x``, ``y``.
+
+        All but ``focus``, a desktop position, is in physical pixels from the
+        monitor's corner.
+        """
+        pixel = pixel_of(focus)
         half = MAGNIFIER_SOURCE_PX // 2
         patch = self._patch(
-            Rect(px - half, py - half, MAGNIFIER_SOURCE_PX, MAGNIFIER_SOURCE_PX)
+            Rect(
+                pixel.x - half, pixel.y - half, MAGNIFIER_SOURCE_PX, MAGNIFIER_SOURCE_PX
+            )
         )
-        size = MAGNIFIER_SOURCE_PX * MAGNIFIER_ZOOM
+        scale = self._geometry.scale
+        size = self._loupe_size()
+        radius = PANEL_RADIUS * scale
         target = QRectF(x, y, size, size)
-        frame = QRectF(x, y, size, size + READOUT_HEIGHT)
+        coords = QRectF(x, y + size, size, self._pixels(READOUT_HEIGHT))
+        frame = target.united(coords)
         rounded = QPainterPath()
-        rounded.addRoundedRect(frame, PANEL_RADIUS, PANEL_RADIUS)
+        rounded.addRoundedRect(frame, radius, radius)
+        painter.save()
+        self._use_pixels(painter)
         painter.save()
         painter.setClipPath(rounded)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, on=False)
         painter.drawImage(target, patch)
-        self._paint_reticle(painter, target)
-        coords = QRectF(x, y + size, size, READOUT_HEIGHT)
+        self._paint_reticle(painter, x, y)
         painter.fillRect(coords, PANEL)
         painter.restore()
         # Dark outer and light inner edge so the loupe reads on any content
@@ -663,46 +706,49 @@ class SelectionOverlay(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setBrush(Qt.BrushStyle.NoBrush)
         for grow, color, width in ((1.5, PANEL, 1.5), (0.0, Qt.GlobalColor.white, 2)):
-            painter.setPen(QPen(color, width))
+            painter.setPen(QPen(color, width * scale))
+            out = grow * scale
             painter.drawRoundedRect(
-                frame.adjusted(-grow, -grow, grow, grow), PANEL_RADIUS, PANEL_RADIUS
+                frame.adjusted(-out, -out, out, out), radius, radius
             )
         painter.restore()
+        font = QFont(painter.font())
+        font.setPixelSize(self._pixels(QFontInfo(font).pixelSize()))
+        painter.setFont(font)
         painter.setPen(PANEL_TEXT)
-        painter.drawText(coords, int(Qt.AlignmentFlag.AlignCenter.value), f"{px}, {py}")
+        painter.drawText(
+            coords,
+            int(Qt.AlignmentFlag.AlignCenter.value),
+            f"{int(pixel.x)}, {int(pixel.y)}",
+        )
+        painter.restore()
 
-    @staticmethod
-    def _paint_reticle(painter: QPainter, loupe: QRectF) -> None:
-        """Cross the loupe with bands one source pixel wide, framing the center pixel.
+    def _paint_reticle(self, painter: QPainter, x: int, y: int) -> None:
+        """Cross the loupe at ``x``, ``y`` with bands framing the center pixel.
 
-        The bands stop one pixel short of the center so the pixel under the
-        cursor stays unobscured; its outline marks exactly what will be captured.
+        The bands are one source pixel wide and stop one pixel short of the
+        center so the pixel under the cursor stays unobscured; its outline
+        marks exactly what will be captured.
         """
-        cell = MAGNIFIER_ZOOM
-        center = QRectF(
-            loupe.x() + (MAGNIFIER_SOURCE_PX // 2) * cell,
-            loupe.y() + (MAGNIFIER_SOURCE_PX // 2) * cell,
-            cell,
-            cell,
+        cell = self._pixels(MAGNIFIER_ZOOM)
+        size = self._loupe_size()
+        left = x + MAGNIFIER_SOURCE_PX // 2 * cell
+        top = y + MAGNIFIER_SOURCE_PX // 2 * cell
+        arm = (MAGNIFIER_SOURCE_PX // 2 - 1) * cell
+        line = self._pixels(1)  # Outline thickness, just outside the center cell
+        ring = cell + 2 * line
+        marks = (
+            (x, top, arm, cell),
+            (x + size - arm, top, arm, cell),
+            (left, y, cell, arm),
+            (left, y + size - arm, cell, arm),
+            (left - line, top - line, ring, line),
+            (left - line, top + cell, ring, line),
+            (left - line, top, line, cell),
+            (left + cell, top, line, cell),
         )
-        gap = center.adjusted(-cell, -cell, cell, cell)
-        bands = (
-            QRectF(loupe.left(), center.top(), gap.left() - loupe.left(), cell),
-            QRectF(gap.right(), center.top(), loupe.right() - gap.right(), cell),
-            QRectF(center.left(), loupe.top(), cell, gap.top() - loupe.top()),
-            QRectF(center.left(), gap.bottom(), cell, loupe.bottom() - gap.bottom()),
-        )
-        for band in bands:
-            painter.fillRect(band, RETICLE)
-        painter.setPen(QPen(RETICLE, 1))
-        painter.setBrush(Qt.BrushStyle.NoBrush)
-        # An aliased 1 px pen covers x..x+w, so this rings the cell just outside it
-        painter.drawRect(QRectF(center.x() - 1, center.y() - 1, cell + 1, cell + 1))
-
-    def _cursor_pixel(self, cursor: Point) -> tuple[int, int]:
-        """Return the physical pixel under ``cursor`` (floored, so negative x works)."""
-        pixel = pixel_of(self._geometry.to_physical(cursor))
-        return int(pixel.x), int(pixel.y)
+        for mark in marks:
+            painter.fillRect(QRectF(*mark), RETICLE)
 
     def _patch(self, source: Rect) -> QImage:
         """Return ``source`` pixels from the frozen desktop, black outside it."""
