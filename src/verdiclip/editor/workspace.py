@@ -634,6 +634,12 @@ class Workspace(QObject):
                 else None
             ),
         )
+        others = menu.addAction(
+            "Close other tabs", lambda: source.close_other_tabs(page)
+        )
+        others.setEnabled(len(source.pages) > 1)
+        menu.addAction("Close all tabs", source.close_all_tabs)
+        menu.addSeparator()
         menu.addAction("Move to new window", lambda: self.move(source, page))
         for offset, label in ((-1, "Move tab left"), (1, "Move tab right")):
             menu.addAction(

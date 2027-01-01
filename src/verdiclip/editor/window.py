@@ -152,6 +152,7 @@ FILE_MENU: Final = (
     "copy_image",
     "print",
 )
+CLOSE_MENU: Final = ("close", "close_others", "close_all")
 COMMAND_MENUS: Final = {
     "&Edit": (
         "undo",
@@ -335,8 +336,14 @@ class EditorWindow(QMainWindow):
 
     def close_approvals(self) -> tuple[CloseApproval, ...] | None:
         """Collect decisions while retaining every original document."""
+        return self._approvals_for(self.pages)
+
+    def _approvals_for(
+        self, pages: tuple[DocumentPage, ...]
+    ) -> tuple[CloseApproval, ...] | None:
+        """Ask about each of ``pages`` that needs it, up to the first Cancel."""
         approvals: list[CloseApproval] = []
-        for page in self.pages:
+        for page in pages:
             approval = self.approve_close(page)
             if approval is None:
                 return None
@@ -609,6 +616,35 @@ class EditorWindow(QMainWindow):
         finally:
             self._closing = False
             page.record.jobs.unfreeze()
+        if not self.pages and not self._keep_open_when_empty:
+            self.close()
+        return True
+
+    def close_all_tabs(self) -> bool:
+        """Close every tab here, and the window unless it is kept open empty."""
+        return self._close_pages(self.pages)
+
+    def close_other_tabs(self, keep: DocumentPage | None = None) -> bool:
+        """Close every tab here except ``keep``, or else the current one."""
+        kept = self._page_ref if keep is None else keep
+        if kept not in self.pages:
+            return False
+        return self._close_pages(tuple(page for page in self.pages if page != kept))
+
+    def _close_pages(self, pages: tuple[DocumentPage, ...]) -> bool:
+        """Close ``pages`` together: one Cancel keeps them all open."""
+        if self._closing or self._workspace.transferring or not pages:
+            return False
+        self._tab_bar.cancel_drag()
+        self.begin_close_plan()
+        try:
+            approvals = self._approvals_for(pages)
+            if approvals is None or not self._workspace.close_documents(
+                ((self, approvals),)
+            ):
+                return False
+        finally:
+            self.end_close_plan()
         if not self.pages and not self._keep_open_when_empty:
             self.close()
         return True
@@ -977,6 +1013,12 @@ class EditorWindow(QMainWindow):
 
     def _build_tab_actions(self) -> None:
         """Build window-scoped tab commands separately from document tools."""
+        self._add_action(
+            "close_others", "Close othe&r tabs", "Ctrl+Alt+W", self.close_other_tabs
+        )
+        self._add_action(
+            "close_all", "Close all ta&bs", "Ctrl+Shift+W", self.close_all_tabs
+        )
         for name, label, keys, step in (
             ("next_tab", "Next tab", ("Ctrl+Tab", "Ctrl+PgDown"), 1),
             ("previous_tab", "Previous tab", ("Ctrl+Shift+Tab", "Ctrl+PgUp"), -1),
@@ -1041,7 +1083,8 @@ class EditorWindow(QMainWindow):
         self._menu.insertAction(help_menu.menuAction(), self._actions["settings"])
         self._menu.insertSeparator(self._actions["settings"])
         self._menu.addSeparator()
-        self._menu.addAction(self._actions["close"])
+        for name in CLOSE_MENU:
+            self._add_to(self._menu, name)
         QShortcut(QKeySequence("Alt+F"), self, self._open_menu)
         for title, keys in MENU_KEYS.items():
             QShortcut(
@@ -1700,6 +1743,7 @@ class EditorWindow(QMainWindow):
         for name, action in self._actions.items():
             if name not in EMPTY_WINDOW_ACTIONS:
                 action.setEnabled(shown)
+        self._actions["close_others"].setEnabled(len(self.pages) > 1)
         self._style_bar.setEnabled(shown)
         self._zoom.setEnabled(shown)
 
