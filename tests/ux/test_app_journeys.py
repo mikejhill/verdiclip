@@ -1333,7 +1333,7 @@ class TestSettingsEverywhere:
         qtbot.wait(0)
 
         assert blocked.overlays == 0
-        assert [c.area for c in captured] == [Rect(90, 90, 70, 50)]
+        assert [c.area for c in captured] == [Rect(90, 90, 71, 51)]
 
     def test_editor_dialog_blocks_only_its_editor(
         self, make_app: AppFactory, qtbot: QtBot
@@ -1381,7 +1381,7 @@ class TestSettingsEverywhere:
 
         assert blocked.overlays == 0
         assert editor in blocked.editors
-        assert [c.area for c in captured] == [Rect(90, 90, 70, 50)]
+        assert [c.area for c in captured] == [Rect(90, 90, 71, 51)]
 
     def test_about_names_version_and_license(
         self, make_app: AppFactory, qtbot: QtBot

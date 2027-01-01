@@ -605,7 +605,7 @@ def test_cancelled_preparation_preserves_repeat_history(
     QTest.mousePress(window, Qt.MouseButton.LeftButton, pos=QPoint(90, 90))
     QTest.mouseMove(window, QPoint(160, 140))
     QTest.mouseRelease(window, Qt.MouseButton.LeftButton, pos=QPoint(160, 140))
-    assert delivered[0].area == Rect(90, 90, 70, 50)
+    assert delivered[0].area == Rect(90, 90, 71, 51)
     freeze = desktop.freeze
 
     def cancelled_frame(_desktop: FakeDesktop) -> FrozenScreen:
@@ -621,4 +621,4 @@ def test_cancelled_preparation_preserves_repeat_history(
     service.repeat_last(freeze_first=freeze_first)
     qtbot.waitUntil(lambda: len(delivered) == 2)
     assert delivered[1].mode == CaptureMode.REGION
-    assert delivered[1].area == Rect(90, 90, 70, 50)
+    assert delivered[1].area == Rect(90, 90, 71, 51)

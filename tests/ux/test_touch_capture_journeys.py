@@ -228,30 +228,30 @@ def test_dragged_area_waits_and_can_be_adjusted(
     finger.drag((300, 200), (500, 350))
     settle()
     assert outcomes == []
-    assert finger.area() == Rect(300, 200, 200, 150)
+    assert finger.area() == Rect(300, 200, 201, 151)
 
     # 9 px off the corner: the corner keeps that distance from the finger
     finger.drag((507, 356), (527, 366))
-    assert finger.area() == Rect(300, 200, 220, 160)
+    assert finger.area() == Rect(300, 200, 221, 161)
     finger.drag((410, 280), (440, 270))  # Inside: moves
-    assert finger.area() == Rect(330, 190, 220, 160)
+    assert finger.area() == Rect(330, 190, 221, 161)
     finger.tap((440, 270), (5, 5))  # A wobbly tap inside moves nothing
-    assert finger.area() == Rect(330, 190, 220, 160)
+    assert finger.area() == Rect(330, 190, 221, 161)
 
     with qtbot.waitSignal(service.captured) as signal:
         finger.press("Capture")
     capture = CaptureOf.signal(signal)
     assert capture.mode is CaptureMode.REGION
-    assert (capture.image.width(), capture.image.height()) == (220, 160)
+    assert (capture.image.width(), capture.image.height()) == (221, 161)
 
 
 def test_drag_outside_starts_over_and_a_sliver_does_not(finger: Finger) -> None:
     """UX-TCH-02: a new drag replaces the area; one with no height is ignored."""
     finger.drag((300, 200), (400, 300))
     finger.drag((500, 400), (600, 400))
-    assert finger.area() == Rect(300, 200, 100, 100)
+    assert finger.area() == Rect(300, 200, 101, 101)
     finger.drag((500, 400), (600, 450))
-    assert finger.area() == Rect(500, 400, 100, 50)
+    assert finger.area() == Rect(500, 400, 101, 51)
 
 
 def test_hold_does_not_cancel(finger: Finger, outcomes: list[str]) -> None:
@@ -292,7 +292,7 @@ def test_second_finger_changes_nothing(finger: Finger) -> None:
     touch.stationary(0).press(1, QPoint(50, 50), finger.overlay).commit()
     touch = QTest.touchEvent(finger.overlay, finger._touchscreen)
     touch.stationary(0).move(1, QPoint(90, 90), finger.overlay).commit()
-    assert finger.area() == Rect(300, 200, 100, 100)
+    assert finger.area() == Rect(300, 200, 101, 101)
 
 
 @pytest.mark.parametrize("picked", [False, True])
@@ -481,7 +481,7 @@ def test_keyboard_still_works_after_a_touch(
     """UX-TCH-07: Enter confirms and Esc cancels a touch selection."""
     finger.drag((300, 200), (400, 300))
     QTest.keyClick(finger.overlay, Qt.Key.Key_Left)
-    assert finger.area() == Rect(300, 200, 100, 100)
+    assert finger.area() == Rect(300, 200, 101, 101)
     QTest.keyClick(finger.overlay, key)
     assert outcomes == ["captured" if key is Qt.Key.Key_Return else "cancelled"]
 
@@ -492,7 +492,7 @@ def test_mouse_takes_over_after_a_touch(
     """UX-TCH-07: moving the mouse keeps the selection; pressing it starts over."""
     finger.drag((300, 200), (400, 300))
     QTest.mouseMove(finger.overlay, QPoint(30, 30))
-    assert finger.area() == Rect(300, 200, 100, 100)
+    assert finger.area() == Rect(300, 200, 101, 101)
     with qtbot.waitSignal(service.captured) as signal:
         QTest.mouseClick(
             finger.overlay, Qt.MouseButton.LeftButton, pos=QPoint(200, 200)
@@ -598,7 +598,7 @@ def test_lost_contact_keeps_the_selection(finger: Finger) -> None:
     finger.move((600, 500))
     cancel = QTouchEvent(QEvent.Type.TouchCancel, finger._touchscreen)
     QApplication.sendEvent(finger.overlay, cancel)
-    assert finger.area() == Rect(300, 200, 100, 100)
+    assert finger.area() == Rect(300, 200, 101, 101)
     assert finger.labels() == ["Cancel", "More", "Capture"]
 
 

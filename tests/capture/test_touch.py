@@ -27,9 +27,10 @@ AREA = Rect(100, 100, 200, 100)
 def selection(area: Rect = AREA, scale: float = 1.0) -> TouchSelection:
     """A selection with ``area`` drawn."""
     touch = TouchSelection()
+    last_pixel = area.bottom_right - Point(1, 1)
     touch.press(area.top_left, scale, DESKTOP)
-    touch.move(area.bottom_right)
-    assert not touch.release(area.bottom_right)
+    touch.move(last_pixel)
+    assert not touch.release(last_pixel)
     assert touch.picked is not None
     assert touch.picked.area == area
     return touch
@@ -87,13 +88,31 @@ def test_focus_is_the_edge_not_the_finger() -> None:
     touch = selection()
     touch.press(Point(309, 155), 1.0, DESKTOP)  # 9 px right of the right edge
     touch.move(Point(319, 190))
-    assert touch.focus == Point(310, 150)
+    assert touch.focus == Point(309, 150)  # The last column inside the area
     touch.release(Point(319, 190))
     assert touch.focus is None
     touch.press(Point(200, 150), 1.0, DESKTOP)
     touch.move(Point(250, 150))
     assert touch.finger == Point(250, 150)
     assert touch.focus is None  # Moving the whole area places no single point
+
+
+def test_focus_is_the_last_pixel_inside_on_either_side() -> None:
+    """Each corner shows a pixel the capture includes, also after crossing over."""
+    far = Point(199, 99)  # From the first pixel of AREA to its last
+    first, last = AREA.top_left, AREA.top_left + far
+    for handle_spot, end, pixel in (
+        (AREA.bottom_right, AREA.bottom_right, last),
+        (AREA.top_left, AREA.top_left, first),
+        (AREA.bottom_right, Point(50, 60), Point(50, 60)),
+        (AREA.top_left, Point(350, 250), Point(349, 249)),
+        (AREA.bottom_right, Point(2000, 2000), Point(899, 799)),
+        (AREA.bottom_right, Point(99, 99), last),  # Too thin, so not applied
+    ):
+        touch = selection()
+        touch.press(handle_spot, 1.0, DESKTOP)
+        touch.move(end)
+        assert touch.focus == pixel
 
 
 def test_slop_follows_the_monitor_scale() -> None:

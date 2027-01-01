@@ -256,10 +256,80 @@ class TestRegionCapture:
 
         capture = CaptureOf.signal(signal)
         assert capture.mode is CaptureMode.REGION
-        assert (capture.image.width(), capture.image.height()) == (70, 50)
+        assert (capture.image.width(), capture.image.height()) == (71, 51)
         assert capture.image.pixelColor(20, 20) == QColor("black")
         assert capture.image.pixelColor(2, 2) == QColor(10, 100, 200)
         assert not service.is_selecting
+
+    @pytest.mark.parametrize("backwards", [False, True])
+    def test_drag_from_corner_to_corner_keeps_every_border(
+        self, desktop: FakeDesktop, qtbot: QtBot, *, backwards: bool
+    ) -> None:
+        """UX-CAP-03: the pixels under both ends of the drag are captured."""
+        border, inside = QColor(170, 180, 250), QColor(33, 35, 46)
+        image = desktop.freeze().image
+        painter = QPainter(image)
+        painter.fillRect(40, 50, 80, 30, border)
+        painter.fillRect(41, 51, 78, 28, inside)
+        painter.end()
+        bounds = Rect(0, 0, image.width(), image.height())
+        screen = ScreenGeometry("only", bounds, bounds, 1.0)
+        overlay = SelectionOverlay(
+            screen,
+            QGuiApplication.primaryScreen(),
+            FrozenScreen(image, bounds),
+            [],
+            show_magnifier=False,
+        )
+        qtbot.addWidget(overlay)
+        overlay.show()
+        corners = [QPoint(40, 50), QPoint(119, 79)]
+        if backwards:
+            corners.reverse()
+        left, no_mods = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+
+        with qtbot.waitSignal(overlay.region_chosen) as signal:
+            QTest.mousePress(overlay, left, no_mods, corners[0])
+            QTest.mouseMove(overlay, corners[1])
+            QTest.mouseRelease(overlay, left, no_mods, corners[1])
+
+        assert signal.args is not None
+        shot = FrozenScreen(image, bounds).crop(signal.args[0])
+        assert (shot.width(), shot.height()) == (80, 30)
+        assert shot.pixelColor(0, 15) == shot.pixelColor(79, 15) == border
+        assert shot.pixelColor(40, 0) == shot.pixelColor(40, 29) == border
+
+    def test_drag_past_the_desktop_stops_at_its_last_pixel(
+        self, two_monitors: TwoMonitors
+    ) -> None:
+        """UX-CAP-03: the area reaches the desktop's edge and not beyond it."""
+        right, left = two_monitors.right, Qt.MouseButton.LeftButton
+        no_mods = Qt.KeyboardModifier.NoModifier
+        QTest.mousePress(right, left, no_mods, QPoint(300, 200))
+        QTest.mouseMove(right, QPoint(450, 350))
+        QTest.mouseRelease(right, left, no_mods, QPoint(450, 350))
+
+        assert two_monitors.regions == [Rect(700, 200, 100, 100)]
+
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            ((200, 200), (260, 202)),
+            ((200, 200), (202, 260)),
+            ((399, 100), (450, 150)),  # Out from the desktop's last column
+        ],
+    )
+    def test_drag_under_3_px_in_one_direction_captures_nothing(
+        self, two_monitors: TwoMonitors, start: tuple[int, int], end: tuple[int, int]
+    ) -> None:
+        """UX-CAP-03: a sliver is not a region."""
+        overlay, left = two_monitors.right, Qt.MouseButton.LeftButton
+        no_mods = Qt.KeyboardModifier.NoModifier
+        QTest.mousePress(overlay, left, no_mods, QPoint(*start))
+        QTest.mouseMove(overlay, QPoint(*end))
+        QTest.mouseRelease(overlay, left, no_mods, QPoint(*end))
+
+        assert two_monitors.regions == []
 
     def test_dimension_label_shows_while_dragging(
         self, service: CaptureService
@@ -277,7 +347,7 @@ class TestRegionCapture:
 
         selection = overlay.widget.selection()
 
-        assert selection == Rect(10, 10, 100, 50)
+        assert selection == Rect(10, 10, 101, 51)
 
     @pytest.mark.parametrize("cancel", ["escape", "right_click"])
     def test_escape_or_right_click_cancels(
@@ -326,13 +396,13 @@ class TestRegionCapture:
         QTest.keyClick(overlay.widget, Qt.Key.Key_Return)
         overlay.hover((160, 140))
 
-        assert overlay.widget.selection() == Rect(90, 90, 70, 50)
+        assert overlay.widget.selection() == Rect(90, 90, 71, 51)
         with qtbot.waitSignal(service.captured) as signal:
             QTest.keyClick(overlay.widget, Qt.Key.Key_Enter)
 
         capture = CaptureOf.signal(signal)
         assert capture.mode is CaptureMode.REGION
-        assert (capture.image.width(), capture.image.height()) == (70, 50)
+        assert (capture.image.width(), capture.image.height()) == (71, 51)
 
     def test_enter_twice_without_moving_captures_window(
         self, service: CaptureService, qtbot: QtBot
@@ -365,7 +435,7 @@ class TestRegionCapture:
 
         capture = CaptureOf.signal(signal)
         assert capture.mode is CaptureMode.REGION
-        assert (capture.image.width(), capture.image.height()) == (70, 50)
+        assert (capture.image.width(), capture.image.height()) == (71, 51)
 
 
 class TestMagnifier:
@@ -821,11 +891,11 @@ class TestAcrossMonitors:
         for x in (340, 420, 500):
             QTest.mouseMove(left, QPoint(x, 150))
 
-        assert left.selection() == Rect(300, 50, 100, 100)
-        assert two_monitors.right.selection() == Rect(0, 50, 100, 100)
+        assert left.selection() == Rect(300, 50, 100, 101)
+        assert two_monitors.right.selection() == Rect(0, 50, 101, 101)
         QTest.mouseRelease(left, Qt.MouseButton.LeftButton, no_mods, QPoint(500, 150))
 
-        assert two_monitors.regions == [Rect(300, 50, 200, 100)]
+        assert two_monitors.regions == [Rect(300, 50, 201, 101)]
 
     def test_enter_starts_where_the_cursor_is_not_where_focus_is(
         self, two_monitors: TwoMonitors
@@ -838,7 +908,7 @@ class TestAcrossMonitors:
         QTest.mouseMove(right, QPoint(120, 130))
         QTest.keyClick(left, Qt.Key.Key_Return)
 
-        assert two_monitors.regions == [Rect(420, 30, 100, 100)]
+        assert two_monitors.regions == [Rect(420, 30, 101, 101)]
 
     def test_enter_selection_can_cross_monitors_and_end_with_a_click(
         self, two_monitors: TwoMonitors
@@ -856,7 +926,7 @@ class TestAcrossMonitors:
             QPoint(60, 90),
         )
 
-        assert two_monitors.regions == [Rect(350, 40, 110, 50)]
+        assert two_monitors.regions == [Rect(350, 40, 111, 51)]
 
     def test_click_on_empty_desktop_captures_the_clicked_monitor(
         self, two_monitors: TwoMonitors
@@ -919,7 +989,7 @@ class TestMixedScaling:
         shared.press(shared.to_physical(Point(1800, 100)))
         area = shared.release(shared.to_physical(Point(4000, 300)))
 
-        assert area == Rect(3600, 200, 400, 100)
+        assert area == Rect(3600, 200, 401, 101)
 
 
 class TestSpanningWindows:
