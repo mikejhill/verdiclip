@@ -8,6 +8,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import datetime
+from itertools import chain
 from pathlib import Path
 from typing import Final, cast, override
 
@@ -115,6 +116,7 @@ STATUS_TIMEOUT_MS: Final = 4000
 LAST_TAB_NUMBER: Final = 9
 # Room for the panels of controls that don't fit in the bars
 MINIMUM_SIZE: Final = (400, 360)
+LARGE_MINIMUM_SIZE: Final = (400, 400)
 # Every tool's options fit, with room for a few tabs
 ROOMY_WIDTH: Final = 1040
 TOOL_GROUPS: Final = (
@@ -123,8 +125,15 @@ TOOL_GROUPS: Final = (
     (ToolId.TEXT, ToolId.COUNTER),
     (ToolId.HIGHLIGHT, ToolId.OBFUSCATE),
 )
-# The one button beside the options; the menu holds every other command
+# The one button beside the options; the menu holds every command
 PRIMARY_ACTION: Final = "copy_image"
+# Before the tool's options, by group
+ROW_COMMANDS: Final = (
+    ("undo", "redo"),
+    ("rotate_left", "rotate_right"),
+    ("flip_horizontal", "flip_vertical"),
+    ("resize",),
+)
 ZOOM_ACTIONS: Final = ("zoom_out", "zoom_in")
 IMAGE_ACTIONS: Final = (
     "rotate_left",
@@ -254,9 +263,14 @@ class EditorWindow(QMainWindow):
         chrome = ChromeStyle(self.palette())
         self._icons = IconFactory(self.palette().windowText().color(), chrome.accent)
         self._top_row = QWidget()
-        self._style_bar = StyleBar(self, target=self._sizes.target)
         self._tool_actions: dict[ToolId, QAction] = {}
         self._actions: dict[str, QAction] = {}
+        self._build_actions()
+        self._style_bar = StyleBar(
+            self,
+            target=self._sizes.target,
+            commands=[[self._actions[n] for n in names] for names in ROW_COMMANDS],
+        )
         self._hint = QLabel()
         self._position = QLabel()
         self._size = QLabel()
@@ -801,7 +815,6 @@ class EditorWindow(QMainWindow):
         self._center.addWidget(self._tabs)
         self._center.addWidget(self._empty)
         self.setCentralWidget(self._center)
-        self._build_actions()
         self._build_menus()
         self._build_toolbars()
         self._build_status_bar()
@@ -811,7 +824,8 @@ class EditorWindow(QMainWindow):
         self._style_bar.style_changed.connect(self._on_style_changed)
         self._style_bar.format_toggled.connect(self._on_format_toggled)
         self._style_bar.auto_fit_toggled.connect(self._on_auto_fit_toggled)
-        self.setMinimumSize(*MINIMUM_SIZE)
+        least = LARGE_MINIMUM_SIZE if self._large_controls else MINIMUM_SIZE
+        self.setMinimumSize(*least)
         self.resize(900, 650)
 
     def _add_action(
@@ -1109,7 +1123,7 @@ class EditorWindow(QMainWindow):
     def _build_top_row(self, actions: QToolBar) -> None:
         """Put the style bar and ``actions`` in a row under the title bar.
 
-        The row stays for a tool without options, so the image never moves.
+        The row is there for every tool, so choosing one never moves the image.
         """
         self._top_row.setObjectName("topRow")
         self._top_row.setAttribute(Qt.WidgetAttribute.WA_StyledBackground)
@@ -1158,7 +1172,7 @@ class EditorWindow(QMainWindow):
         self._style_bar.set_icons(self._icons)
         for tool_id, action in self._tool_actions.items():
             action.setIcon(self._icons.tool(tool_id))
-        for name in ZOOM_ACTIONS:
+        for name in chain(ZOOM_ACTIONS, *ROW_COMMANDS):
             self._set_action_icon(name, self._icons)
         self._menu.setIcon(self._icons.action("menu"))
         self._set_action_icon(PRIMARY_ACTION, IconFactory(chrome.on_accent))

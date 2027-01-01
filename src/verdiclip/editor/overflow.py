@@ -38,17 +38,20 @@ class ControlGroup:
     """
 
     def __init__(
-        self, widgets: Sequence[QWidget], *, line: bool, upright: bool
+        self,
+        widgets: Sequence[QWidget],
+        *,
+        line: bool,
+        upright: bool,
+        yields: bool = False,
     ) -> None:
         self.wanted = True
+        self.yields = yields
         self.widgets = tuple(widgets)
         self.starts_section = line
         self._upright = upright
-        self._line: QFrame | None = None
+        self._line: QFrame | None = None  # Made when first shown
         self._sizes: list[QSize] = []  # Measuring a control is slow
-        if line:
-            self._line = QFrame()
-            self._line.setObjectName("rule" if upright else "divider")
 
     @property
     def has_line(self) -> bool:
@@ -73,7 +76,7 @@ class ControlGroup:
         """Return the size of the controls, and of the line if one goes before."""
         sizes = self._measured()
         gaps = SPACING * (len(sizes) - 1)
-        if line and self._line is not None:
+        if line:
             gaps += LINE_ROOM + SPACING
         widths, heights = [z.width() for z in sizes], [z.height() for z in sizes]
         if self._upright:
@@ -83,11 +86,14 @@ class ControlGroup:
     def place(self, at: QPoint, thick: int, *, line: bool) -> None:
         """Lay the controls out from ``at``, each ``thick`` across the bar."""
         at = QPoint(at)
-        if self._line is not None:
-            if self._line.isHidden() == line:
-                self._line.setVisible(line)
-            if line:
-                self._put(self._line, at, LINE_ROOM, thick)
+        if line:
+            if self._line is None:
+                self._line = QFrame(self.widgets[0].parentWidget())
+                self._line.setObjectName("rule" if self._upright else "divider")
+            self._line.show()
+            self._put(self._line, at, LINE_ROOM, thick)
+        elif self._line is not None:
+            self._line.hide()
         for widget, size in zip(self.widgets, self._measured(), strict=True):
             length = size.height() if self._upright else size.width()
             self._put(widget, at, length, thick)
@@ -124,6 +130,8 @@ class ControlGroup:
 class OverflowRow(QWidget):
     """Lays out control groups along a bar and moves the last ones to a panel.
 
+    Groups that yield go first, wherever they are in the bar.
+
     The panel lies over the canvas beside the "more" button, lined up with the
     bar's end, and closes on a second click, a click elsewhere, or ``Esc``.
     """
@@ -158,9 +166,14 @@ class OverflowRow(QWidget):
         grow, keep = QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred
         self.setSizePolicy(*((keep, grow) if self._upright else (grow, keep)))
 
-    def add_group(self, *widgets: QWidget, line: bool = True) -> ControlGroup:
-        """Add ``widgets`` as one group, with a ``line`` before it if not first."""
-        group = ControlGroup(widgets, line=line, upright=self._upright)
+    def add_group(
+        self, *widgets: QWidget, line: bool = True, yields: bool = False
+    ) -> ControlGroup:
+        """Add ``widgets`` as one group, with a ``line`` before it if not first.
+
+        A group that ``yields`` goes to the panel before any that doesn't.
+        """
+        group = ControlGroup(widgets, line=line, upright=self._upright, yields=yields)
         group.move_to(self)
         self._groups.append(group)
         self._thickness = None
@@ -262,12 +275,12 @@ class OverflowRow(QWidget):
                 if not group.wanted:
                     group.set_shown(shown=False)
             shown = self.shown_groups
-            fitting = self._count_fitting(shown)
-            self._hidden = shown[fitting:]
-            for index, group in enumerate(shown):
-                group.move_to(self if index < fitting else self.panel)
+            fitting = self._fitting(shown)
+            self._hidden = [g for g in shown if g not in fitting]
+            for group in shown:
+                group.move_to(self if group in fitting else self.panel)
                 group.set_shown(shown=True)
-            end = self._place_line(shown[:fitting], QPoint(0, 0), self.thickness())
+            end = self._place_line(fitting, QPoint(0, 0), self.thickness())
             size = self._size_of_more()
             if self.more.isHidden() == bool(self._hidden):
                 self.more.setVisible(bool(self._hidden))
@@ -298,25 +311,42 @@ class OverflowRow(QWidget):
             self.more.style().unpolish(self.more)
             self.more.style().polish(self.more)
 
-    def _count_fitting(self, shown: list[ControlGroup]) -> int:
-        """Return how many of ``shown`` fit, beside the button if some don't."""
+    def _fitting(self, shown: list[ControlGroup]) -> list[ControlGroup]:
+        """Return those of ``shown`` that fit, beside the button if some don't."""
         room = self.height() if self._upright else self.width()
-        ends: list[int] = []
-        end = 0
-        for index, group in enumerate(shown):
-            size = group.size_needed(line=index > 0)
-            end += self._along(size) + (SPACING if index else 0)
-            ends.append(end)
-        if not ends or ends[-1] <= room:
-            return len(shown)
+        if self._length(shown) <= room:
+            return shown
         room -= self._along(self._size_of_more()) + SPACING
-        return sum(e <= room for e in ends)
+        fitting = list(shown)
+        while fitting and self._length(fitting) > room:
+            yielding = [g for g in fitting if g.yields]
+            fitting.remove((yielding or fitting)[-1])
+        return fitting
+
+    @staticmethod
+    def _has_line(groups: list[ControlGroup], index: int) -> bool:
+        """Return True if a line goes before the group at ``index``.
+
+        One always sets off what follows the groups that yield.
+        """
+        if index == 0:
+            return False
+        group, before = groups[index], groups[index - 1]
+        return group.starts_section or before.yields != group.yields
+
+    def _length(self, groups: list[ControlGroup]) -> int:
+        """Return the length of ``groups`` laid end to end."""
+        sizes = [
+            g.size_needed(line=self._has_line(groups, index))
+            for index, g in enumerate(groups)
+        ]
+        return sum(self._along(s) for s in sizes) + SPACING * max(0, len(sizes) - 1)
 
     def _place_line(self, groups: list[ControlGroup], at: QPoint, thick: int) -> int:
         """Lay ``groups`` end to end from ``at``; return where the next would go."""
         pos = at.y() if self._upright else at.x()
         for index, group in enumerate(groups):
-            line = index > 0
+            line = self._has_line(groups, index)
             start = QPoint(at.x(), pos) if self._upright else QPoint(pos, at.y())
             group.place(start, thick, line=line)
             pos += self._along(group.size_needed(line=line)) + SPACING
@@ -362,7 +392,8 @@ class OverflowRow(QWidget):
         lines: list[list[ControlGroup]] = [[]]
         used = 0
         for group in self._hidden:
-            length = self._along(group.size_needed(line=bool(lines[-1]))) + SPACING
+            line = self._has_line([*lines[-1], group], len(lines[-1]))
+            length = self._along(group.size_needed(line=line)) + SPACING
             if lines[-1] and used + length - SPACING > room:
                 lines.append([])
                 used = 0

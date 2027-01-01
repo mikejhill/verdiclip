@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
+from itertools import pairwise
 
 import pytest
 from PySide6.QtCore import QEvent, QPoint, QRect, Qt
@@ -325,6 +326,70 @@ def test_font_list_has_room_for_long_names(user: User) -> None:
     assert fonts.width() >= least
 
 
+class TestImageCommands:
+    """The commands for the whole image, before the tool's options."""
+
+    NAMES = (
+        "undo",
+        "redo",
+        "rotate_left",
+        "rotate_right",
+        "flip_horizontal",
+        "flip_vertical",
+        "resize",
+    )
+
+    def buttons(self, user: User) -> list[QToolButton]:
+        """Return their buttons in the row, from left to right."""
+        actions = [user.window.action(name) for name in self.NAMES]
+        found = row_of(user, "Style").findChildren(QToolButton)
+        shown = [b for b in found if b.isVisible() and b.defaultAction() in actions]
+        return sorted(shown, key=lambda b: b.x())
+
+    def test_they_stay_in_place_for_every_tool(self, user: User) -> None:
+        """UX-G-13: no tool hides or moves them, or leaves the row empty."""
+        user.window.resize(1300, 700)
+        QApplication.processEvents()
+        places = [area(user, b) for b in self.buttons(user)]
+        actions = [b.defaultAction() for b in self.buttons(user)]
+
+        assert actions == [user.window.action(name) for name in self.NAMES]
+        assert places[0].left() < 20
+        for tool in ToolId:
+            user.window.activate_tool(tool)
+            assert [area(user, b) for b in self.buttons(user)] == places, tool
+
+    def test_a_click_acts_on_the_image(self, user: User) -> None:
+        """UX-IMG-01: rotate and undo work from the row."""
+        user.window.resize(1300, 700)
+        QApplication.processEvents()
+        crop = user.window.session.document.crop
+        undo, _redo, _left, right, *_ = self.buttons(user)
+        assert not undo.isEnabled()
+
+        press(right)
+        turned = user.window.session.document.crop
+        assert (turned.width, turned.height) == (crop.height, crop.width)
+
+        press(undo)
+        assert user.window.session.document.crop == crop
+
+    def test_they_make_way_for_the_options(self, user: User) -> None:
+        """UX-G-09: in a narrow window they go behind the button first."""
+        user.key(Qt.Key.Key_R)
+        user.window.resize(700, 500)
+        QApplication.processEvents()
+        row = row_of(user, "Style")
+
+        assert row.hidden_groups
+        assert all(group.yields for group in row.hidden_groups)
+
+        press(row.more)
+        resize = user.window.action("resize")
+        buttons = row.panel.findChildren(QToolButton)
+        assert any(b.isVisible() and b.defaultAction() is resize for b in buttons)
+
+
 class TestLines:
     """Lines between groups of controls."""
 
@@ -336,9 +401,13 @@ class TestLines:
         for tool in ToolId:
             user.window.activate_tool(tool)
             lines = [g.has_line for g in row.shown_groups]
-            sections = [g.starts_section for g in row.shown_groups]
+            groups = row.shown_groups
+            expected = [
+                after.starts_section or before.yields != after.yields
+                for before, after in pairwise(groups)
+            ]
             assert not any(lines[:1]), tool
-            assert lines[1:] == sections[1:], tool
+            assert lines[1:] == expected, tool
 
     def test_panel_begins_without_a_line(
         self, user: User, style_row: OverflowRow
