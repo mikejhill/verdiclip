@@ -418,7 +418,7 @@ class TestSettingsDialog:
     def test_duplicate_files_are_off_by_default_and_can_be_allowed(
         self, dialog: SettingsDialog
     ) -> None:
-        """UX-TAB-11: Settings → Editor → Opening offers opening a file twice."""
+        """UX-TAB-12: Settings → Editor → Opening offers opening a file twice."""
         box = next(
             b
             for b in dialog.findChildren(QCheckBox)

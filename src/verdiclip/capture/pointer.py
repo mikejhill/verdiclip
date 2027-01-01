@@ -65,6 +65,20 @@ def pixel_of(physical: Point) -> Point:
     return Point(math.floor(round(physical.x, 6)), math.floor(round(physical.y, 6)))
 
 
+def pixels_between(a: Point, b: Point) -> Rect:
+    """Return the area from the pixel under ``a`` to the one under ``b``.
+
+    Both pixels are part of it, whichever way the drag went.
+    """
+    first, last = pixel_of(a), pixel_of(b)
+    return Rect(
+        min(first.x, last.x),
+        min(first.y, last.y),
+        abs(last.x - first.x) + 1,
+        abs(last.y - first.y) + 1,
+    )
+
+
 def step(current: Point, delta: Point, screens: Sequence[ScreenGeometry]) -> Point:
     """Return the pixel ``delta`` physical pixels from ``current``.
 

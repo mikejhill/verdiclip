@@ -1333,7 +1333,7 @@ class TestSettingsEverywhere:
         qtbot.wait(0)
 
         assert blocked.overlays == 0
-        assert [c.area for c in captured] == [Rect(90, 90, 70, 50)]
+        assert [c.area for c in captured] == [Rect(90, 90, 71, 51)]
 
     def test_editor_dialog_blocks_only_its_editor(
         self, make_app: AppFactory, qtbot: QtBot
@@ -1381,7 +1381,7 @@ class TestSettingsEverywhere:
 
         assert blocked.overlays == 0
         assert editor in blocked.editors
-        assert [c.area for c in captured] == [Rect(90, 90, 70, 50)]
+        assert [c.area for c in captured] == [Rect(90, 90, 71, 51)]
 
     def test_about_names_version_and_license(
         self, make_app: AppFactory, qtbot: QtBot
@@ -1782,7 +1782,7 @@ class TestEmptyWindow:
 
 
 class TestReopenedFile:
-    """UX-TAB-11: a file opens in one tab unless the user allows more."""
+    """UX-TAB-12: a file opens in one tab unless the user allows more."""
 
     def _picture(self, folder: Path, name: str) -> Path:
         path = folder / name
@@ -1797,7 +1797,7 @@ class TestReopenedFile:
     def test_reopening_a_file_returns_to_its_tab(
         self, make_app: AppFactory, tmp_path: Path
     ) -> None:
-        """UX-TAB-11: the file's tab is selected, with its content untouched."""
+        """UX-TAB-12: the file's tab is selected, with its content untouched."""
         app = make_app()
         first = self._picture(tmp_path, "first.png")
         editor = self._open(app, first)
@@ -1816,7 +1816,7 @@ class TestReopenedFile:
     def test_reopening_restores_the_window_that_has_the_file(
         self, make_app: AppFactory, tmp_path: Path
     ) -> None:
-        """UX-TAB-11: an open from another window goes to the file's own window."""
+        """UX-TAB-12: an open from another window goes to the file's own window."""
         app = make_app()
         path = self._picture(tmp_path, "first.png")
         editor = self._open(app, path)
@@ -1833,7 +1833,7 @@ class TestReopenedFile:
     def test_cli_open_returns_the_open_document(
         self, make_app: AppFactory, tmp_path: Path
     ) -> None:
-        """UX-TAB-11: `ctl open` answers with the tab that has the file."""
+        """UX-TAB-12: `ctl open` answers with the tab that has the file."""
         app = make_app()
         path = self._picture(tmp_path, "first.png")
         opened = app.controller.open_file(path)
@@ -1846,7 +1846,7 @@ class TestReopenedFile:
     def test_an_open_menu_keeps_the_current_tab(
         self, make_app: AppFactory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """UX-TAB-11: reopening behind a menu neither switches nor duplicates."""
+        """UX-TAB-12: reopening behind a menu neither switches nor duplicates."""
         app = make_app()
         first = self._picture(tmp_path, "first.png")
         second = self._picture(tmp_path, "second.png")
@@ -1862,7 +1862,7 @@ class TestReopenedFile:
     def test_setting_allows_a_file_in_two_tabs(
         self, make_app: AppFactory, tmp_path: Path
     ) -> None:
-        """UX-TAB-11: with the setting on, each open adds a tab."""
+        """UX-TAB-12: with the setting on, each open adds a tab."""
         app = make_app()
         current = app.controller.settings
         app.controller.apply_settings(
@@ -1878,7 +1878,7 @@ class TestReopenedFile:
     def test_closed_file_opens_again(
         self, make_app: AppFactory, tmp_path: Path
     ) -> None:
-        """UX-TAB-11: only open tabs count."""
+        """UX-TAB-12: only open tabs count."""
         app = make_app()
         path = self._picture(tmp_path, "first.png")
         assert self._open(app, path).close_tab()

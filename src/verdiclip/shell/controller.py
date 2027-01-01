@@ -764,7 +764,7 @@ class AppController(QObject):
     def open_image(
         self, path: Path, *, target: EditorWindow | None = None
     ) -> EditorWindow | None:
-        """Open an image file, or show its tab if it's open (UX-OUT-06, UX-TAB-11)."""
+        """Open an image file, or show its tab if it's open (UX-OUT-06, UX-TAB-12)."""
         try:
             existing = self._open_already(path)
             if existing is not None:

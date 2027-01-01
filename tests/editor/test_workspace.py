@@ -1705,7 +1705,7 @@ def test_showing_a_file_recovers_its_document_from_parking(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """UX-TAB-11: reopening a file whose view was lost shows it or says why not."""
+    """UX-TAB-12: reopening a file whose view was lost shows it or says why not."""
     host = open_document(workspace, sample_image, tmp_path)
     page = host.pages[0]
     page.record.saved_path = tmp_path / "shot.png"
@@ -1731,7 +1731,7 @@ def test_showing_a_file_recovers_its_document_from_parking(
 def test_missing_files_are_compared_by_path(
     workspace: Workspace, sample_image: QImage, tmp_path: Path
 ) -> None:
-    """UX-TAB-11: a deleted or unreachable file is recognized by its path."""
+    """UX-TAB-12: a deleted or unreachable file is recognized by its path."""
     record = open_document(workspace, sample_image, tmp_path).pages[0].record
     record.saved_path = tmp_path / "shot.png"
 
@@ -1742,7 +1742,7 @@ def test_missing_files_are_compared_by_path(
 def test_files_are_compared_by_identity_not_name(
     workspace: Workspace, sample_image: QImage, tmp_path: Path
 ) -> None:
-    """UX-TAB-11: a hard link is the same file; an identical copy isn't."""
+    """UX-TAB-12: a hard link is the same file; an identical copy isn't."""
     shot, link, copy = (tmp_path / n for n in ("shot.png", "link.png", "copy.png"))
     shot.write_bytes(b"pixels")
     link.hardlink_to(shot)

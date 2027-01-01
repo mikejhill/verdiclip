@@ -131,6 +131,7 @@ Every capture opens in the editor. To start from an empty editor window instead,
 | Delete selection | `Delete` |
 | Print | `Ctrl+P` |
 | Previous / next tab | `Ctrl+PgUp` / `Ctrl+PgDown` (also `Ctrl+Shift+Tab` / `Ctrl+Tab`) |
+| Close tab / other tabs / all tabs | `Ctrl+W` / `Ctrl+Alt+W` / `Ctrl+Shift+W` |
 | Move tab left / right | `Ctrl+Shift+PgUp` / `Ctrl+Shift+PgDown` |
 | Zoom | `Ctrl+wheel`, or pinch on a touchpad |
 | Actual size / Fit | `Ctrl+0` / `Ctrl+Shift+F` |

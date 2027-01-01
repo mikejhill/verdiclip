@@ -55,6 +55,7 @@ from verdiclip.capture.pointer import (
     PointerControl,
     QtPointer,
     pixel_of,
+    pixels_between,
     step,
     system_pointer,
     to_logical,
@@ -203,10 +204,14 @@ class SharedSelection(QObject):
         return self._dragging
 
     def area(self) -> Rect | None:
-        """Return the dragged rectangle, snapped to whole pixels, while dragging."""
+        """Return the dragged pixels, while dragging.
+
+        The pixels under the press and the pointer are both included: they are
+        the ones the magnifier's reticle outlined.
+        """
         if not self._dragging or self._anchor is None or self._pointer is None:
             return None
-        return Rect.from_points(self._anchor, self._pointer).rounded()
+        return pixels_between(self._anchor, self._pointer)
 
     def screen_at(self, physical: Point) -> ScreenGeometry | None:
         """Return the monitor showing ``physical``, if any.
@@ -487,7 +492,9 @@ class SelectionOverlay(QWidget):
         selection = self.selection()
         if selection is not None:
             area = self._shared.area()
-            size = _size_label(area) if area is not None and here else ""
+            size = ""
+            if area is not None and here:
+                size = _size_label(area.intersected(self._frozen.bounds))
             hint = self.action().describe(dragging=True) if here else ""
             self._reveal(painter, selection, size, hint)
             return
@@ -833,7 +840,11 @@ class SelectionOverlay(QWidget):
         area = self._shared.release(at)
         if area is None:
             self._choose_at(at, action)
-        elif area.width >= DRAG_THRESHOLD and area.height >= DRAG_THRESHOLD:
+            return
+        # Qt can put the pointer just past the desktop's edge
+        area = area.intersected(self._frozen.bounds)
+        # Both end pixels count, so a 3 px drag is 4 px wide
+        if area.width > DRAG_THRESHOLD and area.height > DRAG_THRESHOLD:
             self.region_chosen.emit(area, action.output)
 
     def _choose_at(self, at: Point, action: ClickAction) -> None:
