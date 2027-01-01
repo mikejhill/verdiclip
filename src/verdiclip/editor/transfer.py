@@ -97,16 +97,14 @@ class TabTransfer:
         """Keep a detached editor inside an actual screen's available area."""
         screen = QGuiApplication.screenAt(position) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
-        # Give it its native frame first: its own title bar makes that smaller than
-        # the one Qt would otherwise allow for
-        target.winId()
-        target.resize(
-            min(self.source.width(), area.width()),
-            min(self.source.height(), area.height()),
-        )
-        target.move(
-            max(area.left(), min(position.x(), area.right() - target.width() + 1)),
-            max(area.top(), min(position.y(), area.bottom() - target.height() + 1)),
+        width = min(self.source.width(), area.width())
+        height = min(self.source.height(), area.height())
+        # Not move(), which leaves room above for a caption this window doesn't have
+        target.setGeometry(
+            max(area.left(), min(position.x(), area.right() - width + 1)),
+            max(area.top(), min(position.y(), area.bottom() - height + 1)),
+            width,
+            height,
         )
 
     def _verify(self, target: window_types.EditorWindow) -> None:

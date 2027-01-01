@@ -166,9 +166,7 @@ def test_window_first_shown_maximized_restores_to_its_size(
 
 def test_window_placed_before_it_is_shown_stays_there(unshown: EditorWindow) -> None:
     """As a tab dragged out to a new window is."""
-    unshown.winId()
-    unshown.resize(800, 500)
-    unshown.move(120, 140)
+    unshown.setGeometry(120, 140, 800, 500)
     unshown.show()
     QTest.qWait(200)
     shown = NativeWindow(unshown)

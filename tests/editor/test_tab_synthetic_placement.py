@@ -43,17 +43,9 @@ class Host:
         """Return requested logical height."""
         return self.h
 
-    def resize(self, width: int, height: int) -> None:
+    def setGeometry(self, x: int, y: int, width: int, height: int) -> None:  # noqa: N802 - QWidget test boundary
         """Record policy request only; Qt minimum-size negotiation is separate."""
-        self.w, self.h = width, height
-
-    def winId(self) -> int:  # noqa: N802 - QWidget test boundary
-        """Return a native handle, which must exist before the window moves."""
-        return 1
-
-    def move(self, x: int, y: int) -> None:
-        """Record logical placement without touching the desktop."""
-        self.x, self.y = x, y
+        self.x, self.y, self.w, self.h = x, y, width, height
 
 
 @settings(
