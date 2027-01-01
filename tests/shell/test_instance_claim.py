@@ -9,8 +9,9 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QLockFile
-from PySide6.QtNetwork import QLocalServer
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication
+from pytestqt.qtbot import QtBot
 from tests.ipc_process_source import CHILD_IMPORT_PREFIX
 
 from verdiclip.shell import instance as instance_module
@@ -104,6 +105,25 @@ def test_message_to_an_older_running_version_is_sent_without_an_answer(
     assert launch.forward_or_claim(["one.png"])
     assert not launch._lock.isLocked()
     old.close()
+
+
+def test_message_from_an_older_version_is_read_when_it_leaves(
+    qtbot: QtBot,
+) -> None:
+    """An older install that is launched still hands its files over."""
+    primary = SingleInstance(unique_name())
+    assert not primary.forward_or_claim([])
+    assert primary.listen()
+    older = QLocalSocket()
+    older.connectToServer(primary.name)
+    assert older.waitForConnected(1000)
+    with qtbot.waitSignal(primary.message_received, timeout=5000) as received:
+        older.write(b'["one.png"]')  # No line ending, and no wait for an answer
+        older.flush()
+        qtbot.wait(50)
+        older.disconnectFromServer()
+    assert received.args == [["one.png"]]
+    primary.close()
 
 
 def test_message_the_owner_never_confirms_does_not_start_a_second_app(

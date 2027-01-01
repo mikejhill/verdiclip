@@ -136,12 +136,12 @@ class SingleInstance(QObject):
             # the client alive until DeferredDelete even if its server is destroyed
             # immediately after receipt. Never pump a nested event loop to drain it.
             socket.setParent(QCoreApplication.instance())
-            socket.disconnected.connect(socket.deleteLater)
+            socket.disconnected.connect(lambda s=socket: self._on_gone(s))
             socket.readyRead.connect(lambda s=socket: self._on_ready(s))
             # It may have arrived, or gone, before the signals were connected
             self._on_ready(socket)
             if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
-                socket.deleteLater()
+                self._on_gone(socket)
 
     def _on_ready(self, socket: QLocalSocket) -> None:
         """Answer and read a message once all of it has arrived."""
@@ -150,6 +150,12 @@ class SingleInstance(QObject):
         self._read(socket)
         socket.write(ACKNOWLEDGED)
         socket.flush()
+
+    def _on_gone(self, socket: QLocalSocket) -> None:
+        """Retire a sender, first reading what an older version left unterminated."""
+        if socket.bytesAvailable():
+            self._read(socket)
+        socket.deleteLater()
 
     def _read(self, socket: QLocalSocket) -> None:
         """Decode a forwarded argument list and queue it for delivery."""
