@@ -63,7 +63,10 @@ def receive_once():
     assert not shiboken6.isValid(primary)
     assert not shiboken6.isValid(server)
     assert shiboken6.isValid(socket)
-    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    deadline = time.monotonic() + 5
+    while shiboken6.isValid(socket) and time.monotonic() < deadline:
+        app.processEvents()  # Until the sender's disconnection arrives
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     assert not shiboken6.isValid(socket)
 
 for _ in range(5):

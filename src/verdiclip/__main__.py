@@ -111,7 +111,7 @@ class Application:
         with StartupLifetime() as lifetime:
             instance = SingleInstance()
             lifetime.callback(instance.close)
-            if instance.forward(forwarded):
+            if instance.forward_or_claim(forwarded):
                 logger.info("Forwarded to the running instance")
                 return 0
             instance.listen()

@@ -44,6 +44,7 @@ def test_forwarded_arguments_keep_content_order_duplicates_and_empty_values(
     instance.message_received.connect(received.append)
     client = BufferedClient(json.dumps(arguments, ensure_ascii=False).encode("utf-8"))
     instance._read(client)
+    qapp.processEvents()
     assert received == [arguments]
 
 
@@ -57,4 +58,5 @@ def test_second_launch_without_files_preserves_empty_argument_list(
     instance.message_received.connect(received.append)
     client = BufferedClient(b"[]")
     instance._read(client)
+    qapp.processEvents()
     assert received == [[]]
