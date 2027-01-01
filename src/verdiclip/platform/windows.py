@@ -415,3 +415,32 @@ def bring_to_front(handle: int) -> bool:  # pragma: no cover - Windows desktop
         if attached:
             user32.AttachThreadInput(current, other, False)  # noqa: FBT003
     return int(user32.GetForegroundWindow() or 0) == handle
+
+
+def let_pipe_server_take_foreground(
+    pipe: int,
+) -> bool:  # pragma: no cover - Windows desktop
+    """Let the process serving ``pipe`` bring its window to the front.
+
+    Windows only lets the process the user last acted on take the foreground,
+    and flashes the taskbar button of any other that tries. A program started
+    from Explorer has that right and may pass it on. The right lapses at the
+    user's next input elsewhere, so a slow start can't interrupt them.
+
+    Returns:
+        Whether Windows accepted the handover.
+    """
+    if sys.platform != "win32":
+        return False
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetNamedPipeServerProcessId.argtypes = [
+        ctypes.wintypes.HANDLE,
+        ctypes.POINTER(ctypes.wintypes.ULONG),
+    ]
+    user32.AllowSetForegroundWindow.argtypes = [ctypes.wintypes.DWORD]
+    process = ctypes.wintypes.ULONG()
+    return bool(
+        kernel32.GetNamedPipeServerProcessId(pipe, ctypes.byref(process))
+        and user32.AllowSetForegroundWindow(process.value)
+    )

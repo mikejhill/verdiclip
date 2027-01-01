@@ -13,6 +13,8 @@ from typing import Final
 from PySide6.QtCore import QCoreApplication, QDir, QLockFile, QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
+from verdiclip.platform.windows import let_pipe_server_take_foreground
+
 logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT_MS: Final = 500
@@ -79,6 +81,9 @@ class SingleInstance(QObject):
         socket.connectToServer(self._name)
         if not socket.waitForConnected(CONNECT_TIMEOUT_MS):
             return False
+        # Before sending: the instance shows its window as soon as it reads this
+        if not let_pipe_server_take_foreground(int(socket.socketDescriptor())):
+            logger.debug("The running instance may not be able to come to the front")
         socket.write(json.dumps(list(arguments)).encode("utf-8") + b"\n")
         socket.flush()
         deadline = time.monotonic() + ACK_TIMEOUT_S
