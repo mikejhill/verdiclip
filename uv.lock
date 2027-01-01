@@ -665,7 +665,7 @@ wheels = [
 
 [[package]]
 name = "verdiclip"
-version = "1.18.2"
+version = "1.19.0"
 source = { editable = "." }
 dependencies = [
     { name = "mss" },
