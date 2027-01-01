@@ -9,6 +9,8 @@ import sys
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QWidget
 
+from verdiclip.platform.windows import bring_to_front
+
 _TPM_RETURNCMD = 0x0100
 
 
@@ -34,9 +36,11 @@ def main() -> None:
     app = QApplication(sys.argv)
     window = QWidget()
     window.setGeometry(100, 100, 500, 400)
+    window.setWindowTitle(sys.argv[1])
     window.show()
 
     def open_menu() -> None:
+        bring_to_front(int(window.winId()))
         menu = user32.CreatePopupMenu()
         for number in range(1, 9):
             user32.AppendMenuW(menu, 0, number, f"Item {number}")

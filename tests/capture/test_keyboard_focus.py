@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 
 import pytest
+from PySide6.QtGui import QGuiApplication
 from pytestqt.qtbot import QtBot
 from tests.ux.test_app_journeys import FakeHotkeys
 from tests.ux.test_capture_journeys import FakeDesktop, FakeWindows
@@ -75,8 +76,10 @@ def test_refused_foreground_keeps_the_selection(
     service.cancel()
 
 
-def test_windowless_qt_platforms_need_no_foreground(qtbot: QtBot) -> None:
+def test_windowless_qt_platforms_need_no_foreground(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Offscreen windows have no Windows handle to bring forward."""
-    del qtbot
+    monkeypatch.setattr(QGuiApplication, "platformName", lambda: "offscreen")
 
     assert take_foreground(1)

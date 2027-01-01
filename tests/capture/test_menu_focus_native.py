@@ -7,6 +7,7 @@ QT_QPA_PLATFORM=windows and nothing else in use.
 from __future__ import annotations
 
 import ctypes
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -32,15 +33,24 @@ class OtherApp:
     def __init__(self) -> None:
         self._user32 = ctypes.WinDLL("user32")
         self._user32.FindWindowW.restype = ctypes.c_void_p
+        self._user32.GetForegroundWindow.restype = ctypes.c_void_p
+        self._title = f"VerdiClip menu owner {os.getpid()}"
         script = Path(__file__).with_name("menu_owner.py")
         self._process = subprocess.Popen(  # noqa: S603 - this Python, our script
-            [sys.executable, str(script)]
+            [sys.executable, str(script), self._title]
         )
 
     def menu_open(self) -> bool:
         """Return whether a native menu is on screen."""
         menu = self._user32.FindWindowW("#32768", None)
         return bool(menu and self._user32.IsWindowVisible(ctypes.c_void_p(menu)))
+
+    def holds_keyboard(self) -> bool:
+        """Return whether keys go to this app's menu, not another window."""
+        title = ctypes.create_unicode_buffer(100)
+        foreground = ctypes.c_void_p(self._user32.GetForegroundWindow())
+        self._user32.GetWindowTextW(foreground, title, len(title))
+        return title.value == self._title and self.menu_open()
 
     def press(self, key: int) -> None:
         """Press and release ``key`` as the keyboard would."""
@@ -68,7 +78,7 @@ def test_keyboard_sets_the_first_corner_over_another_apps_menu(
     """UX-CAP-16: arrows move and Enter presses, without clicking first."""
     service = CaptureService(MssScreenSource(), FakeWindows())
     QCursor.setPos(600, 300)
-    qtbot.waitUntil(other_app.menu_open, timeout=10_000)
+    qtbot.waitUntil(other_app.holds_keyboard, timeout=10_000)
     try:
         service.capture_region(freeze_first=True)
         qtbot.waitUntil(lambda: bool(service.overlays))

@@ -307,9 +307,10 @@ class WindowLocator:
 
 
 _SW_RESTORE: Final = 9
+_WM_NULL: Final = 0x0000
 _WM_CANCELMODE: Final = 0x001F
 _SMTO_ABORTIFHUNG: Final = 0x0002
-_MENU_CLOSE_TIMEOUT_MS: Final = 100
+_ANSWER_TIMEOUT_MS: Final = 100
 
 
 class _GuiThreadInfo(ctypes.Structure):
@@ -328,11 +329,16 @@ class _GuiThreadInfo(ctypes.Structure):
     )
 
 
-def _close_foreground_menu(user32: ctypes.CDLL) -> None:  # pragma: no cover
+def _close_foreground_menu(
+    user32: ctypes.CDLL, foreground: int
+) -> bool:  # pragma: no cover - Windows desktop
     """Close a menu open in the foreground app, which holds on to the keyboard.
 
-    WM_CANCELMODE is what Windows itself sends to end a menu. A hung app is
-    not waited for.
+    WM_CANCELMODE is what Windows itself sends to end a menu; without a menu,
+    an empty message checks that the app is listening.
+
+    Returns:
+        Whether the app answered in time, so its input can be shared safely.
     """
     user32.GetGUIThreadInfo.argtypes = [
         ctypes.wintypes.DWORD,
@@ -348,16 +354,19 @@ def _close_foreground_menu(user32: ctypes.CDLL) -> None:  # pragma: no cover
         ctypes.c_void_p,
     ]
     info = _GuiThreadInfo(cbSize=ctypes.sizeof(_GuiThreadInfo))
-    if user32.GetGUIThreadInfo(0, ctypes.byref(info)) and info.hwndMenuOwner:
+    found = user32.GetGUIThreadInfo(0, ctypes.byref(info))
+    menu_owner = info.hwndMenuOwner if found else None
+    return bool(
         user32.SendMessageTimeoutW(
-            info.hwndMenuOwner,
-            _WM_CANCELMODE,
+            menu_owner or foreground,
+            _WM_CANCELMODE if menu_owner else _WM_NULL,
             0,
             0,
             _SMTO_ABORTIFHUNG,
-            _MENU_CLOSE_TIMEOUT_MS,
+            _ANSWER_TIMEOUT_MS,
             None,
         )
+    )
 
 
 def bring_to_front(handle: int) -> bool:  # pragma: no cover - Windows desktop
@@ -384,12 +393,7 @@ def bring_to_front(handle: int) -> bool:  # pragma: no cover - Windows desktop
         ctypes.wintypes.DWORD,
         ctypes.wintypes.BOOL,
     ]
-    for name in (
-        "SetForegroundWindow",
-        "BringWindowToTop",
-        "IsIconic",
-        "IsHungAppWindow",
-    ):
+    for name in ("SetForegroundWindow", "BringWindowToTop", "IsIconic"):
         getattr(user32, name).argtypes = [hwnd]
     user32.ShowWindow.argtypes = [hwnd, ctypes.c_int]
     if user32.IsIconic(handle):
@@ -397,12 +401,11 @@ def bring_to_front(handle: int) -> bool:  # pragma: no cover - Windows desktop
     foreground = user32.GetForegroundWindow()
     if foreground == handle:
         return True
-    _close_foreground_menu(user32)
+    answers = _close_foreground_menu(user32, foreground) if foreground else False
     current = kernel32.GetCurrentThreadId()
     other = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
     # Sharing input with a hung app would hang this one too
-    joinable = other and other != current and not user32.IsHungAppWindow(foreground)
-    attached = bool(joinable) and bool(
+    attached = (answers and other not in {0, current}) and bool(
         user32.AttachThreadInput(current, other, True)  # noqa: FBT003 - Win32 BOOL
     )
     try:
