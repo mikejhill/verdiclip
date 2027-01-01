@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.19.0](https://github.com/mikejhill/verdiclip/compare/v1.18.2...v1.19.0) (2027-01-01)
+
+
+### Features
+
+* **editor:** put the tabs and a menu button in the title bar ([#317](https://github.com/mikejhill/verdiclip/issues/317)) ([fe825d1](https://github.com/mikejhill/verdiclip/commit/fe825d191fe355d909bbcf26a68848c1b18117b4))
+
 ## [1.18.2](https://github.com/mikejhill/verdiclip/compare/v1.18.1...v1.18.2) (2027-01-01)
 
 
