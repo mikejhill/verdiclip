@@ -87,7 +87,10 @@ class TestFileAssociations:
             assert backend.keys[capabilities][extension] == PROG_ID
         prog_id = rf"Software\Classes\{PROG_ID}"
         assert backend.keys[rf"{prog_id}\shell\open\command"][""] == COMMAND
-        assert backend.keys[rf"{prog_id}\shell\open"]["FriendlyAppName"] == "VerdiClip"
+        assert backend.keys[rf"{prog_id}\shell\open"] == {
+            "FriendlyAppName": "VerdiClip",
+            "MultiSelectModel": "Player",
+        }
         assert backend.keys[rf"{prog_id}\DefaultIcon"][""] == ICON
         assert backend.keys[prog_id]["AppUserModelID"] == "VerdiClip.VerdiClip"
         registered = backend.keys[r"Software\RegisteredApplications"]

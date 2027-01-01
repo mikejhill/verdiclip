@@ -5,15 +5,21 @@ from __future__ import annotations
 import getpass
 import json
 import logging
+import time
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Final
 
-from PySide6.QtCore import QCoreApplication, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QDir, QLockFile, QObject, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT_MS: Final = 500
+# How long a launch waits for the one that claimed the role to take its message.
+# Explorer starts one process per selected file, all at once
+CLAIM_TIMEOUT_S: Final = 30.0
+CLAIM_RETRY_MS: Final = 50
 # Forwarded instead of files to ask for an editor window with no image
 NEW_WINDOW_ARGUMENT: Final = "--new-window"
 
@@ -27,11 +33,35 @@ class SingleInstance(QObject):
         super().__init__()
         self._name = name or f"VerdiClip-{getpass.getuser()}"
         self._server: QLocalServer | None = None
+        self._lock = QLockFile(str(Path(QDir.tempPath()) / f"{self._name}.lock"))
+        # Held for as long as the app runs; only a dead owner makes it stale
+        self._lock.setStaleLockTime(0)
 
     @property
     def name(self) -> str:
         """Return the local socket name."""
         return self._name
+
+    def forward_or_claim(
+        self, arguments: Sequence[str], timeout_s: float = CLAIM_TIMEOUT_S
+    ) -> bool:
+        """Forward ``arguments``, or claim the primary role; True if forwarded.
+
+        Of several launches at once, exactly one claims the role. The others
+        keep trying to reach it while it starts. A launch that can reach
+        nobody within ``timeout_s`` starts anyway rather than do nothing.
+        """
+        deadline = time.monotonic() + timeout_s
+        while not self.forward(arguments):
+            if self._lock.tryLock(CLAIM_RETRY_MS):
+                return False
+            if self._lock.error() is not QLockFile.LockError.LockFailedError:
+                logger.warning("Could not create the instance lock; starting anyway")
+                return False
+            if time.monotonic() >= deadline:
+                logger.warning("The running instance did not answer; starting anyway")
+                return False
+        return True
 
     def forward(self, arguments: Sequence[str]) -> bool:
         """Send ``arguments`` to a running instance; True if one received them."""
@@ -59,10 +89,11 @@ class SingleInstance(QObject):
         return True
 
     def close(self) -> None:
-        """Stop listening."""
+        """Stop listening and give up the primary role."""
         if self._server is not None:
             self._server.close()
             self._server = None
+        self._lock.unlock()
 
     def _on_connection(self) -> None:
         """Read each forwarded message once its sender has finished."""

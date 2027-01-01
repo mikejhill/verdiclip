@@ -201,6 +201,9 @@ class FileAssociations:
             RegistryValue(rf"{_PROG_ID_KEY}\Application", "ApplicationName", APP_NAME),
             RegistryValue(rf"{_PROG_ID_KEY}\Application", "ApplicationIcon", icon),
             RegistryValue(rf"{_PROG_ID_KEY}\shell\open", "FriendlyAppName", APP_NAME),
+            # Explorer drops a plain command from its menu above 15 selected files;
+            # Player raises that to 100. It still starts the command once per file
+            RegistryValue(rf"{_PROG_ID_KEY}\shell\open", "MultiSelectModel", "Player"),
             RegistryValue(rf"{_PROG_ID_KEY}\shell\open\command", "", command),
             RegistryValue(_CAPABILITIES_KEY, "ApplicationName", APP_NAME),
             RegistryValue(_CAPABILITIES_KEY, "ApplicationDescription", description),
