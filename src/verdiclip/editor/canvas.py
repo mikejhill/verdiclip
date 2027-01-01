@@ -76,6 +76,15 @@ def smooth_pixmap_scale(device_scale: float) -> bool:
     return not math.isclose(device_scale, round(device_scale), abs_tol=1e-3)
 
 
+def nearest(value: float) -> int:
+    """Return the nearest whole number, with halves always going up.
+
+    ``round`` sends halves to the even neighbor, so a span from 0.5 to 1.5 would
+    come out two wide instead of one.
+    """
+    return math.floor(value + 0.5)
+
+
 HIT_TOLERANCE_PX: Final = 5.0
 HANDLE_SIZE_PX: Final = 8.0
 KEYBOARD_POLL_MS: Final = 200
@@ -397,18 +406,18 @@ class CanvasView(QAbstractScrollArea):
         corner = to_screen.map(self.origin())
         across = self._pixmap.width()
         down = self._pixmap.height()
-        shown_across = max(1, round(across * scale))
-        shown_down = max(1, round(down * scale))
+        shown_across = max(1, nearest(across * scale))
+        shown_down = max(1, nearest(down * scale))
         # Rounding the image's size changes its scale a little; use the result,
         # or a crop would end beside the pixel column it ends at in the image
         scale_x, scale_y = shown_across / across, shown_down / down
-        left = round(corner.x()) - round(crop.x * scale_x)
-        top = round(corner.y()) - round(crop.y * scale_y)
+        left = nearest(corner.x()) - nearest(crop.x * scale_x)
+        top = nearest(corner.y()) - nearest(crop.y * scale_y)
         # A sliver at the far edge still gets a pixel, and one inside the image
-        x = min(round(rect.x * scale_x), shown_across - 1)
-        y = min(round(rect.y * scale_y), shown_down - 1)
-        width = max(1, round((rect.x + rect.width) * scale_x) - x)
-        height = max(1, round((rect.y + rect.height) * scale_y) - y)
+        x = min(nearest(rect.x * scale_x), shown_across - 1)
+        y = min(nearest(rect.y * scale_y), shown_down - 1)
+        width = max(1, nearest((rect.x + rect.width) * scale_x) - x)
+        height = max(1, nearest((rect.y + rect.height) * scale_y) - y)
         from_screen, _ = to_screen.inverted()
         return from_screen.mapRect(QRectF(left + x, top + y, width, height))
 
@@ -432,8 +441,8 @@ class CanvasView(QAbstractScrollArea):
             return self._reduced[1]
         source = self._pixmap
         reduced = source.scaled(
-            max(1, round(source.width() * device_scale)),
-            max(1, round(source.height() * device_scale)),
+            max(1, nearest(source.width() * device_scale)),
+            max(1, nearest(source.height() * device_scale)),
             Qt.AspectRatioMode.IgnoreAspectRatio,
             Qt.TransformationMode.SmoothTransformation,
         )

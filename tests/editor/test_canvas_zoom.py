@@ -209,6 +209,26 @@ def test_a_sliver_cropped_from_the_far_edge_shows_the_image(
     assert _stray_edge_pixels(window) == []
 
 
+@pytest.mark.parametrize("start", [5, 15, 25])
+def test_a_crop_between_half_pixels_keeps_its_width(
+    qapp: QApplication, qtbot: QtBot, start: int
+) -> None:
+    """Ten image pixels at 10% take one screen pixel wherever the crop starts."""
+    del qapp
+    image = QImage(100, 100, QImage.Format.Format_RGB32)
+    image.fill(FILL)
+    window = _open(qtbot, image)
+    if window.canvas.viewport().devicePixelRatioF() != 1.0:
+        pytest.skip("the edges only fall on half pixels at 100% DPI")
+    crop = Rect(start, 0, 10, 100)
+    window.session.document.restore(DocumentState(image, crop, ()))
+    window.canvas.set_zoom(0.1)
+    shot = window.canvas.viewport().grab().toImage()
+    row = round(window.canvas.rect_to_view(crop).center().y())
+    shown = [shot.pixelColor(x, row) == FILL for x in range(shot.width())]
+    assert sum(shown) == 1
+
+
 @pytest.mark.parametrize("zoom", [3.3, 3.7, 4.0, 5.55])
 @pytest.mark.parametrize(
     "crop", [Rect(0, 0, 95, 95), Rect(7, 9, 88, 86)], ids=["corner", "inside"]
