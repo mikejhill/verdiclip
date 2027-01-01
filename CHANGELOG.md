@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.21.0](https://github.com/mikejhill/verdiclip/compare/v1.20.0...v1.21.0) (2027-01-01)
+
+
+### Features
+
+* **editor:** shrink, scroll, and list tabs that don't fit ([#322](https://github.com/mikejhill/verdiclip/issues/322)) ([5ee669f](https://github.com/mikejhill/verdiclip/commit/5ee669f773f6ce47cb586967b8127a3614a6a37a))
+
+
+### Bug Fixes
+
+* **update:** keep the update window's width and center ([#321](https://github.com/mikejhill/verdiclip/issues/321)) ([57d8c78](https://github.com/mikejhill/verdiclip/commit/57d8c7829422821d929ca40c61560a2fb996e946))
+
 ## [1.20.0](https://github.com/mikejhill/verdiclip/compare/v1.19.0...v1.20.0) (2027-01-01)
 
 
