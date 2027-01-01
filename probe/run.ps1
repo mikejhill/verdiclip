@@ -32,4 +32,4 @@ foreach($n in 20,100){
   if($j.Length -lt 800){$j}
   Apps | % { Stop-Process -Id $_.ProcessId -Force -ea 0 }; Start-Sleep 3
 }
-Get-ChildItem $env:APPDATA,$env:LOCALAPPDATA -Recurse -Filter verdiclip.log -ea 0 | % { Get-Content $_ | Select-String 'WARN|ERROR' | Select-Object -First 15 }
+Get-ChildItem $env:APPDATA,$env:LOCALAPPDATA -Recurse -Filter verdiclip.log -ea 0 | % { Get-Content $_ | Select-String 'WARN|ERROR' | Select-Object -First 8 }
