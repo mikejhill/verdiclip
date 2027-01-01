@@ -48,7 +48,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QStackedWidget,
-    QTabWidget,
     QToolBar,
     QToolButton,
     QVBoxLayout,
@@ -78,6 +77,7 @@ from verdiclip.editor.chrome import (
 )
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
 from verdiclip.editor.contracts import CloseApproval, EditorOptions, WorkspaceOwner
+from verdiclip.editor.document_tabs import DocumentTabs
 from verdiclip.editor.icons import IconFactory
 from verdiclip.editor.overflow import OverflowRow
 from verdiclip.editor.page import DocumentPage, DocumentRecord
@@ -91,10 +91,12 @@ from verdiclip.editor.style_bar import (
     TextFit,
 )
 from verdiclip.editor.tab_bar import DocumentTabBar
+from verdiclip.editor.title_bar import TitleBar
 from verdiclip.editor.tools import TOOL_TYPES, Tool
 from verdiclip.exceptions import AppError, CodecError
 from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
+from verdiclip.platform.title_frame import FrameArea, title_frame
 from verdiclip.platform.touchpad import (
     DM_POINTERHITTEST,
     TouchpadGestures,
@@ -147,6 +149,15 @@ EMPTY_WINDOW_ACTIONS: Final = frozenset(
         "about",
     }
 )
+# What the title bar shows of the window's state
+TITLE_CHANGES: Final = frozenset(
+    {
+        QEvent.Type.ActivationChange,
+        QEvent.Type.PaletteChange,
+        QEvent.Type.WindowIconChange,
+        QEvent.Type.WindowStateChange,
+    }
+)
 EMPTY_HINT: Final = (
     "No image open. Capture a screenshot, open an image (Ctrl+O), or drop one here."
 )
@@ -187,10 +198,10 @@ class EditorWindow(QMainWindow):
         self._passive_presentations = 0
         self._close_reserved: tuple[DocumentRecord, ...] = ()
         self._approved_close: tuple[CloseApproval, ...] | None = None
-        self._tabs = QTabWidget(self)
         self._tab_bar = DocumentTabBar(self._sizes.tab, self._sizes.target)
-        self._tabs.setTabBar(self._tab_bar)
-        self._tabs.setDocumentMode(True)
+        self._tabs = DocumentTabs(self._tab_bar, self)
+        self._title_bar = TitleBar(self._tab_bar, self._sizes.tab)
+        self._title_frame = title_frame(self)
         self._tabs.setAccessibleName("Open captures")
         self._empty = QWidget()
         self._center = QStackedWidget(self)
@@ -228,10 +239,7 @@ class EditorWindow(QMainWindow):
         if not label.strip():
             raise ValueError("An application label must be nonempty")
         self._application_label = label
-        if self._page_ref is None:
-            self.setWindowTitle(label)
-        else:
-            self._refresh_chrome()
+        self._refresh_chrome()
 
     @property
     def workspace(self) -> WorkspaceOwner[EditorWindow]:
@@ -437,7 +445,7 @@ class EditorWindow(QMainWindow):
 
     def attach_page(self, page: DocumentPage, index: int) -> None:
         """Attach an existing page without cloning its session or pixels."""
-        inserted = self._tabs.insertTab(index, page, page.record.label)
+        inserted = self._tabs.insert_tab(index, page, page.record.label)
         page.changed.connect(self._page_changed)
         page.tool_changed.connect(self._page_changed)
         page.canvas.zoom_changed.connect(self._page_zoom_changed)
@@ -465,7 +473,7 @@ class EditorWindow(QMainWindow):
         page.canvas.enter_unhandled.disconnect(self._on_enter)
         page.canvas.menu_requested.disconnect(self._show_canvas_menu)
         page.canvas.editors.set_format_listener(None)
-        self._tabs.removeTab(index)
+        self._tabs.remove_tab(index)
         if not self._tabs.count():
             self._page_ref = None
         page.setParent(self._workspace.parking)
@@ -502,8 +510,8 @@ class EditorWindow(QMainWindow):
         ):
             self._touchpad.cancel()
         for index, page in enumerate(self.pages):
-            self._tabs.setTabText(index, page.record.label)
-            self._tabs.setTabToolTip(index, page.record.label)
+            self._tab_bar.setTabText(index, page.record.label)
+            self._tab_bar.setTabToolTip(index, page.record.label)
             state = (
                 "delivered"
                 if page.record.session.history.is_delivered
@@ -526,7 +534,7 @@ class EditorWindow(QMainWindow):
         if self._closing or self._workspace.transferring:
             return False
         if index < 0:
-            index = self._tabs.currentIndex()
+            index = self._tab_bar.currentIndex()
         if index < 0:
             # Ctrl+W in a window kept open with no tabs closes the window
             return self.close() if not self.pages else True
@@ -753,7 +761,7 @@ class EditorWindow(QMainWindow):
         self._build_menus()
         self._build_toolbars()
         self._build_status_bar()
-        self._tabs.currentChanged.connect(self._tab_changed)
+        self._tabs.tab_changed.connect(self._tab_changed)
         self._tab_bar.tabCloseRequested.connect(self.close_tab)
         self._tab_bar.context_requested.connect(self._tab_context)
         self._style_bar.style_changed.connect(self._on_style_changed)
@@ -1070,7 +1078,7 @@ class EditorWindow(QMainWindow):
         self._apply_chrome()
 
     def _build_top_row(self, actions: QToolBar) -> None:
-        """Put the menus, the style bar, and ``actions`` in one row.
+        """Put the menus, the style bar, and ``actions`` in a row under the title bar.
 
         The style bar fills the room between the others, so a tool without
         options leaves no empty row, and the image never moves for one with.
@@ -1092,7 +1100,13 @@ class EditorWindow(QMainWindow):
         row.addSpacing(MENU_GAP)
         row.addWidget(self._style_bar, 1)
         row.addWidget(actions)
-        self.setMenuWidget(self._top_row)
+        head = QWidget()
+        column = QVBoxLayout(head)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        column.addWidget(self._title_bar)
+        column.addWidget(self._top_row)
+        self.setMenuWidget(head)
 
     @override
     def menuBar(self) -> QMenuBar:
@@ -1237,6 +1251,8 @@ class EditorWindow(QMainWindow):
     def changeEvent(self, event: QEvent) -> None:
         """Redraw tool icons in the new ink color when the theme changes."""
         super().changeEvent(event)
+        if event.type() in TITLE_CHANGES and hasattr(self, "_title_bar"):
+            self._title_bar.refresh()
         if event.type() == QEvent.Type.PaletteChange and self._chrome_bars:
             self._apply_chrome()
 
@@ -1272,6 +1288,12 @@ class EditorWindow(QMainWindow):
     @override
     def event(self, event: QEvent) -> bool:
         """Track editor activation without treating popups/overlays as hosts."""
+        if event.type() == QEvent.Type.WinIdChange:
+            frame = getattr(self, "_title_frame", None)
+            if frame is not None and self.testAttribute(
+                Qt.WidgetAttribute.WA_WState_Created
+            ):
+                frame.adopt(int(self.winId()))
         if event.type() == QEvent.Type.WindowActivate and hasattr(self, "_workspace"):
             self._workspace.activated(self)
         if event.type() == QEvent.Type.WindowDeactivate and hasattr(self, "_tab_bar"):
@@ -1284,19 +1306,36 @@ class EditorWindow(QMainWindow):
         eventType: QByteArray | bytes | bytearray | memoryview,
         message: int,
     ) -> tuple[bool, int]:
-        """Move the image with two fingers on a touchpad."""
-        if self._touchpad is not None and eventType == b"windows_generic_MSG":
-            native = ctypes.wintypes.MSG.from_address(int(message))
-            if native.message == DM_POINTERHITTEST:
-                pointer = int(native.wParam) & 0xFFFF
-                page = self._page_ref
-                if (
-                    page is not None
-                    and is_touchpad(pointer)
-                    and page.canvas.takes_gestures
-                ):
-                    self._touchpad.begin(pointer, page.canvas)
+        """Draw the title bar, and move the image with two fingers on a touchpad."""
+        if eventType != b"windows_generic_MSG":
+            return False, 0
+        native = ctypes.wintypes.MSG.from_address(int(message))
+        if self._title_frame is not None:
+            answer = self._title_frame.handle(native)
+            if answer is not None:
+                return True, answer
+        if self._touchpad is not None and native.message == DM_POINTERHITTEST:
+            pointer = int(native.wParam) & 0xFFFF
+            page = self._page_ref
+            if page is not None and is_touchpad(pointer) and page.canvas.takes_gestures:
+                self._touchpad.begin(pointer, page.canvas)
         return False, 0
+
+    # TitleHost
+
+    def frame_area(self, x: float, y: float) -> FrameArea:
+        """Return what the title bar has at a spot in physical pixels."""
+        scale = self.devicePixelRatioF()
+        spot = QPoint(int(x / scale), int(y / scale))
+        return self._title_bar.area_at(self._title_bar.mapFrom(self, spot))
+
+    def show_maximize_state(self, *, hovered: bool, pressed: bool) -> None:
+        """Light the maximize button."""
+        self._title_bar.show_maximize_state(hovered=hovered, pressed=pressed)
+
+    def toggle_maximized(self) -> None:
+        """Maximize or restore the window."""
+        self._title_bar.toggle_maximized()
 
     def _delete_selected(self) -> None:
         self._session.delete_selected()
@@ -1315,18 +1354,18 @@ class EditorWindow(QMainWindow):
 
     def _cycle_tab(self, direction: int) -> None:
         if self._tabs.count():
-            self._tabs.setCurrentIndex(
-                (self._tabs.currentIndex() + direction) % self._tabs.count()
+            self._tab_bar.setCurrentIndex(
+                (self._tab_bar.currentIndex() + direction) % self._tabs.count()
             )
 
     def _activate_number(self, number: int) -> None:
         index = self._tabs.count() - 1 if number == LAST_TAB_NUMBER else number - 1
         if 0 <= index < self._tabs.count():
-            self._tabs.setCurrentIndex(index)
+            self._tab_bar.setCurrentIndex(index)
 
     def _move_tab(self, direction: int) -> None:
         self._workspace.move(
-            self, self._page, self, self._tabs.currentIndex() + direction
+            self, self._page, self, self._tab_bar.currentIndex() + direction
         )
 
     @override
@@ -1589,6 +1628,7 @@ class EditorWindow(QMainWindow):
         self._show_document_chrome(shown=self._page_ref is not None)
         if self._page_ref is None:
             self.setWindowTitle(self._application_label)
+            self._title_bar.show_title(self._application_label)
             self._hint.setText(EMPTY_HINT)
             self._show_options(FieldLabels(), Style())
             for label in (self._position, self._size, self._zoom):
@@ -1603,8 +1643,10 @@ class EditorWindow(QMainWindow):
         self._actions["undo"].setText(f"&Undo {history.undo_text}".strip())
         self._actions["redo"].setText(f"&Redo {history.redo_text}".strip())
         name = self._saved_path.name if self._saved_path is not None else self._title
-        marker = "" if history.is_delivered else " •"
-        self.setWindowTitle(f"{name}{marker} — {self._application_label}")
+        marker = "" if history.is_delivered else "• "
+        # Shown by the taskbar and Alt+Tab; in the window, the tabs say it
+        self.setWindowTitle(f"{marker}{name} - {self._application_label}")
+        self._title_bar.show_title("")
         crop = self._session.document.crop
         self._size.setText(f"{int(crop.width)} × {int(crop.height)} px")  # noqa: RUF001
         self._refresh_zoom()

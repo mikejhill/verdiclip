@@ -52,7 +52,12 @@ what is legible. Outlines have light gaps between their dashes for that reason.
 
 ## Where things go
 
-- **Editor:** one top row holds the menus, then the active tool's options, then
+- **Title bar:** the editor draws its own, which holds the tabs, so the current
+  image's name isn't shown twice and no row is spent on a title. Windows still runs
+  the frame (`platform/title_frame.py`), so the window snaps, resizes, and casts a
+  shadow like any other. Its buttons have the size, shapes, and red of Windows' own.
+  Dialogs keep the standard title bar.
+- **Editor:** the row under the title bar holds the menus, then the active tool's options, then
   Copy image at the right end. Options have no row of their own, which would be
   empty for some tools. Tools run down the left. The rows are compact, because
   every pixel they take is taken from the image. Icons with tooltips, not text
