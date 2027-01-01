@@ -207,6 +207,9 @@ def test_a_sliver_cropped_from_the_far_edge_shows_the_image(
     window.session.document.restore(DocumentState(image, crop, ()))
     window.canvas.set_zoom(0.1)
     assert _stray_edge_pixels(window) == []
+    shot = window.canvas.viewport().grab().toImage()
+    corner = window.canvas.origin() * shot.devicePixelRatio()
+    assert shot.pixelColor(corner.toPoint()) == FILL  # Where clicks expect it
 
 
 @pytest.mark.parametrize("start", [5, 15, 25])

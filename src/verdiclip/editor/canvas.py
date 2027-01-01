@@ -411,11 +411,18 @@ class CanvasView(QAbstractScrollArea):
         # Rounding the image's size changes its scale a little; use the result,
         # or a crop would end beside the pixel column it ends at in the image
         scale_x, scale_y = shown_across / across, shown_down / down
-        left = nearest(corner.x()) - nearest(crop.x * scale_x)
-        top = nearest(corner.y()) - nearest(crop.y * scale_y)
-        # A sliver at the far edge still gets a pixel, and one inside the image
-        x = min(nearest(rect.x * scale_x), shown_across - 1)
-        y = min(nearest(rect.y * scale_y), shown_down - 1)
+
+        def start(of: Rect) -> tuple[int, int]:
+            # A sliver at the far edge gets a pixel too, and one inside the image
+            return (
+                min(nearest(of.x * scale_x), shown_across - 1),
+                min(nearest(of.y * scale_y), shown_down - 1),
+            )
+
+        x, y = start(rect)
+        crop_x, crop_y = start(crop)
+        left = nearest(corner.x()) - crop_x
+        top = nearest(corner.y()) - crop_y
         width = max(1, nearest((rect.x + rect.width) * scale_x) - x)
         height = max(1, nearest((rect.y + rect.height) * scale_y) - y)
         from_screen, _ = to_screen.inverted()
