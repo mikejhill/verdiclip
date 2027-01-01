@@ -124,6 +124,8 @@ def test_menu_button_opens_every_command(qtbot: QtBot, bar: Bar) -> None:
         "Settings…",
         "Help",
         "Close",
+        "Close other tabs",
+        "Close all tabs",
     ]
     letters = [
         a.text()[a.text().index("&") + 1].lower() for a in menu.actions() if a.text()
