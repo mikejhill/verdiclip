@@ -2084,6 +2084,36 @@ class TestUpdates:
         if snapshot_dir is not None:
             box.grab().save(str(snapshot_dir / f"{theme}-update-{latest}-result.png"))
 
+    @pytest.mark.parametrize("latest", ["0.10.0", "0.11.0"])
+    def test_check_window_keeps_its_width_and_place_for_the_result(
+        self, make_app: AppFactory, updates: Updates, latest: str
+    ) -> None:
+        """UX-TRY-11: the result replaces the progress without moving the window."""
+        updates.feed.deferred = True
+        app = make_app(updater=updates.updater)
+        app.controller.tray.action("update").trigger()
+        box = self.status()
+        before = box.geometry()
+        updates.feed.fetched.emit(latest)
+        after = box.geometry()
+        assert after.width() == before.width(), "The result must not change the width"
+        assert (after.center() - before.center()).manhattanLength() <= 1
+
+    def test_check_window_grows_around_its_center(
+        self, make_app: AppFactory, updates: Updates
+    ) -> None:
+        """UX-TRY-11: a long error enlarges the window evenly, wherever it is."""
+        updates.feed.deferred = True
+        app = make_app(updater=updates.updater)
+        app.controller.tray.action("update").trigger()
+        box = self.status()
+        box.move(box.pos() + QPoint(40, 30))
+        before = box.geometry()
+        updates.feed.failed.emit("Network unavailable. " * 30)
+        after = box.geometry()
+        assert after.height() > before.height(), "The long error must need more room"
+        assert (after.center() - before.center()).manhattanLength() <= 2
+
     def test_manual_failure_releases_progress_and_allows_retry(
         self,
         make_app: AppFactory,

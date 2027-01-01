@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QFileDialog,
+    QLabel,
     QMessageBox,
     QSystemTrayIcon,
     QWidget,
@@ -78,6 +79,8 @@ NOTIFY_MS: Final = 4000
 FIRST_CHECK_MS: Final = 60_000  # Let sign-in settle before the first check
 CHECK_INTERVAL_MS: Final = 6 * 60 * 60 * 1000
 IDLE_RETRY_MS: Final = 5 * 60 * 1000
+# Wide enough that Qt wraps every message of the update window to one width
+UPDATE_STATUS_TEXT_WIDTH: Final = 460
 
 
 @dataclass(frozen=True, slots=True)
@@ -1009,7 +1012,12 @@ class AppController(QObject):
             self._update_status.setWindowIcon(self._icon)
             self._update_status.setTextFormat(Qt.TextFormat.PlainText)
             self._update_status.buttonClicked.connect(self._on_update_status_button)
+            label = cast(
+                "QLabel", self._update_status.findChild(QLabel, "qt_msgbox_label")
+            )
+            label.setMinimumWidth(UPDATE_STATUS_TEXT_WIDTH)
         box = self._update_status
+        center = box.geometry().center() if box.isVisible() else None
         for button in box.buttons():
             # removeButton() unparents it: hide first or it shows as a window.
             button.hide()
@@ -1034,6 +1042,9 @@ class AppController(QObject):
                 else QMessageBox.StandardButton.Ok
             )
         box.show()
+        if center is not None:
+            # Qt resizes from the top left, so a longer message would shift it.
+            box.move(box.pos() + center - box.geometry().center())
         box.raise_()
         box.activateWindow()
 
