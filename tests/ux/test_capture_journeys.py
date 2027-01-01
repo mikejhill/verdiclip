@@ -414,6 +414,64 @@ class TestMagnifier:
         assert shown.pixelColor(cell - 1, 130) == gray
         assert shown.pixelColor(cell + 4, 130) == gray
 
+    @pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 3.0])
+    def test_guides_and_reticle_keep_their_shape_as_the_cursor_steps(
+        self, scale: float
+    ) -> None:
+        """UX-CAP-06: at any scale, every cursor pixel draws the same picture."""
+        gray = QColor(128, 128, 128)
+        physical = Rect(0, 0, 1200, 900)
+        desktop = QImage(1200, 900, QImage.Format.Format_RGB32)
+        desktop.fill(gray)
+        logical = Rect(0, 0, round(1200 / scale), round(900 / scale))
+        overlay = SelectionOverlay(
+            ScreenGeometry("only", logical, physical, scale),
+            QGuiApplication.primaryScreen(),
+            FrozenScreen(desktop, physical),
+            [],
+            show_magnifier=True,
+        )
+        zoom = round(4 * scale)
+        loupes = []
+        for step in range(8):
+            x, y = 301 + step, 203 + step
+            overlay.shared.move_to(Point(x, y))
+            shown = QImage(1200, 900, QImage.Format.Format_RGB32)
+            shown.setDevicePixelRatio(scale)
+            overlay.render(shown)
+
+            dimmed = shown.pixelColor(20, 20)
+            columns = {
+                i
+                for i in range(x - 9, x + 10)
+                for j in range(20, 60)
+                if shown.pixelColor(i, j) != dimmed
+            }
+            rows = {
+                j
+                for j in range(y - 9, y + 10)
+                for i in range(20, 60)
+                if shown.pixelColor(i, j) != dimmed
+            }
+            assert (columns, rows) == ({x}, {y})
+
+            # Inside the white frame, above the coordinates
+            inset = round(6 * scale)
+            side = 31 * zoom - 2 * inset
+            corner = round(24 * scale) + inset
+            loupe = shown.copy(x + corner, y + corner, side, side)
+            assert loupe == loupe.flipped(
+                Qt.Orientation.Horizontal | Qt.Orientation.Vertical
+            )
+            middle = side // 2
+            across = [loupe.pixelColor(middle, j) == gray for j in range(side)]
+            clear = across[middle - zoom // 2 : middle - zoom // 2 + zoom]
+            assert clear == [True] * zoom  # The cursor pixel is not covered
+            loupes.append(loupe)
+        overlay.close()
+
+        assert all(loupe == loupes[0] for loupe in loupes)
+
 
 class TestWindowPicking:
     """Clicking windows on the overlay."""
