@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.1](https://github.com/mikejhill/verdiclip/compare/v1.22.0...v1.22.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **shell:** bring the window forward when a file is opened from Explorer ([#330](https://github.com/mikejhill/verdiclip/issues/330)) ([cca29ea](https://github.com/mikejhill/verdiclip/commit/cca29ea34c666a1d5cc0a8aef7bb0f82e1a4390b))
+
 ## [1.22.0](https://github.com/mikejhill/verdiclip/compare/v1.21.0...v1.22.0) (2027-01-01)
 
 
