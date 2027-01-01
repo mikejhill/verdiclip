@@ -181,3 +181,32 @@ def test_launch_starts_when_the_lock_cannot_be_created(
     assert not instance.forward_or_claim([])
     assert "Could not create the instance lock" in caplog.text
     instance.close()
+
+
+@pytest.mark.parametrize("accepted", [True, False])
+def test_launch_hands_over_the_foreground_before_it_sends_its_files(
+    qtbot: QtBot, monkeypatch: pytest.MonkeyPatch, *, accepted: bool
+) -> None:
+    """UX-TRY-07: the running app may come to the front once it has the files."""
+    monkeypatch.setattr(instance_module, "ACK_POLL_MS", 10)
+    monkeypatch.setattr(instance_module, "ACK_TIMEOUT_S", 0.0)
+    name = unique_name()
+    primary, launch = SingleInstance(name), SingleInstance(name)
+    assert not primary.forward_or_claim([])
+    assert primary.listen()
+    received: list[list[str]] = []
+    primary.message_received.connect(received.append)
+    pipes: list[int] = []
+
+    def hand_over(pipe: int) -> bool:
+        pipes.append(pipe)
+        qtbot.wait(50)  # The app would have read anything already sent
+        assert received == []
+        return accepted
+
+    monkeypatch.setattr(instance_module, "let_pipe_server_take_foreground", hand_over)
+    assert launch.forward(["one.png"])
+    assert len(pipes) == 1
+    assert pipes[0] not in {0, -1}
+    qtbot.waitUntil(lambda: received == [["one.png"]])
+    primary.close()
