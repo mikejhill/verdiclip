@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.18.1](https://github.com/mikejhill/verdiclip/compare/v1.18.0...v1.18.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **capture:** keep the background out of window capture edges ([#314](https://github.com/mikejhill/verdiclip/issues/314)) ([84218ef](https://github.com/mikejhill/verdiclip/commit/84218ef47241081c82bb415d6004f4e0247b3dbb))
+* **capture:** keep the guide lines and reticle steady at fractional scales ([#313](https://github.com/mikejhill/verdiclip/issues/313)) ([39917ae](https://github.com/mikejhill/verdiclip/commit/39917ae773f8bc471b18db71f1055e64fc8b7144))
+* **editor:** let touchpad panning follow the fingers in any direction ([#311](https://github.com/mikejhill/verdiclip/issues/311)) ([b39b92c](https://github.com/mikejhill/verdiclip/commit/b39b92c14f010f41aa44706e8191f13e4d1f0710))
+
 ## [1.18.0](https://github.com/mikejhill/verdiclip/compare/v1.17.2...v1.18.0) (2026-12-31)
 
 
