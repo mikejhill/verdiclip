@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from PySide6.QtCore import QPoint
-from PySide6.QtGui import QColor, QImage
+from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
@@ -206,6 +206,26 @@ def test_a_sliver_cropped_from_the_far_edge_shows_the_image(
     window = _open(qtbot, image)
     window.session.document.restore(DocumentState(image, crop, ()))
     window.canvas.set_zoom(0.1)
+    assert _stray_edge_pixels(window) == []
+
+
+@pytest.mark.parametrize("zoom", [3.3, 3.7, 4.0, 5.55])
+@pytest.mark.parametrize(
+    "crop", [Rect(0, 0, 95, 95), Rect(7, 9, 88, 86)], ids=["corner", "inside"]
+)
+def test_no_pixels_from_outside_the_crop_show(
+    qapp: QApplication, qtbot: QtBot, zoom: float, crop: Rect
+) -> None:
+    """The crop ends between the same two image pixels on screen as in the image."""
+    del qapp
+    image = QImage(101, 101, QImage.Format.Format_RGB32)
+    image.fill(QColor(0, 255, 0))
+    painter = QPainter(image)
+    painter.fillRect(crop.x, crop.y, crop.width, crop.height, FILL)
+    painter.end()
+    window = _open(qtbot, image)
+    window.session.document.restore(DocumentState(image, crop, ()))
+    window.canvas.set_zoom(zoom)
     assert _stray_edge_pixels(window) == []
 
 

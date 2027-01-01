@@ -395,15 +395,20 @@ class CanvasView(QAbstractScrollArea):
         to_screen = painter.deviceTransform()
         scale = self._zoom * to_screen.m11()
         corner = to_screen.map(self.origin())
-        left = round(corner.x()) - round(crop.x * scale)
-        top = round(corner.y()) - round(crop.y * scale)
+        across = self._pixmap.width()
+        down = self._pixmap.height()
+        shown_across = max(1, round(across * scale))
+        shown_down = max(1, round(down * scale))
+        # Rounding the image's size changes its scale a little; use the result,
+        # or a crop would end beside the pixel column it ends at in the image
+        scale_x, scale_y = shown_across / across, shown_down / down
+        left = round(corner.x()) - round(crop.x * scale_x)
+        top = round(corner.y()) - round(crop.y * scale_y)
         # A sliver at the far edge still gets a pixel, and one inside the image
-        last_x = max(1, round(self._pixmap.width() * scale)) - 1
-        last_y = max(1, round(self._pixmap.height() * scale)) - 1
-        x = min(round(rect.x * scale), last_x)
-        y = min(round(rect.y * scale), last_y)
-        width = max(1, round((rect.x + rect.width) * scale) - x)
-        height = max(1, round((rect.y + rect.height) * scale) - y)
+        x = min(round(rect.x * scale_x), shown_across - 1)
+        y = min(round(rect.y * scale_y), shown_down - 1)
+        width = max(1, round((rect.x + rect.width) * scale_x) - x)
+        height = max(1, round((rect.y + rect.height) * scale_y) - y)
         from_screen, _ = to_screen.inverted()
         return from_screen.mapRect(QRectF(left + x, top + y, width, height))
 
