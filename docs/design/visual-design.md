@@ -66,8 +66,8 @@ what is legible. Outlines have light gaps between their dashes for that reason.
   Controls that don't fit go in a card that opens over the canvas from the end of
   their bar, with an outline edge so it reads as separate.
 - **Tabs:** the current one is a 28 px box in a 36 px strip, tinted like the active
-  tool and outlined in a fainter accent. Tabs hug their names, and gaps part them,
-  not lines. In a full strip they shrink together, then scroll under a fade, with
+  tool and outlined in a fainter accent. Tabs hug their names. A thin line
+  parts two inactive ones; the current one's box needs none. In a full strip they shrink together, then scroll under a fade, with
   one `⌄` button that lists them all (`editor/tab_strip.py`).
 - **Settings:** sections in a sidebar, options in cards.
 - **Tray menu:** every entry has an icon; editor menus show icons only for tools,

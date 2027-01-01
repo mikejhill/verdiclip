@@ -46,6 +46,7 @@ _NAME_GAP: Final = 4
 _CLOSE_INSET: Final = 8
 _GAP: Final = 3  # On each side of a tab, so 6 between two
 _MARGIN: Final = 4  # Above and below a tab
+_LINE_INSET: Final = 10  # Above and below a line between tabs
 _OUTLINE_ALPHA: Final = 120
 _HOVER_ALPHA: Final = 18
 _OPAQUE: Final = 255
@@ -360,6 +361,8 @@ class DocumentTabBar(QTabBar):
             chrome = ChromeStyle(self.palette())
             for index in range(self.count()):
                 self._paint_tab(painter, index, chrome)
+                if index and self.currentIndex() not in {index - 1, index}:
+                    self._paint_line(painter, index, chrome)
             if self._insertion >= 0 and self.count():
                 rectangle = self.tabRect(min(self._insertion, self.count() - 1))
                 x = (
@@ -396,6 +399,13 @@ class DocumentTabBar(QTabBar):
             )
             if button.pos() != spot:
                 button.move(spot)
+
+    def _paint_line(self, painter: QPainter, index: int, chrome: ChromeStyle) -> None:
+        """Set a tab off from the one before it; the current one's box does both."""
+        rect = QRectF(self.tabRect(index)).adjusted(0, _LINE_INSET, 0, -_LINE_INSET)
+        line = _snapped(painter, rect)
+        line.setWidth(_hairline(painter))
+        painter.fillRect(line, chrome.area_line)
 
     def _paint_tab(self, painter: QPainter, index: int, chrome: ChromeStyle) -> None:
         """Draw one tab; the current one is a tinted, outlined box."""
