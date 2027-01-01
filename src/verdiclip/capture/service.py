@@ -20,6 +20,7 @@ from verdiclip.capture.overlay import (
     SelectionOverlay,
     SharedSelection,
     WindowTarget,
+    take_foreground,
 )
 from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.geometry import Point, Rect
@@ -107,8 +108,10 @@ class CaptureService(QObject):
         *,
         show_magnifier: bool = True,
         gestures: ClickGestures | None = None,
+        take_foreground: Callable[[int], bool] = take_foreground,
     ) -> None:
         super().__init__()
+        self._take_foreground = take_foreground
         self._gestures = gestures if gestures is not None else ClickGestures()
         self._screens = screens
         self._windows = windows
@@ -540,12 +543,8 @@ class CaptureService(QObject):
 
     def _activate_under_cursor(self) -> None:
         """Give keyboard focus to the overlay under the mouse."""
+        if not self._overlays:
+            return
         pos = QCursor.pos()
-        for overlay in self._overlays:
-            if overlay.geometry().contains(pos):
-                overlay.raise_()
-                overlay.activateWindow()
-                overlay.setFocus()
-                return
-        if self._overlays:
-            self._overlays[0].activateWindow()
+        under = (o for o in self._overlays if o.geometry().contains(pos))
+        next(under, self._overlays[0]).take_focus(self._take_foreground)
