@@ -1015,7 +1015,9 @@ class AppController(QObject):
             label = cast(
                 "QLabel", self._update_status.findChild(QLabel, "qt_msgbox_label")
             )
-            label.setMinimumWidth(UPDATE_STATUS_TEXT_WIDTH)
+            # Half the screen leaves room for the icon and margins on a narrow one
+            half = self._update_status.screen().availableGeometry().width() // 2
+            label.setMinimumWidth(min(UPDATE_STATUS_TEXT_WIDTH, half))
         box = self._update_status
         before = box.geometry() if box.isVisible() else None
         for button in box.buttons():
