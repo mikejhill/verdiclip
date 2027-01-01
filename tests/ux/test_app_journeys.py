@@ -2114,6 +2114,25 @@ class TestUpdates:
         assert after.height() > before.height(), "The long error must need more room"
         assert (after.center() - before.center()).manhattanLength() <= 2
 
+    @pytest.mark.parametrize("edge", ["top", "bottom"])
+    def test_check_window_grows_within_the_screen(
+        self, make_app: AppFactory, updates: Updates, edge: str
+    ) -> None:
+        """UX-TRY-11: growing beside a screen edge keeps the whole window in reach."""
+        updates.feed.deferred = True
+        app = make_app(updater=updates.updater)
+        app.controller.tray.action("update").trigger()
+        box = self.status()
+        screen = box.screen().availableGeometry()
+        frame = box.frameGeometry()
+        box.move(
+            frame.left(),
+            screen.top() if edge == "top" else screen.bottom() + 1 - frame.height(),
+        )
+        updates.feed.failed.emit("Network unavailable. " * 30)
+        assert box.frameGeometry().height() > frame.height(), "It must have grown"
+        assert screen.contains(box.frameGeometry())
+
     def test_manual_failure_releases_progress_and_allows_retry(
         self,
         make_app: AppFactory,

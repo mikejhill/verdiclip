@@ -1017,7 +1017,7 @@ class AppController(QObject):
             )
             label.setMinimumWidth(UPDATE_STATUS_TEXT_WIDTH)
         box = self._update_status
-        center = box.geometry().center() if box.isVisible() else None
+        before = box.geometry() if box.isVisible() else None
         for button in box.buttons():
             # removeButton() unparents it: hide first or it shows as a window.
             button.hide()
@@ -1042,9 +1042,20 @@ class AppController(QObject):
                 else QMessageBox.StandardButton.Ok
             )
         box.show()
-        if center is not None:
+        if before is not None and box.size() != before.size():
             # Qt resizes from the top left, so a longer message would shift it.
-            box.move(box.pos() + center - box.geometry().center())
+            frame = box.frameGeometry()
+            frame.translate(before.center() - box.geometry().center())
+            # Near a screen edge, keep the title bar and message in reach.
+            screen = box.screen().availableGeometry()
+            box.move(
+                max(
+                    screen.left(), min(frame.left(), screen.right() + 1 - frame.width())
+                ),
+                max(
+                    screen.top(), min(frame.top(), screen.bottom() + 1 - frame.height())
+                ),
+            )
         box.raise_()
         box.activateWindow()
 
