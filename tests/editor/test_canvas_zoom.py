@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
 from verdiclip.document.document import Document, DocumentState
+from verdiclip.editor import canvas as canvas_module
 from verdiclip.editor.canvas import PIXEL_GRID_SCALE, smooth_pixmap_scale
 from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.session import EditorSession
@@ -131,3 +132,74 @@ def test_reduced_copy_is_rebuilt_after_the_image_changes(
     document.restore(DocumentState(white, Rect(0, 0, SIZE * 2, SIZE * 2), ()))
     row = _image_row(window, 0.25)
     assert all(level > 245 for level in row)
+
+
+FILL = QColor(255, 0, 255)
+CHECKER = QColor(0, 255, 0)  # Unlike the grey backdrop and its shadow
+EDGE_ZOOMS = [0.33, 0.56, 0.78, 0.9, 1.0, 1.25, 1.37, 2.5, 3.3]
+
+
+@pytest.fixture
+def green_checker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Paint the checkerboard in a color nothing else on the canvas has."""
+    monkeypatch.setattr(canvas_module, "CHECKER_LIGHT", CHECKER)
+    monkeypatch.setattr(canvas_module, "CHECKER_DARK", CHECKER)
+
+
+def _is_stray(color: QColor) -> bool:
+    """Return whether ``color`` has checkerboard or only part of the image in it."""
+    tint = min(color.red(), color.blue()) - color.green()
+    return color != FILL and abs(tint) > 8
+
+
+def _stray_edge_pixels(window: EditorWindow) -> list[str]:
+    """Return blended or checkerboard pixels on the lines through the image."""
+    canvas = window.canvas
+    # The whole window, so that the canvas sits at its real offset
+    shot = window.grab().toImage()
+    ratio = shot.devicePixelRatio()
+    corner = canvas.viewport().mapTo(window, QPoint(0, 0))
+    view = canvas.rect_to_view(window.session.document.crop)
+    middle = view.center() + corner.toPointF()
+    left, top = round(corner.x() * ratio), round(corner.y() * ratio)
+    right = left + int(canvas.viewport().width() * ratio)
+    bottom = top + int(canvas.viewport().height() * ratio)
+    row, column = round(middle.y() * ratio), round(middle.x() * ratio)
+    line = [QPoint(x, row) for x in range(left, right)]
+    line += [QPoint(column, y) for y in range(top, bottom)]
+    colors = [shot.pixelColor(point) for point in line]
+    assert FILL in colors
+    return [c.name() for c in colors if _is_stray(c)]
+
+
+@pytest.mark.usefixtures("green_checker")
+@pytest.mark.parametrize("zoom", EDGE_ZOOMS)
+@pytest.mark.parametrize(
+    "crop", [Rect(0, 0, 157, 151), Rect(31, 23, 101, 97)], ids=["whole", "cropped"]
+)
+def test_no_checkerboard_shows_at_the_edges_of_an_opaque_image(
+    qapp: QApplication, qtbot: QtBot, zoom: float, crop: Rect
+) -> None:
+    """UX-NAV-09: the image ends on a whole screen pixel, with nothing behind it."""
+    del qapp
+    image = QImage(157, 151, QImage.Format.Format_RGB32)
+    image.fill(FILL)
+    window = _open(qtbot, image)
+    window.session.document.restore(DocumentState(image, crop, ()))
+    window.canvas.set_zoom(zoom)
+    assert _stray_edge_pixels(window) == []
+
+
+@pytest.mark.usefixtures("green_checker")
+def test_checkerboard_still_shows_through_transparent_pixels(
+    qapp: QApplication, qtbot: QtBot
+) -> None:
+    """See-through parts of an image keep their checkerboard."""
+    del qapp
+    image = QImage(SIZE, SIZE, QImage.Format.Format_ARGB32)
+    image.fill(QColor(0, 0, 0, 0))
+    window = _open(qtbot, image)
+    window.canvas.set_zoom(0.56)
+    shot = window.canvas.viewport().grab().toImage()
+    center = window.canvas.rect_to_view(window.session.document.crop).center()
+    assert shot.pixelColor((center * shot.devicePixelRatio()).toPoint()) == CHECKER

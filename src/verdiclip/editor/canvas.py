@@ -364,35 +364,55 @@ class CanvasView(QAbstractScrollArea):
         """Paint the cropped image with annotations in image coordinates."""
         doc = self._session.document
         crop = doc.crop
-        crop_view = self.rect_to_view(crop)
-        self._paint_shadow(painter, crop_view)
-        painter.fillRect(crop_view, self._checker_brush())
+        area = self._on_screen_pixels(painter, crop)
+        self._paint_shadow(painter, area)
+        painter.fillRect(area, self._checker_brush())
         painter.save()
-        painter.setClipRect(crop_view)
-        o = self.origin()
-        painter.translate(o)
+        painter.setClipRect(area)
+        self._paint_pixmap(painter)
+        painter.translate(area.topLeft())
         painter.scale(self._zoom, self._zoom)
         painter.translate(-crop.x, -crop.y)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        self._paint_pixmap(painter)
         shown = self._displayed(doc.visible_annotations)
         self._renderer.paint_all(painter, doc.image, shown)
         if self._tool is not None:
             self._renderer.paint_all(painter, doc.image, self._tool.preview)
         painter.restore()
 
+    def _on_screen_pixels(self, painter: QPainter, rect: Rect) -> QRectF:
+        """Map an image rectangle to the viewport, ending on whole screen pixels.
+
+        An edge partway through a screen pixel would let the checkerboard show
+        through it as a thin line (UX-NAV-09). Every rectangle is measured from
+        the image's own corner, so edges that match in the image match here.
+        """
+        crop = self._session.document.crop
+        to_screen = painter.deviceTransform()
+        scale = self._zoom * to_screen.m11()
+        corner = to_screen.map(self.origin())
+        left = round(corner.x()) - round(crop.x * scale)
+        top = round(corner.y()) - round(crop.y * scale)
+        x, y = round(rect.x * scale), round(rect.y * scale)
+        width = max(1, round((rect.x + rect.width) * scale) - x)
+        height = max(1, round((rect.y + rect.height) * scale) - y)
+        from_screen, _ = to_screen.inverted()
+        return from_screen.mapRect(QRectF(left + x, top + y, width, height))
+
     def _paint_pixmap(self, painter: QPainter) -> None:
         """Draw the base image: sharp at whole scales, else smooth (UX-NAV-07)."""
-        device_scale = self._zoom * self.viewport().devicePixelRatioF()
+        device_scale = self._zoom * painter.deviceTransform().m11()
         smooth = smooth_pixmap_scale(device_scale)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
+        source = self._pixmap
+        target = self._on_screen_pixels(
+            painter, Rect(0, 0, source.width(), source.height())
+        )
         if device_scale >= 1.0 or self._pinch is not None:  # No time while zooming
-            painter.drawPixmap(QPointF(0, 0), self._pixmap)
+            painter.drawPixmap(target, source, QRectF(source.rect()))
             return
         # Bilinear sampling skips source pixels when shrinking, so text breaks
         # up; draw an area-averaged copy at the screen size instead
-        source = self._pixmap
-        target = QRectF(0, 0, source.width(), source.height())
         reduced = self._reduced_pixmap(device_scale)
         painter.drawPixmap(target, reduced, QRectF(reduced.rect()))
 
@@ -452,7 +472,7 @@ class CanvasView(QAbstractScrollArea):
         frame_view = self.rect_to_view(frame)
         dims = self._tool is not None and self._tool.dims_outside_frame
         if dims:
-            crop_view = self.rect_to_view(self._session.document.crop)
+            crop_view = self._on_screen_pixels(painter, self._session.document.crop)
             painter.save()
             painter.setClipRect(crop_view)
             for part in self._outside(crop_view, frame_view):

@@ -151,6 +151,7 @@ no difference.
 | UX-NAV-07 | Right-click the image, or the menu key | On an annotation, it is selected and a menu offers Edit text (if it holds text), Copy, Delete, and restacking. Elsewhere the menu offers Paste, Select all, and zoom to fit. An annotation already in the selection keeps the whole selection. The menu key opens the menu for the selection. |
 | UX-NAV-08 | Touchpad, two fingers on the image | It moves as in a Chromium browser. Moving them pans in any direction, pixel for pixel, and a flick glides to a stop. Spreading or closing them zooms continuously, keeping the image point under the cursor there. A gesture that has begun to zoom does not pan. With `Ctrl` or `Shift` held, two fingers act like the wheel. |
 | UX-NAV-07 | Any zoom level | Text in the image looks even. Whole-number screen scales (100%, 200%, …) and scales of 300% and up show hard pixel edges; other scales are smoothed, and zoomed-out views average pixels instead of dropping them. Screen scaling counts: 100% zoom on a 150% display is smoothed. |
+| UX-NAV-09 | Any zoom level and screen scaling | The image ends on a whole screen pixel. The checkerboard shows only through see-through pixels, never as a thin line along an edge. |
 
 ## Editor: tools
 
