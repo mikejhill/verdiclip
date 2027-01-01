@@ -222,6 +222,12 @@ class SettingsDialog(QDialog):
         self._keep_empty = QCheckBox(
             "Keep the editor window open after its last tab closes"
         )
+        self._allow_duplicates = QCheckBox(
+            "Allow the same file to be open in more than one tab"
+        )
+        self._allow_duplicates.setToolTip(
+            "Off: opening a file that is already open shows its tab."
+        )
         self._init_general_controls()
         self._buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok
@@ -314,6 +320,7 @@ class SettingsDialog(QDialog):
                 font_size=self._font_size.value(),
                 confirm_unsaved_close=self._confirm_close.isChecked(),
                 keep_window_open_when_empty=self._keep_empty.isChecked(),
+                allow_duplicate_files=self._allow_duplicates.isChecked(),
                 touch_controls=TouchControls(self._touch_controls.currentData()),
             ),
             appearance=AppearanceSettings(theme=Theme(self._theme.currentData())),
@@ -795,11 +802,13 @@ class SettingsDialog(QDialog):
         form.addRow("Font size", self._font_size)
         touch, touch_form = self._card("Touch")
         touch_form.addRow("Large touch controls", self._touch_controls)
+        opening = QGroupBox("Opening")
+        QVBoxLayout(opening).addWidget(self._allow_duplicates)
         closing = QGroupBox("Closing")
         closing_layout = QVBoxLayout(closing)
         closing_layout.addWidget(self._confirm_close)
         closing_layout.addWidget(self._keep_empty)
-        return self._stack(style, touch, closing)
+        return self._stack(style, touch, opening, closing)
 
     # Behavior
 
@@ -839,6 +848,7 @@ class SettingsDialog(QDialog):
         self._font_size.setValue(settings.editor.font_size)
         self._confirm_close.setChecked(settings.editor.confirm_unsaved_close)
         self._keep_empty.setChecked(settings.editor.keep_window_open_when_empty)
+        self._allow_duplicates.setChecked(settings.editor.allow_duplicate_files)
         self._touch_controls.setCurrentIndex(
             self._touch_controls.findData(settings.editor.touch_controls.value)
         )

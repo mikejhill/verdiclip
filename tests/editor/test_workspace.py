@@ -1697,3 +1697,58 @@ def test_empty_window_that_cannot_be_shown_is_retired(
 
     assert workspace.windows == ()
     assert not workspace._presentation_timer.isActive()
+
+
+def test_showing_a_file_recovers_its_document_from_parking(
+    workspace: Workspace,
+    sample_image: QImage,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """UX-TAB-12: reopening a file whose view was lost shows it or says why not."""
+    host = open_document(workspace, sample_image, tmp_path)
+    page = host.pages[0]
+    page.record.saved_path = tmp_path / "shot.png"
+    host.take_page(page)
+    found = workspace.document_for(tmp_path / "shot.png")
+    assert found is page.record
+    attach = EditorWindow.attach_page
+
+    def fail(*_args: object) -> None:
+        raise ValueError("View could not be attached")
+
+    monkeypatch.setattr(EditorWindow, "attach_page", fail)
+    with pytest.raises(ValueError, match=RECOVER_TEXT):
+        workspace.show_document(found)
+    monkeypatch.setattr(EditorWindow, "attach_page", attach)
+
+    shown = workspace.show_document(found)
+
+    assert shown.pages == (page,)
+    assert workspace.documents == (page.record,)
+
+
+def test_missing_files_are_compared_by_path(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
+) -> None:
+    """UX-TAB-12: a deleted or unreachable file is recognized by its path."""
+    record = open_document(workspace, sample_image, tmp_path).pages[0].record
+    record.saved_path = tmp_path / "shot.png"
+
+    assert workspace.document_for(tmp_path / "sub" / ".." / "shot.png") is record
+    assert workspace.document_for(tmp_path / "other.png") is None
+
+
+def test_files_are_compared_by_identity_not_name(
+    workspace: Workspace, sample_image: QImage, tmp_path: Path
+) -> None:
+    """UX-TAB-12: a hard link is the same file; an identical copy isn't."""
+    shot, link, copy = (tmp_path / n for n in ("shot.png", "link.png", "copy.png"))
+    shot.write_bytes(b"pixels")
+    link.hardlink_to(shot)
+    copy.write_bytes(b"pixels")
+    record = open_document(workspace, sample_image, tmp_path).pages[0].record
+    record.saved_path = shot
+
+    assert workspace.document_for(link) is record
+    assert workspace.document_for(copy) is None

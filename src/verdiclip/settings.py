@@ -141,6 +141,8 @@ class EditorSettings:
     confirm_unsaved_close: bool = True
     # Off: closing the last tab closes its window too
     keep_window_open_when_empty: bool = False
+    # Off: opening a file that is already open shows its tab
+    allow_duplicate_files: bool = False
     touch_controls: TouchControls = TouchControls.AUTOMATIC
 
     @property

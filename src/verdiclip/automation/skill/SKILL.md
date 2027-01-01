@@ -18,6 +18,7 @@ command's options (`capture --help` for capture types and targets,
 
 - Capture with `verdiclip ctl capture MODE …` or open with
   `verdiclip ctl open PATH`; keep the printed `id` and pass `--doc ID` after.
+  Opening a file that is already open returns its tab, with the user's edits.
   `verdiclip ctl targets` lists monitors and windows for captures.
 - Look before and after editing: `verdiclip ctl render --grid 100` prints a PNG
   path. View it (Claude Code: Read the path; Codex: view_image) and use the

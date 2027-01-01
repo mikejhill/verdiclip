@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -48,6 +49,20 @@ class DocumentRecord:
         """Return a full tab title that distinguishes delivery from saving."""
         name = self.saved_path.name if self.saved_path is not None else self.title
         return name if self.session.history.is_delivered else f"{name} •"
+
+    def is_file(self, path: Path) -> bool:
+        """Return whether ``path`` is this image's own file, however it's spelled."""
+        own = self.saved_path
+        if own is None:
+            return False
+        try:
+            return own.samefile(path)
+        except OSError:  # Deleted, or on an unreachable drive: only names are left
+            return self._name_key(own) == self._name_key(path)
+
+    @staticmethod
+    def _name_key(path: Path) -> str:
+        return os.path.normcase(os.path.abspath(path))  # noqa: PTH100 - collapses ".."
 
     def auto_path(self) -> Path:
         """Return the next automatic save path, named for when the image was made."""

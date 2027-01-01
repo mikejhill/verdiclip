@@ -415,6 +415,22 @@ class TestSettingsDialog:
         assert default_off
         assert dialog.result_settings().editor.keep_window_open_when_empty is True
 
+    def test_duplicate_files_are_off_by_default_and_can_be_allowed(
+        self, dialog: SettingsDialog
+    ) -> None:
+        """UX-TAB-12: Settings → Editor → Opening offers opening a file twice."""
+        box = next(
+            b
+            for b in dialog.findChildren(QCheckBox)
+            if b.text().startswith("Allow the same file")
+        )
+        default_off = not box.isChecked()
+
+        box.setChecked(True)
+
+        assert default_off
+        assert dialog.result_settings().editor.allow_duplicate_files is True
+
     def test_make_default_turns_on_open_with(
         self, dialog: SettingsDialog, qtbot: QtBot
     ) -> None:
@@ -566,7 +582,7 @@ class TestLayoutAndHelp:
             return [g.title() for g in page.findChildren(QGroupBox)]
 
         assert groups(0) == ["Appearance", "Windows", "Updates", "Command line"]
-        assert groups(5) == ["New annotations", "Touch", "Closing"]
+        assert groups(5) == ["New annotations", "Touch", "Opening", "Closing"]
 
     def test_default_output_says_what_it_means(self, dialog: SettingsDialog) -> None:
         """The Default output points at the after-capture actions."""
