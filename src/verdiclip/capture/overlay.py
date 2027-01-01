@@ -840,12 +840,12 @@ class SelectionOverlay(QWidget):
         area = self._shared.release(at)
         if area is None:
             self._choose_at(at, action)
-        elif area.width > DRAG_THRESHOLD and area.height > DRAG_THRESHOLD:
-            # Both end pixels count, so a 3 px drag is 4 px wide. Qt can put
-            # the pointer just past the desktop's edge, where there is nothing
-            self.region_chosen.emit(
-                area.intersected(self._frozen.bounds), action.output
-            )
+            return
+        # Qt can put the pointer just past the desktop's edge
+        area = area.intersected(self._frozen.bounds)
+        # Both end pixels count, so a 3 px drag is 4 px wide
+        if area.width > DRAG_THRESHOLD and area.height > DRAG_THRESHOLD:
+            self.region_chosen.emit(area, action.output)
 
     def _choose_at(self, at: Point, action: ClickAction) -> None:
         """Report what a click at ``at`` captures."""

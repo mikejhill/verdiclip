@@ -311,14 +311,21 @@ class TestRegionCapture:
 
         assert two_monitors.regions == [Rect(700, 200, 100, 100)]
 
-    @pytest.mark.parametrize("end", [(260, 202), (202, 260)])
+    @pytest.mark.parametrize(
+        ("start", "end"),
+        [
+            ((200, 200), (260, 202)),
+            ((200, 200), (202, 260)),
+            ((399, 100), (450, 150)),  # Out from the desktop's last column
+        ],
+    )
     def test_drag_under_3_px_in_one_direction_captures_nothing(
-        self, two_monitors: TwoMonitors, end: tuple[int, int]
+        self, two_monitors: TwoMonitors, start: tuple[int, int], end: tuple[int, int]
     ) -> None:
         """UX-CAP-03: a sliver is not a region."""
-        overlay, left = two_monitors.left, Qt.MouseButton.LeftButton
+        overlay, left = two_monitors.right, Qt.MouseButton.LeftButton
         no_mods = Qt.KeyboardModifier.NoModifier
-        QTest.mousePress(overlay, left, no_mods, QPoint(200, 200))
+        QTest.mousePress(overlay, left, no_mods, QPoint(*start))
         QTest.mouseMove(overlay, QPoint(*end))
         QTest.mouseRelease(overlay, left, no_mods, QPoint(*end))
 

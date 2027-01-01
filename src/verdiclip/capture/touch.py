@@ -138,18 +138,17 @@ class TouchSelection:
         if self._handle is None:
             return self._finger
         area = self._picked.area if self._picked is not None else None
-        if area is None:
+        old = self._before.area if self._before is not None else None
+        if area is None or old is None:
             return None
-        start = self._before.area if self._before is not None else None
-        placed = self._handle.on(start) if start is not None else self._finger
-        travel = self._travel()
-        along = Point(travel.x * abs(self._handle.h), travel.y * abs(self._handle.v))
-        edge = _clamped(placed + along, self._bounds)
-        if start is None:
-            return edge
+        middle = self._handle.on(old)
         return Point(
-            _edge_pixel(edge.x, self._handle.h, start.left, start.right),
-            _edge_pixel(edge.y, self._handle.v, start.top, start.bottom),
+            _edge_pixel(self._handle.h, old.left, old.right, area.left, area.right)
+            if self._handle.h
+            else middle.x,
+            _edge_pixel(self._handle.v, old.top, old.bottom, area.top, area.bottom)
+            if self._handle.v
+            else middle.y,
         )
 
     @property
@@ -313,16 +312,17 @@ def _still(side: int, low: float, high: float) -> tuple[float, ...]:
     return (high,) if side < 0 else (low,)
 
 
-def _edge_pixel(edge: float, side: int, low: float, high: float) -> float:
-    """Return the pixel inside an area whose dragged ``edge`` started on ``side``.
+def _edge_pixel(
+    side: int, old_low: float, old_high: float, low: float, high: float
+) -> float:
+    """Return the pixel inside ``low``-``high`` at the edge being dragged.
 
-    An area's right and bottom edges are one past its last pixel. Dragged
-    across the edge that stays, an edge changes sides.
+    The edge started on ``side`` of the old area, and changes sides when it is
+    dragged across the one that stays. An area's right and bottom edges are
+    one past its last pixel.
     """
-    if side == 0:
-        return edge
-    fixed = high if side < 0 else low
-    return edge - 1 if edge > fixed else edge
+    on_high_side = low == old_low if side > 0 else high != old_high
+    return high - 1 if on_high_side else low
 
 
 def _among(value: float, edges: tuple[float, ...]) -> bool:
@@ -333,16 +333,6 @@ def _among(value: float, edges: tuple[float, ...]) -> bool:
 def _too_thin(area: Rect) -> bool:
     """Return True if ``area`` is not worth capturing."""
     return area.width < MIN_AREA or area.height < MIN_AREA
-
-
-def _clamped(point: Point, bounds: Rect | None) -> Point:
-    """Return ``point`` kept inside ``bounds``."""
-    if bounds is None:
-        return point
-    return Point(
-        min(max(point.x, bounds.left), bounds.right),
-        min(max(point.y, bounds.top), bounds.bottom),
-    )
 
 
 def touch_actions(

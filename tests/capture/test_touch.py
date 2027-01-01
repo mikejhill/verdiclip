@@ -107,6 +107,7 @@ def test_focus_is_the_last_pixel_inside_on_either_side() -> None:
         (AREA.bottom_right, Point(50, 60), Point(50, 60)),
         (AREA.top_left, Point(350, 250), Point(349, 249)),
         (AREA.bottom_right, Point(2000, 2000), Point(899, 799)),
+        (AREA.bottom_right, Point(99, 99), last),  # Too thin, so not applied
     ):
         touch = selection()
         touch.press(handle_spot, 1.0, DESKTOP)
