@@ -13,6 +13,7 @@ from enum import Enum, auto
 from typing import Final
 
 from verdiclip.capture.gestures import ClickAction, ClickGestures, ClickTarget
+from verdiclip.capture.pointer import pixels_between
 from verdiclip.geometry import Point, Rect
 from verdiclip.touch.contact import HANDLE_REACH, TOUCH_HANDLE_PX, TOUCH_SLOP
 
@@ -128,7 +129,10 @@ class TouchSelection:
 
     @property
     def focus(self) -> Point | None:
-        """Return the point being placed, which the magnifier should show."""
+        """Return the point being placed, which the magnifier should show.
+
+        For a right or bottom edge that is the last pixel inside the area.
+        """
         if not self.down or not self._moved or self._drag is _Drag.MOVE:
             return None
         if self._handle is None:
@@ -140,7 +144,13 @@ class TouchSelection:
         placed = self._handle.on(start) if start is not None else self._finger
         travel = self._travel()
         along = Point(travel.x * abs(self._handle.h), travel.y * abs(self._handle.v))
-        return _clamped(placed + along, self._bounds)
+        edge = _clamped(placed + along, self._bounds)
+        if start is None:
+            return edge
+        return Point(
+            _edge_pixel(edge.x, self._handle.h, start.left, start.right),
+            _edge_pixel(edge.y, self._handle.v, start.top, start.bottom),
+        )
 
     @property
     def readout_corner(self) -> Corner:
@@ -232,7 +242,7 @@ class TouchSelection:
         bounds = self._bounds
         old = self._before.area if self._before is not None else None
         if self._drag is _Drag.DRAW or old is None:
-            area = Rect.from_points(self._start, self._finger).rounded()
+            area = pixels_between(self._start, self._finger)
         elif self._handle is not None:
             area = self._handle.dragged(old, self._travel())
         else:
@@ -301,6 +311,18 @@ def _still(side: int, low: float, high: float) -> tuple[float, ...]:
     if side == 0:
         return (low, high)
     return (high,) if side < 0 else (low,)
+
+
+def _edge_pixel(edge: float, side: int, low: float, high: float) -> float:
+    """Return the pixel inside an area whose dragged ``edge`` started on ``side``.
+
+    An area's right and bottom edges are one past its last pixel. Dragged
+    across the edge that stays, an edge changes sides.
+    """
+    if side == 0:
+        return edge
+    fixed = high if side < 0 else low
+    return edge - 1 if edge > fixed else edge
 
 
 def _among(value: float, edges: tuple[float, ...]) -> bool:
