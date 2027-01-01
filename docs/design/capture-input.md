@@ -70,7 +70,14 @@ Hotkey capture retains the pixels of a menu that is visible when the request is
 handled. The real menu may close during input handoff or overlay activation; it
 need not remain interactive afterward. Selection and final output use the same
 saved frame, not a reconstruction of the menu. External applications are never
-injected with code or given synthetic pointer ownership. No cursor broker,
+injected with code or given synthetic pointer ownership.
+
+A menu open in another application also holds the keyboard: Windows refuses to
+move focus while it is open, without telling Qt, which still reports the overlay
+as active. So once the frame is frozen and the overlays show, `bring_to_front`
+checks which window Windows sends keys to. If it isn't the overlay, it asks the
+menu's owner to end the menu (`WM_CANCELMODE`, as Windows itself does) and then
+takes the foreground. An app running as administrator can refuse both. No cursor broker,
 virtual pointer, global cursor hook, or scrolling implementation is added.
 
 The implementation is an independent reordering of VerdiClip's existing capture

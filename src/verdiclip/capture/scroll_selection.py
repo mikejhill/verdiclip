@@ -22,7 +22,12 @@ from PySide6.QtWidgets import QApplication
 from verdiclip.capture.gestures import ClickAction, ClickOutput
 from verdiclip.capture.grabber import ScreenSource
 from verdiclip.capture.models import ScreenGeometry, ScreenLayout
-from verdiclip.capture.overlay import SelectionOverlay, SharedSelection, paint_panel
+from verdiclip.capture.overlay import (
+    SelectionOverlay,
+    SharedSelection,
+    paint_panel,
+    take_foreground,
+)
 from verdiclip.capture.scroll_helper import ScrollHelper
 from verdiclip.capture.scrolling import CANCELLED, ScrollResult
 from verdiclip.capture.service import WindowSource
@@ -168,7 +173,7 @@ class ScrollSelection(QObject):
     failed = Signal(str)
     finished = Signal()
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - collaborators tests replace
         self,
         screens: ScreenSource,
         windows: WindowSource,
@@ -176,8 +181,10 @@ class ScrollSelection(QObject):
         *,
         helper_factory: Callable[[], ScrollHelper] = ScrollHelper,
         stop_button_factory: Callable[[], StopButton] = StopButton,
+        take_foreground: Callable[[int], bool] = take_foreground,
     ) -> None:
         super().__init__()
+        self._take_foreground = take_foreground
         self._screens, self._windows, self._hotkeys = screens, windows, hotkeys
         self._helper_factory = helper_factory
         self._helper: ScrollHelper | None = None
@@ -242,9 +249,7 @@ class ScrollSelection(QObject):
             active = next(
                 (o for o in self._overlays if o.hovered_window()), self._overlays[0]
             )
-            active.raise_()
-            active.activateWindow()
-            active.setFocus()
+            active.take_focus(self._take_foreground)
         except (AppError, OSError) as error:
             self._fail(str(error))
 

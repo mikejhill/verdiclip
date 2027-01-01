@@ -307,13 +307,75 @@ class WindowLocator:
 
 
 _SW_RESTORE: Final = 9
+_WM_NULL: Final = 0x0000
+_WM_CANCELMODE: Final = 0x001F
+_SMTO_ABORTIFHUNG: Final = 0x0002
+_ANSWER_TIMEOUT_MS: Final = 100
+
+
+class _GuiThreadInfo(ctypes.Structure):
+    """GUITHREADINFO: what owns input on the foreground thread."""
+
+    _fields_ = (
+        ("cbSize", ctypes.wintypes.DWORD),
+        ("flags", ctypes.wintypes.DWORD),
+        ("hwndActive", ctypes.wintypes.HWND),
+        ("hwndFocus", ctypes.wintypes.HWND),
+        ("hwndCapture", ctypes.wintypes.HWND),
+        ("hwndMenuOwner", ctypes.wintypes.HWND),
+        ("hwndMoveSize", ctypes.wintypes.HWND),
+        ("hwndCaret", ctypes.wintypes.HWND),
+        ("rcCaret", ctypes.wintypes.RECT),
+    )
+
+
+def _close_foreground_menu(
+    user32: ctypes.CDLL, foreground: int
+) -> bool:  # pragma: no cover - Windows desktop
+    """Close a menu open in the foreground app, which holds on to the keyboard.
+
+    WM_CANCELMODE is what Windows itself sends to end a menu; without a menu,
+    an empty message checks that the app is listening.
+
+    Returns:
+        Whether the app answered in time, so its input can be shared safely.
+    """
+    user32.GetGUIThreadInfo.argtypes = [
+        ctypes.wintypes.DWORD,
+        ctypes.POINTER(_GuiThreadInfo),
+    ]
+    user32.SendMessageTimeoutW.argtypes = [
+        ctypes.wintypes.HWND,
+        ctypes.wintypes.UINT,
+        ctypes.wintypes.WPARAM,
+        ctypes.wintypes.LPARAM,
+        ctypes.wintypes.UINT,
+        ctypes.wintypes.UINT,
+        ctypes.c_void_p,
+    ]
+    info = _GuiThreadInfo(cbSize=ctypes.sizeof(_GuiThreadInfo))
+    found = user32.GetGUIThreadInfo(0, ctypes.byref(info))
+    menu_owner = info.hwndMenuOwner if found else None
+    return bool(
+        user32.SendMessageTimeoutW(
+            menu_owner or foreground,
+            _WM_CANCELMODE if menu_owner else _WM_NULL,
+            0,
+            0,
+            _SMTO_ABORTIFHUNG,
+            _ANSWER_TIMEOUT_MS,
+            None,
+        )
+    )
 
 
 def bring_to_front(handle: int) -> bool:  # pragma: no cover - Windows desktop
     """Raise ``handle`` above other windows and give it focus, best effort.
 
-    Windows only lets the foreground process hand out focus, so this joins the
-    foreground thread's input queue for the moment it asks.
+    Windows refuses to move focus while another app has a menu open, so that
+    menu is closed first. It also only lets the foreground process hand out
+    focus, so this joins the foreground thread's input queue for the moment it
+    asks.
 
     Returns:
         Whether ``handle`` is the foreground window afterwards.
@@ -336,10 +398,14 @@ def bring_to_front(handle: int) -> bool:  # pragma: no cover - Windows desktop
     user32.ShowWindow.argtypes = [hwnd, ctypes.c_int]
     if user32.IsIconic(handle):
         user32.ShowWindow(handle, _SW_RESTORE)
-    current = kernel32.GetCurrentThreadId()
     foreground = user32.GetForegroundWindow()
+    if foreground == handle:
+        return True
+    answers = _close_foreground_menu(user32, foreground) if foreground else False
+    current = kernel32.GetCurrentThreadId()
     other = user32.GetWindowThreadProcessId(foreground, None) if foreground else 0
-    attached = bool(other and other != current) and bool(
+    # Sharing input with a hung app would hang this one too
+    attached = (answers and other not in {0, current}) and bool(
         user32.AttachThreadInput(current, other, True)  # noqa: FBT003 - Win32 BOOL
     )
     try:

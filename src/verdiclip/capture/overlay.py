@@ -7,6 +7,7 @@ first and confirms with on-screen buttons (see ``TouchSelection``).
 
 from __future__ import annotations
 
+import logging
 import math
 from collections.abc import Callable, Sequence
 from typing import ClassVar, Final, Protocol, override
@@ -68,6 +69,7 @@ from verdiclip.capture.touch import (
 )
 from verdiclip.design import CAPTURE_MARK, PANEL, PANEL_TEXT
 from verdiclip.geometry import Point, Rect
+from verdiclip.platform.windows import bring_to_front
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import (
     HANDLE_REACH,
@@ -76,6 +78,8 @@ from verdiclip.touch.contact import (
     HoldTimer,
     from_finger,
 )
+
+logger = logging.getLogger(__name__)
 
 DRAG_THRESHOLD: Final = 3.0
 _SAME_POINT: Final = 0.01  # Physical px: float error, not a mouse move
@@ -98,6 +102,11 @@ _MODIFIER_FLAGS: Final = {
     Qt.Key.Key_Shift: _SHIFT,
 }
 MODIFIER_KEYS: Final = frozenset(_MODIFIER_FLAGS)
+
+
+def take_foreground(handle: int) -> bool:
+    """Make ``handle`` the window Windows sends keys to, if Qt uses real windows."""
+    return QGuiApplication.platformName() != "windows" or bring_to_front(handle)
 
 
 def resolve_action(
@@ -423,6 +432,18 @@ class SelectionOverlay(QWidget):
         self.setGeometry(
             int(logical.x), int(logical.y), int(logical.width), int(logical.height)
         )
+
+    def take_focus(self, take_foreground: Callable[[int], bool]) -> None:
+        """Receive the keyboard, even while another app has a menu open.
+
+        Windows then refuses ``activateWindow`` without telling Qt, which
+        goes on to report this overlay as active; so Windows is asked too.
+        """
+        self.raise_()
+        self.activateWindow()
+        self.setFocus()
+        if not take_foreground(int(self.winId())):
+            logger.warning("Windows kept the keyboard from the capture overlay")
 
     def dismiss(self) -> None:
         """Close as part of an owner-controlled completion, without cancelling."""
