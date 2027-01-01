@@ -369,10 +369,14 @@ class CanvasView(QAbstractScrollArea):
         painter.fillRect(area, self._checker_brush())
         painter.save()
         painter.setClipRect(area)
-        self._paint_pixmap(painter)
-        painter.translate(area.topLeft())
-        painter.scale(self._zoom, self._zoom)
-        painter.translate(-crop.x, -crop.y)
+        size = self._pixmap.size()
+        target = self._on_screen_pixels(
+            painter, Rect(0, 0, size.width(), size.height())
+        )
+        self._paint_pixmap(painter, target)
+        # Stretch the annotations with the image so they stay on its pixels
+        painter.translate(target.topLeft())
+        painter.scale(target.width() / size.width(), target.height() / size.height())
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         shown = self._displayed(doc.visible_annotations)
         self._renderer.paint_all(painter, doc.image, shown)
@@ -393,21 +397,22 @@ class CanvasView(QAbstractScrollArea):
         corner = to_screen.map(self.origin())
         left = round(corner.x()) - round(crop.x * scale)
         top = round(corner.y()) - round(crop.y * scale)
-        x, y = round(rect.x * scale), round(rect.y * scale)
+        # A sliver at the far edge still gets a pixel, and one inside the image
+        last_x = max(1, round(self._pixmap.width() * scale)) - 1
+        last_y = max(1, round(self._pixmap.height() * scale)) - 1
+        x = min(round(rect.x * scale), last_x)
+        y = min(round(rect.y * scale), last_y)
         width = max(1, round((rect.x + rect.width) * scale) - x)
         height = max(1, round((rect.y + rect.height) * scale) - y)
         from_screen, _ = to_screen.inverted()
         return from_screen.mapRect(QRectF(left + x, top + y, width, height))
 
-    def _paint_pixmap(self, painter: QPainter) -> None:
-        """Draw the base image: sharp at whole scales, else smooth (UX-NAV-07)."""
+    def _paint_pixmap(self, painter: QPainter, target: QRectF) -> None:
+        """Draw the image: sharp at whole scales, else smooth (UX-NAV-07)."""
         device_scale = self._zoom * painter.deviceTransform().m11()
         smooth = smooth_pixmap_scale(device_scale)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
         source = self._pixmap
-        target = self._on_screen_pixels(
-            painter, Rect(0, 0, source.width(), source.height())
-        )
         if device_scale >= 1.0 or self._pinch is not None:  # No time while zooming
             painter.drawPixmap(target, source, QRectF(source.rect()))
             return

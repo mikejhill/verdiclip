@@ -8,7 +8,9 @@ from PySide6.QtGui import QColor, QImage
 from PySide6.QtWidgets import QApplication
 from pytestqt.qtbot import QtBot
 
+from verdiclip.document.annotations import RectangleShape
 from verdiclip.document.document import Document, DocumentState
+from verdiclip.document.style import TRANSPARENT, Color, Style
 from verdiclip.editor import canvas as canvas_module
 from verdiclip.editor.canvas import PIXEL_GRID_SCALE, smooth_pixmap_scale
 from verdiclip.editor.factory import create_editor_window
@@ -186,6 +188,42 @@ def test_no_checkerboard_shows_at_the_edges_of_an_opaque_image(
     image.fill(FILL)
     window = _open(qtbot, image)
     window.session.document.restore(DocumentState(image, crop, ()))
+    window.canvas.set_zoom(zoom)
+    assert _stray_edge_pixels(window) == []
+
+
+@pytest.mark.usefixtures("green_checker")
+@pytest.mark.parametrize(
+    "crop", [Rect(96, 0, 4, 100), Rect(0, 96, 100, 4)], ids=["right", "bottom"]
+)
+def test_a_sliver_cropped_from_the_far_edge_shows_the_image(
+    qapp: QApplication, qtbot: QtBot, crop: Rect
+) -> None:
+    """A crop thinner than a screen pixel shows image, not the checkerboard."""
+    del qapp
+    image = QImage(100, 100, QImage.Format.Format_RGB32)
+    image.fill(FILL)
+    window = _open(qtbot, image)
+    window.session.document.restore(DocumentState(image, crop, ()))
+    window.canvas.set_zoom(0.1)
+    assert _stray_edge_pixels(window) == []
+
+
+@pytest.mark.parametrize("zoom", [0.56, 1.25, 1.37, 2.5])
+@pytest.mark.parametrize(
+    "crop", [Rect(0, 0, 157, 151), Rect(31, 23, 126, 128)], ids=["whole", "offset"]
+)
+def test_annotations_stretch_with_the_snapped_image(
+    qapp: QApplication, qtbot: QtBot, zoom: float, crop: Rect
+) -> None:
+    """A box drawn over the whole image ends on exactly the same screen pixels."""
+    del qapp
+    image = QImage(157, 151, QImage.Format.Format_RGB32)
+    image.fill(QColor(0, 255, 0))
+    style = Style(stroke=TRANSPARENT, fill=Color(255, 0, 255), width=1)
+    cover = RectangleShape(rect=Rect(0, 0, 157, 151), style=style)
+    window = _open(qtbot, image)
+    window.session.document.restore(DocumentState(image, crop, (cover,)))
     window.canvas.set_zoom(zoom)
     assert _stray_edge_pixels(window) == []
 
