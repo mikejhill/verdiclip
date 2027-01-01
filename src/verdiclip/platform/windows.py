@@ -6,7 +6,7 @@ import ctypes
 import ctypes.wintypes
 import sys
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final, Protocol
 
 from verdiclip.exceptions import PlatformError
@@ -17,11 +17,18 @@ _WS_EX_APPWINDOW: Final = 0x00040000
 # Click-through overlays (screen recorders, game overlays) cover nothing
 _WS_EX_TRANSPARENT: Final = 0x00000020
 _MINIMUM_SIZE: Final = 20
+_WS_CAPTION: Final = 0x00C00000
+_WS_THICKFRAME: Final = 0x00040000
+_VISIBLE_BORDER_THICKNESS: Final = 37  # DWMWA_VISIBLE_FRAME_BORDER_THICKNESS
 
 
 @dataclass(frozen=True, slots=True)
 class WindowInfo:
-    """A titled native window and its physical frame bounds."""
+    """A titled native window and its physical bounds.
+
+    A capture target's bounds leave out the see-through outline Windows 11
+    draws around it; a window listed only for what it covers keeps it.
+    """
 
     handle: int
     title: str
@@ -51,6 +58,9 @@ class WindowApi(Protocol):
 
     def frame_bounds(self, handle: int) -> Rect:
         """Return physical bounds excluding invisible DWM borders."""
+
+    def border_thickness(self, handle: int) -> int:
+        """Return the see-through outline's physical width, or zero."""
 
     def foreground_handle(self) -> int:
         """Return the foreground handle, or zero."""
@@ -92,7 +102,7 @@ class Win32WindowApi:
             ctypes.wintypes.LPARAM,
         ]
         self._user32.EnumWindows.restype = ctypes.wintypes.BOOL
-        for name in ("IsWindowVisible", "IsIconic"):
+        for name in ("IsWindowVisible", "IsIconic", "IsZoomed"):
             function = getattr(self._user32, name)
             function.argtypes = [ctypes.wintypes.HWND]
             function.restype = ctypes.wintypes.BOOL
@@ -170,6 +180,26 @@ class Win32WindowApi:
             Point(bounds.left, bounds.top), Point(bounds.right, bounds.bottom)
         )
 
+    def border_thickness(self, handle: int) -> int:
+        """Read the outline's width, which Windows 11 scales with the display.
+
+        DWM reports a width for every window, so maximized and frameless
+        ones, which have no outline, are ruled out first. Windows 10 doesn't
+        know the attribute.
+        """
+        style = int(self._user32.GetWindowLongW(handle, -16))
+        framed = style & _WS_THICKFRAME or style & _WS_CAPTION == _WS_CAPTION
+        if not framed or self._user32.IsZoomed(handle):
+            return 0
+        thickness = ctypes.wintypes.UINT()
+        result = self._dwmapi.DwmGetWindowAttribute(
+            handle,
+            _VISIBLE_BORDER_THICKNESS,
+            ctypes.byref(thickness),
+            ctypes.sizeof(thickness),
+        )
+        return int(thickness.value) if result == 0 else 0
+
     def foreground_handle(self) -> int:
         """Return zero when there is no foreground window."""
         return int(self._user32.GetForegroundWindow() or 0)
@@ -185,7 +215,7 @@ class WindowLocator:
     def foreground(self) -> WindowInfo | None:
         """Return the foreground capture target if it passes visibility checks."""
         handle = self._api.foreground_handle()
-        return self._window_info(handle) if handle else None
+        return self._target(handle) if handle else None
 
     def visible_windows(
         self, *, exclude: frozenset[int] = frozenset()
@@ -195,7 +225,7 @@ class WindowLocator:
         for handle in self._api.enumerate_handles():
             if handle in exclude:
                 continue
-            info = self._window_info(handle)
+            info = self._target(handle)
             if info is not None:
                 windows.append(info)
         return windows
@@ -214,6 +244,17 @@ class WindowLocator:
             if info is not None:
                 windows.append(info)
         return windows
+
+    def _target(self, handle: int) -> WindowInfo | None:
+        """Return a capturable window without its see-through outline.
+
+        The outline lets whatever is behind the window show along its edges.
+        """
+        info = self._window_info(handle)
+        if info is None:
+            return None
+        border = self._api.border_thickness(handle)
+        return replace(info, bounds=info.bounds.adjusted(-border))
 
     def _covering(self, handle: int) -> WindowInfo | None:
         """Return a visible non-target window as an untitled cover, if any.
