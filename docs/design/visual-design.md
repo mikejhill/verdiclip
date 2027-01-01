@@ -67,7 +67,8 @@ what is legible. Outlines have light gaps between their dashes for that reason.
   their bar, with an outline edge so it reads as separate.
 - **Tabs:** the current one is a 28 px box in a 36 px strip, tinted like the active
   tool and outlined in a fainter accent. Tabs hug their names, and gaps part them,
-  not lines.
+  not lines. In a full strip they shrink together, then scroll under a fade, with
+  one `⌄` button that lists them all (`editor/tab_strip.py`).
 - **Settings:** sections in a sidebar, options in cards.
 - **Tray menu:** every entry has an icon; editor menus show icons only for tools,
   whose icons are what the toolbar shows.

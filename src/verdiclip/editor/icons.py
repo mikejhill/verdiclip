@@ -345,6 +345,7 @@ class IconFactory:
         """Draw the glyph for action ``name``."""
         drawers = {
             "menu": self._draw_menu,
+            "list": self._draw_chevron,
             "copy_image": self._draw_copy,
             "undo": lambda q: self._draw_undo(q, mirrored=False),
             "redo": lambda q: self._draw_undo(q, mirrored=True),
@@ -385,6 +386,11 @@ class IconFactory:
             p.drawPolyline(
                 QPolygonF([QPointF(y, x) if down else QPointF(x, y) for x, y in points])
             )
+
+    @staticmethod
+    def _draw_chevron(p: QPainter) -> None:
+        """One chevron pointing down, for a list that opens there."""
+        p.drawPolyline(QPolygonF([QPointF(13, 19), QPointF(24, 30), QPointF(35, 19)]))
 
     @staticmethod
     def _draw_menu(p: QPainter) -> None:

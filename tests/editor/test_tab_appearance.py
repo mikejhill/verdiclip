@@ -1,10 +1,8 @@
 """Rendered tab hierarchy follows user palette and keyboard focus."""
 
-from typing import Any
-
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
-from PySide6.QtGui import QColor, QFontMetricsF, QImage, QPalette
+from PySide6.QtGui import QColor, QImage, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QStyle
 from pytestqt.qtbot import QtBot
@@ -153,15 +151,15 @@ def test_names_that_fit_are_shown_whole(
 ) -> None:
     """UX-TAB-09: at any scale, only a name past the width limit is elided."""
     shown: list[str] = []
-    draw = QFontMetricsF.elidedText
+    fit = DocumentTabBar.shown_name
 
-    def elided(metrics: QFontMetricsF, *args: Any) -> str:  # noqa: ANN401  # Qt's own
+    def fitted(bar: DocumentTabBar, index: int, room: float) -> str:
         """Note what is painted."""
-        shown.append(draw(metrics, *args))
+        shown.append(fit(bar, index, room))
         return shown[-1]
 
     bar = two_tabs(qtbot)
-    monkeypatch.setattr(QFontMetricsF, "elidedText", elided)
+    monkeypatch.setattr(DocumentTabBar, "shown_name", fitted)
     for size in (8.3, 9.0, 11.7, 13.1):
         font = bar.font()
         font.setPointSizeF(size)
@@ -284,7 +282,6 @@ def test_active_marker_and_focus_survive_palette_changes(
     )
     assert after_chroma > before_chroma, (before_chroma, after_chroma)
     bar.resize(180, 60)
-    assert bar.usesScrollButtons()
     assert not bar.grab().isNull()
     bar.setEnabled(False)
     assert not bar.grab().isNull()

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import math
+import re
 import sys
-from typing import Final, cast, override
+from typing import Final, NamedTuple, cast, override
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -19,14 +20,13 @@ from PySide6.QtGui import (
     QPaintEvent,
     QPalette,
     QPen,
-    QRegion,
+    QWheelEvent,
 )
 from PySide6.QtWidgets import (
     QApplication,
     QStyle,
     QStyleOptionTab,
     QTabBar,
-    QToolButton,
     QWidget,
 )
 from shiboken6 import isValid
@@ -38,7 +38,9 @@ from verdiclip.platform.tab_drag import NativeTabDrag, Win32CaptureApi
 
 CLOSE_GLYPH: Final = 20
 _MIN_WIDTH: Final = 100
-_MAX_WIDTH: Final = 260  # Fits an automatic file name
+_MAX_WIDTH: Final = 280  # Fits an automatic file name
+# The least room for a name in a full strip: the time of a capture and some more
+_SHORT_NAME: Final = 96
 _NAME_INSET: Final = 14
 _NAME_GAP: Final = 4
 _CLOSE_INSET: Final = 8
@@ -50,6 +52,30 @@ _OPAQUE: Final = 255
 _LEVEL: Final = int((Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft).value)
 
 
+# What a full strip leaves out of a name first, as most captures share it
+_IMAGE_SUFFIX: Final = re.compile(r"\.(png|jpe?g|bmp|gif|tiff?|webp)$", re.IGNORECASE)
+_DATE: Final = re.compile(r"^\d{4}-\d{2}-\d{2}[ _T]+(?=\S)")
+_UNSAVED: Final = " •"
+
+
+class ShortName(NamedTuple):
+    """A tab's name without what captures share, and where to cut it further."""
+
+    stem: str
+    mark: str
+    cut: Qt.TextElideMode
+
+    @classmethod
+    def of(cls, name: str) -> ShortName:
+        """Leave out the file type and a leading date, but keep the unsaved mark."""
+        mark = _UNSAVED if name.endswith(_UNSAVED) else ""
+        stem = _IMAGE_SUFFIX.sub("", name.removesuffix(mark)) or name
+        undated = _DATE.sub("", stem)
+        if undated != stem:  # Now the time comes first, which tells captures apart
+            return cls(undated, mark, Qt.TextElideMode.ElideRight)
+        return cls(stem, mark, Qt.TextElideMode.ElideMiddle)
+
+
 class DocumentTabBar(QTabBar):
     """Present palette-aware document tabs with separate gesture ownership."""
 
@@ -58,23 +84,20 @@ class DocumentTabBar(QTabBar):
     drag_released = Signal(QPoint)
     drag_cancelled = Signal()
     context_requested = Signal(int, QPoint)
+    layout_changed = Signal()
 
     def __init__(self, height: int = 30, close_target: int = 0) -> None:
         super().__init__()
         self._height = height
         self._close_target = close_target
+        self._limit = _MAX_WIDTH
         if close_target:
             # Enlarges what a finger can hit, not the cross
             inset = (close_target - CLOSE_GLYPH) // 2
             self.setStyleSheet(f"QTabBar::close-button {{ padding: {inset}px; }}")
         self.setAccessibleName("Capture tabs")
         self.setExpanding(False)
-        self.setUsesScrollButtons(True)
-        for button in self.findChildren(QToolButton):
-            # Overflow arrows sit on top of the strip; an opaque face keeps
-            # labels scrolled beneath them from showing through (#120).
-            button.setAutoFillBackground(True)
-            button.setBackgroundRole(QPalette.ColorRole.Window)
+        self.setUsesScrollButtons(False)  # `TabStrip` scrolls the whole bar
         self.setDrawBase(False)
         self.setElideMode(Qt.TextElideMode.ElideMiddle)
         self.setTabsClosable(True)
@@ -159,14 +182,6 @@ class DocumentTabBar(QTabBar):
         except (MemoryError, RuntimeError):
             return False
         return True
-
-    def label_region(self) -> QRegion:
-        """Return the strip area tabs may paint: everything but overflow arrows."""
-        region = QRegion(self.rect())
-        for button in self.findChildren(QToolButton):
-            if button.isVisible():
-                region -= QRegion(button.geometry())
-        return region
 
     def _gesture_live(self) -> bool:
         return self._dragging and self._pressed >= 0
@@ -256,18 +271,68 @@ class DocumentTabBar(QTabBar):
             return
         super().contextMenuEvent(event)
 
+    # Width
+
+    def length(self) -> int:
+        """Return the width of all tabs together."""
+        return sum(self.tabSizeHint(index).width() for index in range(self.count()))
+
+    def limit_for(self, room: int) -> int:
+        """Return how wide tabs may be for all to fit in ``room``.
+
+        It is never so narrow that names can't be told apart, so they may still
+        not fit.
+        """
+        widths = sorted(
+            min(_MAX_WIDTH, self._width_for(self.tabText(index)))
+            for index in range(self.count())
+        )
+        least = _NAME_INSET + _SHORT_NAME + self._close_room()
+        for index, width in enumerate(widths):
+            share = room // (len(widths) - index)
+            if width > share:
+                return max(least, share)
+            room -= width
+        return _MAX_WIDTH
+
+    def set_limit(self, limit: int) -> None:
+        """Let no tab be wider than ``limit``."""
+        if limit != self._limit:
+            self._limit = limit
+            self.setExpanding(False)  # Has Qt measure the tabs again
+
+    @override
+    def tabLayoutChange(self) -> None:
+        """Tell the strip that holds the bar."""
+        super().tabLayoutChange()
+        self.layout_changed.emit()
+
+    @override
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        """Leave the wheel to the strip, rather than switch tabs with it."""
+        event.ignore()
+
+    @override
+    def minimumTabSizeHint(self, index: int) -> QSize:
+        """Keep Qt from narrowing tabs its own way."""
+        return self.tabSizeHint(index)
+
     @override
     def tabSizeHint(self, index: int) -> QSize:
         """Return a tab as wide as its name and close button need, within limits."""
+        width = self._width_for(self.tabText(index))
+        if width > self._limit:
+            short = ShortName.of(self.tabText(index))
+            width = min(self._limit, self._width_for(short.stem + short.mark))
+        return QSize(width, max(self._height, super().tabSizeHint(index).height()))
+
+    def _width_for(self, name: str) -> int:
+        """Return the width a tab needs to show all of ``name``."""
         # Names are fractions of a pixel wide. The pixel to spare covers a move to
         # a display whose scale rounds them differently.
         measured = QFontMetricsF(self.font(), self)
-        name = math.ceil(measured.horizontalAdvance(self.tabText(index))) + 1
-        width = _NAME_INSET + name + self._close_room()
-        return QSize(
-            min(_MAX_WIDTH, max(_MIN_WIDTH, width)),
-            max(self._height, super().tabSizeHint(index).height()),
-        )
+        room = math.ceil(measured.horizontalAdvance(name)) + 1
+        return max(_MIN_WIDTH, _NAME_INSET + room + self._close_room())
 
     def _close_room(self) -> int:
         """Return the width kept after a tab's name for its close button."""
@@ -291,7 +356,6 @@ class DocumentTabBar(QTabBar):
         self._place_close_buttons()
         painter = QPainter(self)
         try:
-            painter.setClipRegion(self.label_region())
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             chrome = ChromeStyle(self.palette())
             for index in range(self.count()):
@@ -373,14 +437,25 @@ class DocumentTabBar(QTabBar):
             )
         )
         room = rect.adjusted(_NAME_INSET, 0, -self._close_room(), 0)
-        name = QFontMetricsF(self.font(), self).elidedText(
-            self.tabText(index), self.elideMode(), room.width()
-        )
-        painter.drawText(room, _LEVEL, name)
+        painter.drawText(room, _LEVEL, self.shown_name(index, room.width()))
         if current and self.hasFocus():
             painter.setPen(QPen(palette.windowText().color(), 1, Qt.PenStyle.DotLine))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawRoundedRect(box.adjusted(2.5, 2.5, -2.5, -2.5), 3.5, 3.5)
+
+    def shown_name(self, index: int, room: float) -> str:
+        """Return the name of a tab as it fits in ``room``.
+
+        A short name leaves out what captures share before it is cut, so those
+        side by side still differ.
+        """
+        name = self.tabText(index)
+        metrics = QFontMetricsF(self.font(), self)
+        if metrics.horizontalAdvance(name) <= room:
+            return name
+        short = ShortName.of(name)
+        room -= metrics.horizontalAdvance(short.mark)
+        return metrics.elidedText(short.stem, short.cut, room) + short.mark
 
     @property
     def _in_contrast_theme(self) -> bool:

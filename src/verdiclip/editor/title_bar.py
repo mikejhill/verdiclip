@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from verdiclip.editor.tab_bar import DocumentTabBar
+from verdiclip.editor.tab_strip import TabStrip
 from verdiclip.platform.title_frame import FrameArea
 
 BUTTON_WIDTH: Final = 46  # As Windows' own
@@ -179,6 +180,7 @@ class TitleBar(QWidget):
         super().__init__()
         self._menus = menus
         self._tabs = tabs
+        self.strip = TabStrip(tabs)
         menus.setToolTip("Menu (Alt)")
         menus.setAccessibleName("Menu")
         self._title = QLabel()
@@ -190,12 +192,11 @@ class TitleBar(QWidget):
         self._maximize.clicked.connect(self.toggle_maximized)
         self._close.clicked.connect(lambda: self.window().close())
         self.setFixedHeight(height)
-        tabs.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
         row.addWidget(menus, alignment=Qt.AlignmentFlag.AlignVCenter)
-        row.addWidget(tabs, 1)
+        row.addWidget(self.strip, 1)
         row.addWidget(self._title, 1)
         row.addSpacing(DRAG_ROOM)
         for button in self.buttons:
@@ -216,7 +217,7 @@ class TitleBar(QWidget):
         """Show ``text`` in a window without tabs, or the tabs if it is empty."""
         self._title.setText(text)
         self._title.setVisible(bool(text))
-        self._tabs.setVisible(not text)
+        self.strip.setVisible(not text)
 
     def refresh(self) -> None:
         """Follow the window's colors, activation, and maximized state."""
@@ -250,12 +251,16 @@ class TitleBar(QWidget):
         child = self.childAt(spot)
         if child in {self._menus, self._minimize, self._close}:
             return FrameArea.CONTENT
+        listed = child is self.strip.list_button
         in_strip = child is not None and (
             child is self._tabs or self._tabs.isAncestorOf(child)
         )
-        on_tab = in_strip and (
-            child is not self._tabs
-            or self._tabs.tabAt(self._tabs.mapFrom(self, spot)) >= 0
+        on_tab = listed or (
+            in_strip
+            and (
+                child is not self._tabs
+                or self._tabs.tabAt(self._tabs.mapFrom(self, spot)) >= 0
+            )
         )
         if not self.window().isMaximized() and spot.y() < (
             TAB_EDGE if on_tab else EDGE
