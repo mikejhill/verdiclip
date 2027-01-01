@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.22.0](https://github.com/mikejhill/verdiclip/compare/v1.21.0...v1.22.0) (2027-01-01)
+
+
+### Features
+
+* **editor:** close all tabs or all other tabs at once ([#326](https://github.com/mikejhill/verdiclip/issues/326)) ([1ee4d58](https://github.com/mikejhill/verdiclip/commit/1ee4d581a6fa938eca68aac566883e96e7c8d2a7))
+* **editor:** show a file's open tab instead of opening it twice ([#325](https://github.com/mikejhill/verdiclip/issues/325)) ([19f9860](https://github.com/mikejhill/verdiclip/commit/19f986012d09eb2f15798152498495179c188eee))
+
+
+### Bug Fixes
+
+* **capture:** keep the pixels under both ends of a drag ([#324](https://github.com/mikejhill/verdiclip/issues/324)) ([ee0d8ba](https://github.com/mikejhill/verdiclip/commit/ee0d8ba8cf5fc45ec34330e4288df4e728fbb804))
+* **capture:** let keys set the first corner while a menu is open ([#329](https://github.com/mikejhill/verdiclip/issues/329)) ([2b4d3e9](https://github.com/mikejhill/verdiclip/commit/2b4d3e9262ae609b96b0d2e840c7c581d1643218))
+* **shell:** open more than 15 selected files from Explorer ([#327](https://github.com/mikejhill/verdiclip/issues/327)) ([0ea663a](https://github.com/mikejhill/verdiclip/commit/0ea663a1ac746b24bacd120750a573cebf9f544f))
+
 ## [1.21.0](https://github.com/mikejhill/verdiclip/compare/v1.20.0...v1.21.0) (2027-01-01)
 
 
