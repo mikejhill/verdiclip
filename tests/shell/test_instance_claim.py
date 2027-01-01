@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from PySide6.QtCore import QLockFile
+from PySide6.QtNetwork import QLocalServer
 from PySide6.QtWidgets import QApplication
 from tests.ipc_process_source import CHILD_IMPORT_PREFIX
 
@@ -38,6 +39,7 @@ time.sleep(0.3)  # The others find the role taken but nobody listening yet
 received = []
 instance.message_received.connect(received.extend)
 instance.listen()
+time.sleep(1)  # Then somebody listening, but still too busy starting to read
 deadline = time.monotonic() + 15
 while len(received) < others and time.monotonic() < deadline:
     app.processEvents()
@@ -87,6 +89,39 @@ def test_simultaneous_launches_start_one_app_that_gets_every_file() -> None:
     outputs = sorted(out.strip() for out, _err in results)
     expected = '["' + '", "'.join(files) + '"]'
     assert outputs == [expected, *["forwarded"] * (LAUNCHES - 1)], results
+
+
+def test_message_to_an_older_running_version_is_sent_without_an_answer(
+    qapp: QApplication, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After an update, files still reach the old version until it restarts."""
+    assert QApplication.instance() is qapp
+    monkeypatch.setattr(instance_module, "ACK_POLL_MS", 10)
+    name = unique_name()
+    old = QLocalServer()
+    assert old.listen(name)
+    launch = SingleInstance(name)
+    assert launch.forward_or_claim(["one.png"])
+    assert not launch._lock.isLocked()
+    old.close()
+
+
+def test_message_the_owner_never_confirms_does_not_start_a_second_app(
+    qapp: QApplication,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A frozen VerdiClip is not joined by another one."""
+    assert QApplication.instance() is qapp
+    monkeypatch.setattr(instance_module, "ACK_POLL_MS", 10)
+    monkeypatch.setattr(instance_module, "ACK_TIMEOUT_S", 0.0)
+    name = unique_name()
+    frozen, launch = SingleInstance(name), SingleInstance(name)
+    assert not frozen.forward_or_claim([])
+    assert frozen.listen()
+    assert launch.forward_or_claim(["one.png"])
+    assert "did not confirm" in caplog.text
+    frozen.close()
 
 
 def test_closing_gives_the_role_to_the_next_launch(qapp: QApplication) -> None:

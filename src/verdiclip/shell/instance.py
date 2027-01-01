@@ -10,12 +10,17 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from PySide6.QtCore import QCoreApplication, QDir, QLockFile, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QDir, QLockFile, QObject, QTimer, Signal
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 logger = logging.getLogger(__name__)
 
 CONNECT_TIMEOUT_MS: Final = 500
+# The running instance answers each message. Leaving before it has read one can
+# lose the message on Windows, and it reads late while it starts or opens images
+ACKNOWLEDGED: Final = b"ok\n"
+ACK_TIMEOUT_S: Final = 30.0
+ACK_POLL_MS: Final = 1000
 # How long a launch waits for the one that claimed the role to take its message.
 # Explorer starts one process per selected file, all at once
 CLAIM_TIMEOUT_S: Final = 30.0
@@ -33,6 +38,11 @@ class SingleInstance(QObject):
         super().__init__()
         self._name = name or f"VerdiClip-{getpass.getuser()}"
         self._server: QLocalServer | None = None
+        # Messages already answered, delivered one per event loop turn so that
+        # opening one file doesn't hold up the answers to the others
+        self._pending: list[list[str]] = []
+        self._delivery = QTimer(self)
+        self._delivery.timeout.connect(self._deliver_next)
         self._lock = QLockFile(str(Path(QDir.tempPath()) / f"{self._name}.lock"))
         # Held for as long as the app runs; only a dead owner makes it stale
         self._lock.setStaleLockTime(0)
@@ -69,10 +79,28 @@ class SingleInstance(QObject):
         socket.connectToServer(self._name)
         if not socket.waitForConnected(CONNECT_TIMEOUT_MS):
             return False
-        socket.write(json.dumps(list(arguments)).encode("utf-8"))
+        socket.write(json.dumps(list(arguments)).encode("utf-8") + b"\n")
         socket.flush()
-        socket.waitForBytesWritten(CONNECT_TIMEOUT_MS)
+        deadline = time.monotonic() + ACK_TIMEOUT_S
+        while not socket.bytesAvailable() and not socket.waitForReadyRead(ACK_POLL_MS):
+            if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
+                return False  # It quit without reading the message
+            if self._owner_never_answers():
+                break
+            if time.monotonic() >= deadline:
+                logger.warning("The running instance did not confirm the message")
+                break
         socket.disconnectFromServer()
+        return True
+
+    def _owner_never_answers(self) -> bool:
+        """Return whether the running instance predates answers and the lock.
+
+        It reads a message once the sender disconnects, so don't keep it waiting.
+        """
+        if not self._lock.tryLock(0):
+            return False
+        self._lock.unlock()
         return True
 
     def listen(self) -> bool:
@@ -93,34 +121,51 @@ class SingleInstance(QObject):
         if self._server is not None:
             self._server.close()
             self._server = None
+        self._delivery.stop()
+        self._pending.clear()
         self._lock.unlock()
 
     def _on_connection(self) -> None:
-        """Read each forwarded message once its sender has finished."""
+        """Read each forwarded message as it arrives."""
         server = self._server
         if server is None:
             return
         while server.hasPendingConnections():
             socket = server.nextPendingConnection()
-            # The sender writes one message then disconnects; reading at that
-            # point avoids missing data that arrived before signals connected.
+            # Windows pipe callbacks can still be queued after disconnection. Keep
+            # the client alive until DeferredDelete even if its server is destroyed
+            # immediately after receipt. Never pump a nested event loop to drain it.
+            socket.setParent(QCoreApplication.instance())
+            socket.disconnected.connect(socket.deleteLater)
+            socket.readyRead.connect(lambda s=socket: self._on_ready(s))
+            # It may have arrived, or gone, before the signals were connected
+            self._on_ready(socket)
             if socket.state() == QLocalSocket.LocalSocketState.UnconnectedState:
-                self._read(socket)
-                continue
-            socket.disconnected.connect(lambda s=socket: self._read(s))
+                socket.deleteLater()
+
+    def _on_ready(self, socket: QLocalSocket) -> None:
+        """Answer and read a message once all of it has arrived."""
+        if not socket.canReadLine():
+            return
+        self._read(socket)
+        socket.write(ACKNOWLEDGED)
+        socket.flush()
 
     def _read(self, socket: QLocalSocket) -> None:
-        """Decode and emit a forwarded argument list."""
+        """Decode a forwarded argument list and queue it for delivery."""
         payload = bytes(socket.readAll().data()).decode("utf-8", errors="replace")
-        # Windows pipe callbacks can still be queued after disconnection. Keep
-        # the client alive until DeferredDelete even if its server is destroyed
-        # immediately after receipt. Never pump a nested event loop to drain it.
-        socket.setParent(QCoreApplication.instance())
-        socket.deleteLater()
         try:
             decoded: object = json.loads(payload)
         except json.JSONDecodeError:
             logger.warning("Ignoring malformed instance message")
             return
         if isinstance(decoded, list):
-            self.message_received.emit([str(item) for item in decoded])
+            self._pending.append([str(item) for item in decoded])
+            self._delivery.start(0)
+
+    def _deliver_next(self) -> None:
+        """Hand over the oldest message."""
+        arguments = self._pending.pop(0)
+        if not self._pending:
+            self._delivery.stop()
+        self.message_received.emit(arguments)
