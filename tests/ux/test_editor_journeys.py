@@ -1603,7 +1603,7 @@ class TestLook:
                 assert all(w.toolTip() for w in group.widgets), tool
 
         user.window.activate_tool(ToolId.SELECT)
-        assert not bar.row.shown_groups
+        assert all(group.yields for group in bar.row.shown_groups)
 
     def test_zoom_buttons_beside_the_percentage(self, user: User) -> None:
         """UX-NAV-05: the status bar zooms with one click either way."""
@@ -1622,19 +1622,20 @@ class TestLook:
         press("zoom_out")
         assert user.window.canvas.zoom == pytest.approx(before)
 
-    def test_copy_image_is_the_only_button_beside_the_options(self, user: User) -> None:
-        """UX-OUT-01: the menu holds everything else; the button copies."""
+    def test_copy_image_is_the_only_button_beside_the_bar(self, user: User) -> None:
+        """UX-OUT-01: one button stands out at the row's end, and it copies."""
         button = user.window.findChild(QToolButton, "primaryAction")
         assert isinstance(button, QToolButton)
         assert button.toolTip() == "Copy image (Ctrl+Shift+C)"
-        user.window.activate_tool(ToolId.SELECT)
+        bar = user.window.findChild(StyleBar)
+        assert isinstance(bar, StyleBar)
         top = user.window.menuWidget()
         assert top is not None
         strip = user.window.tab_bar  # Its scroll arrows are buttons too
         shown = [
             b
             for b in top.findChildren(QToolButton)
-            if b.isVisible() and not strip.isAncestorOf(b)
+            if b.isVisible() and not strip.isAncestorOf(b) and not bar.isAncestorOf(b)
         ]
         assert shown == [button]
 

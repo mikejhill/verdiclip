@@ -278,13 +278,22 @@ _V_ALIGN_ICONS: Final = {
 
 
 class StyleBar(QToolBar):
-    """Edits the style of the selection, or of the active tool when none."""
+    """Edits the style of the selection, or of the active tool when none.
+
+    Commands for the whole image come first, whatever the tool.
+    """
 
     style_changed = Signal(object)  # Callable[[Style], Style]
     format_toggled = Signal(object, bool)  # TextAttr, on
     auto_fit_toggled = Signal(bool)
 
-    def __init__(self, parent: QWidget | None = None, *, target: int = 0) -> None:
+    def __init__(
+        self,
+        parent: QWidget | None = None,
+        *,
+        target: int = 0,
+        commands: Iterable[Iterable[QAction]] = (),
+    ) -> None:
         super().__init__("Style", parent)
         self.setMovable(False)
         self.setIconSize(QSize(GLYPH_SIZE, GLYPH_SIZE))
@@ -332,6 +341,9 @@ class StyleBar(QToolBar):
         }
         self.row = OverflowRow()
         self._groups: dict[StyleField, list[ControlGroup]] = {}
+        self.addWidget(self.row)
+        for actions in commands:
+            self.row.add_group(*self._buttons(actions), yields=True)
         self._build()
         self.set_icons(IconFactory(self.palette().windowText().color()))
         self.show_for(FieldLabels(), Style())
@@ -424,7 +436,6 @@ class StyleBar(QToolBar):
 
     def _build(self) -> None:
         """Add widgets and wire their edits."""
-        self.addWidget(self.row)
         self._group(StyleField.STROKE, self._stroke)
         self._group(StyleField.FILL, self._fill, line=False)
         self._group(StyleField.OUTLINE, self._outline, line=False)

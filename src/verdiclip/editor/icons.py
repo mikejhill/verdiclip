@@ -346,6 +346,13 @@ class IconFactory:
         drawers = {
             "menu": self._draw_menu,
             "copy_image": self._draw_copy,
+            "undo": lambda q: self._draw_undo(q, mirrored=False),
+            "redo": lambda q: self._draw_undo(q, mirrored=True),
+            "rotate_left": lambda q: self._draw_rotate(q, mirrored=True),
+            "rotate_right": lambda q: self._draw_rotate(q, mirrored=False),
+            "flip_horizontal": lambda q: self._draw_flip(q, upright=False),
+            "flip_vertical": lambda q: self._draw_flip(q, upright=True),
+            "resize": self._draw_resize,
             "settings": self._draw_gear,
             "more_right": lambda q: self._draw_chevrons(q, down=False),
             "more_down": lambda q: self._draw_chevrons(q, down=True),
@@ -391,6 +398,53 @@ class IconFactory:
         p.drawLine(QPointF(12, 24), QPointF(36, 24))
         if upright:
             p.drawLine(QPointF(24, 12), QPointF(24, 36))
+
+    @staticmethod
+    def _mirror(p: QPainter) -> None:
+        """Draw what follows with left and right swapped."""
+        p.translate(SIZE, 0)
+        p.scale(-1, 1)
+
+    def _draw_undo(self, p: QPainter, *, mirrored: bool) -> None:
+        """An arrow turning back to the left, or to the right for redo."""
+        if mirrored:
+            self._mirror(p)
+        path = QPainterPath(QPointF(8, 18))
+        path.lineTo(30, 18)
+        path.arcTo(QRectF(20, 18, 20, 20), 90, -180)
+        path.lineTo(18, 38)
+        p.drawPath(path)
+        p.drawPolyline(QPolygonF([QPointF(17, 9), QPointF(8, 18), QPointF(17, 27)]))
+
+    def _draw_rotate(self, p: QPainter, *, mirrored: bool) -> None:
+        """A picture with an arrow turning it clockwise, or the other way."""
+        if mirrored:
+            self._mirror(p)
+        p.drawRoundedRect(QRectF(6, 20, 22, 22), 3, 3)
+        path = QPainterPath(QPointF(20, 8))
+        path.lineTo(26, 8)
+        path.arcTo(QRectF(14, 8, 24, 24), 90, -90)
+        path.lineTo(38, 26)
+        p.drawPath(path)
+        p.drawPolyline(QPolygonF([QPointF(31, 20), QPointF(38, 27), QPointF(45, 20)]))
+
+    def _draw_flip(self, p: QPainter, *, upright: bool) -> None:
+        """A shape and its solid mirror image, on either side of a line."""
+        if upright:
+            p.translate(SIZE, 0)
+            p.rotate(90)
+        p.drawLine(QPointF(24, 6), QPointF(24, 42))
+        shape = [QPointF(17, 12), QPointF(17, 36), QPointF(5, 36)]
+        p.drawPolygon(QPolygonF(shape))
+        p.setBrush(self._ink)
+        p.drawPolygon(QPolygonF([QPointF(SIZE - q.x(), q.y()) for q in shape]))
+
+    @staticmethod
+    def _draw_resize(p: QPainter) -> None:
+        """A double arrow from corner to corner."""
+        p.drawLine(QPointF(9, 39), QPointF(39, 9))
+        p.drawPolyline(QPolygonF([QPointF(25, 8), QPointF(40, 8), QPointF(40, 23)]))
+        p.drawPolyline(QPolygonF([QPointF(8, 25), QPointF(8, 40), QPointF(23, 40)]))
 
     @staticmethod
     def _draw_region(p: QPainter) -> None:

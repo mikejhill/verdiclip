@@ -57,8 +57,10 @@ what is legible. Outlines have light gaps between their dashes for that reason.
   menu bar. Windows still runs the frame (`platform/title_frame.py`), so the window
   snaps, resizes, and casts a shadow like any other. Its buttons have the size,
   shapes, and red of Windows' own. Dialogs keep the standard title bar.
-- **Editor:** the row under the title bar belongs to the active tool's options, with
-  Copy image at its right end. Tools run down the left. The rows are compact,
+- **Editor:** the row under the title bar starts with the image commands (undo,
+  redo, rotate, flip, resize), which are the same for every tool, so the row is
+  never empty. The active tool's options follow, and Copy image is at the right
+  end. Tools run down the left. The rows are compact,
   because every pixel they take is taken from the image. Icons with tooltips, not
   text labels, say what a control does.
   Controls that don't fit go in a card that opens over the canvas from the end of

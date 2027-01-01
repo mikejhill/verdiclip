@@ -148,7 +148,7 @@ Every capture opens in the editor. To start from an empty editor window instead,
 - **Bold, italic, or underline single words.** While typing in a text box or a box label, select words and press `Ctrl+B`, `Ctrl+I`, or `Ctrl+U` (or the **B**, **I**, **U** buttons). With no words selected, the buttons format all of the selected annotation's text.
 - **Shift** draws squares, circles, and 45° lines.
 - **Your styles stick.** Colors, fills, widths, and fonts you pick are remembered per tool for the next screenshot.
-- **Rotate, flip, and resize** from the Image menu. Your marks turn and scale with the picture; text stays upright. Resize works on what you see (after cropping), in pixels or percent, keeping the aspect ratio unless you untick it.
+- **Rotate, flip, and resize** from the row above the image or the Image menu. Your marks turn and scale with the picture; text stays upright. Resize works on what you see (after cropping), in pixels or percent, keeping the aspect ratio unless you untick it.
 - **Everything is undoable**, including crop, which never throws pixels away.
 - **By touch**: one finger uses the tool, two fingers pan and zoom, a hold opens the menu, and a double-tap edits text. A crop gets **Apply** and **Cancel** buttons.
 - **The quickest path**: draw, `Esc` until nothing is selected, `Enter` — the image is on the clipboard and the editor closes. Closing an image you haven't copied or saved asks first (you can turn this off in Settings → Editor).
