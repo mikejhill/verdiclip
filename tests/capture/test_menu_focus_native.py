@@ -50,7 +50,7 @@ class OtherApp:
         title = ctypes.create_unicode_buffer(100)
         foreground = ctypes.c_void_p(self._user32.GetForegroundWindow())
         self._user32.GetWindowTextW(foreground, title, len(title))
-        return title.value == self._title and self.menu_open()
+        return self.menu_open() and str(title.value) == self._title
 
     def press(self, key: int) -> None:
         """Press and release ``key`` as the keyboard would."""
