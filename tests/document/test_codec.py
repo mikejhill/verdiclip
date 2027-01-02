@@ -190,7 +190,19 @@ class TestAnnotationCodec:
             codec.decode(data)
 
     @pytest.mark.parametrize(
-        "text", ["", "hello", "日本", "👍👍", "👍 👍", "\u200d", "👍\u200d", "7"]
+        "text",
+        [
+            "",
+            "hello",
+            "日本",
+            "👍👍",
+            "👍 👍",
+            "\u200d",
+            "👍\u200d",
+            "7",
+            "∑",
+            "😀\u200d😀",
+        ],
     )
     def test_invalid_emoji(self, text: str) -> None:
         """Words are for text boxes."""

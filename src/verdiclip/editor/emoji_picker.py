@@ -227,7 +227,7 @@ class EmojiPicker(QFrame):
 
     def open_at(self, at: QPoint, recent: Sequence[str]) -> None:
         """Open below ``at`` (global), or where it fits, ready to search."""
-        self._recent = tuple(e for e in recent if self._catalog.name(e))
+        self._recent = tuple(e for e in recent if self._catalog.offers(e))
         self.search.clear()
         # A few recent ones would leave the picker looking empty
         start = None if len(self._recent) >= COLUMNS else EmojiGroup.SMILEYS

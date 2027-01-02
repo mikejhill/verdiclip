@@ -12,12 +12,11 @@ from itertools import islice
 from pathlib import Path
 from typing import Final, Self
 
-from verdiclip.document.annotations import EmojiMark
+from verdiclip.document.emoji import catalog_entries, is_emoji
 from verdiclip.render.emoji import EmojiArt
 
 logger = logging.getLogger(__name__)
 
-CATALOG: Final = Path(__file__).parents[1] / "assets" / "emoji" / "emoji.tsv"
 DEFAULT_EMOJI: Final = "👍"
 MAX_RECENT: Final = 27
 MAX_FOUND: Final = 180  # As many as anyone looks through
@@ -55,8 +54,8 @@ class Emoji:
 class EmojiCatalog:
     """Every emoji the picker offers, in the usual order.
 
-    Asking the font about all of them takes over half a second on Windows, so
-    each is asked about when it is first about to be shown.
+    The font is asked about each one when it is first about to be shown, so
+    opening an editor asks about none.
     """
 
     def __init__(
@@ -69,15 +68,19 @@ class EmojiCatalog:
     @classmethod
     def load(cls, drawable: Callable[[str], bool]) -> Self:
         """Read the bundled catalog, to offer only ``drawable`` emojis from."""
-        emojis: list[Emoji] = []
-        for line in CATALOG.read_text(encoding="utf-8").splitlines():
-            group, text, name, keywords = line.split("\t")
-            emojis.append(Emoji(text, name, EmojiGroup(int(group)), keywords))
+        emojis = (
+            Emoji(e.text, e.name, EmojiGroup(e.group), e.keywords)
+            for e in catalog_entries()
+        )
         return cls(emojis, drawable)
 
     def name(self, text: str) -> str:
         """Return the name of ``text``, or nothing if it isn't in the catalog."""
         return self._names.get(text, "")
+
+    def offers(self, text: str) -> bool:
+        """Return True if ``text`` is in the catalog and can be drawn here."""
+        return text in self._names and self._drawable(text)
 
     def group(self, group: EmojiGroup) -> list[str]:
         """Return the emojis of ``group``."""
@@ -101,7 +104,7 @@ class EmojiCatalog:
 
 
 class RecentEmojis:
-    """The emojis used lately, newest first; the newest is the one to place.
+    """The emojis used lately, newest first, which new editors start with.
 
     Editors share one of these, kept in ``path`` across restarts if given.
     """
@@ -114,11 +117,6 @@ class RecentEmojis:
     def recent(self) -> tuple[str, ...]:
         """Return the emojis used lately, newest first."""
         return self._recent
-
-    @property
-    def current(self) -> str:
-        """Return the emoji the tool places."""
-        return self._recent[0] if self._recent else DEFAULT_EMOJI
 
     def use(self, emoji: str) -> None:
         """Make ``emoji`` the newest."""
@@ -139,7 +137,7 @@ class RecentEmojis:
             return ()
         if not isinstance(data, list):
             return ()
-        valid = [e for e in data if isinstance(e, str) and EmojiMark.accepts(e)]
+        valid = [e for e in data if isinstance(e, str) and is_emoji(e)]
         return tuple(dict.fromkeys(valid))[:MAX_RECENT]
 
     def _write(self) -> None:

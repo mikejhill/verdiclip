@@ -187,7 +187,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-TL-17 | Change the font size with a counter selected | The number and its circle grow or shrink in proportion, around the same center, as one undo step per change. New counters use the new size. |
 | UX-TL-19 | Choose the Emoji tool (`S` or its button), or click the emoji in the style bar | A picker opens with a search field ready to type in, the emojis by group, and the recent ones. Typing finds emojis by name or keyword; `Enter` chooses the best match, and the arrow keys move through the grid. `Esc` or a click outside closes it and keeps the emoji shown in the style bar. Only emojis this system can draw are offered. |
 | UX-TL-20 | Emoji: click, or drag | A click places the chosen emoji around that point, as large as the last one in the image (64 px at first); a drag sizes it. The emoji is selected and the tool stays active. Exports show it exactly as the canvas does. |
-| UX-TL-21 | Choose an emoji with one or more emojis selected | They change to it in place, as one undo step, and it is the one placed next. The choice and the recent emojis are kept across restarts. |
+| UX-TL-21 | Choose an emoji with one or more emojis selected | They change to it in place, as one undo step, and it is the one placed next. New editors start with the emoji chosen last, and the choice and the recent emojis are kept across restarts. |
 
 ## Editor: selection and manipulation
 

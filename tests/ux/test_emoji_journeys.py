@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 from tests.ux.conftest import User
 
 from verdiclip.document.annotations import EmojiMark, HandleRole
+from verdiclip.editor.emoji import EmojiCatalog
 from verdiclip.editor.emoji_picker import COLUMNS, EmojiPicker
 from verdiclip.editor.rotation_grip import GRIP_GAP_PX
 from verdiclip.editor.session import ToolId
@@ -182,7 +183,7 @@ class TestPicker:
         )
 
         assert not panel.isVisible()
-        assert user.window.session.emojis.current == index.data()
+        assert user.window.session.emoji_to_place == index.data()
 
     def test_opens_on_recent_ones_once_there_is_a_row(self, user: User) -> None:
         """UX-TL-19: the emojis used most lately come first."""
@@ -224,12 +225,42 @@ class TestChanging:
         choose(user, "fire")
         user.click((60, 60))
         user.shortcut("Ctrl+C")
-        user.window.session.emojis.use("😀")
+        user.key(Qt.Key.Key_Escape)
+        user.key(Qt.Key.Key_S)
+        choose(user, "grinning face")
         user.shortcut("Ctrl+V")
         assert "fire" in bar(user).emoji.accessibleName()
         user.click((250, 200))
 
-        assert {m.emoji for m in marks(user)} == {"🔥"}
+        assert [m.emoji for m in marks(user)] == ["🔥"] * 3
+
+    def test_another_editor_changes_neither_button_nor_placement(
+        self, user: User
+    ) -> None:
+        """UX-TL-21: a click always places the emoji this window shows."""
+        emojis = user.window.session.emojis
+        user.key(Qt.Key.Key_S)
+        choose(user, "fire")
+        emojis.use("😀")  # As a second window does, sharing the recent ones
+        assert "fire" in bar(user).emoji.accessibleName()
+        user.click((100, 100))
+
+        assert marks(user)[0].emoji == "🔥"
+
+    def test_starts_with_the_newest_emoji_it_can_draw(
+        self, user: User, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """UX-TL-19, UX-TL-21: one saved with a newer font is passed over."""
+        emojis = user.window.session.emojis
+        for emoji in ("😀", "🔥"):
+            emojis.use(emoji)
+        catalog = EmojiCatalog.load(lambda text: text != "🔥")
+        monkeypatch.setattr("verdiclip.editor.session.emoji_catalog", lambda: catalog)
+        user.key(Qt.Key.Key_S)
+        QTest.keyClick(picker(user).search, Qt.Key.Key_Escape)
+        user.click((100, 100))
+
+        assert marks(user)[0].emoji == "😀"
 
     def test_rotating_the_image_keeps_it_whole(self, user: User) -> None:
         """An emoji follows its place when the image turns or is resized."""

@@ -28,7 +28,7 @@ from verdiclip.document.history import History
 from verdiclip.document.rich_text import RichText, TextAttr
 from verdiclip.document.style import HIGHLIGHT_YELLOW, TRANSPARENT, WHITE, Style
 from verdiclip.document.transform import ImageTransform
-from verdiclip.editor.emoji import RecentEmojis
+from verdiclip.editor.emoji import DEFAULT_EMOJI, RecentEmojis, emoji_catalog
 from verdiclip.exceptions import CodecError
 from verdiclip.geometry import Point
 from verdiclip.settings import EditorSettings
@@ -172,6 +172,7 @@ class EditorSession:
         self._selection = Selection()
         self._styles = ToolStyles(settings, remembered, on_style_change)
         self._emojis = emojis if emojis is not None else RecentEmojis()
+        self._emoji: str | None = None  # Until first needed
         self._codec = AnnotationCodec()
         document.subscribe(self._prune_selection)
 
@@ -197,7 +198,7 @@ class EditorSession:
 
     @property
     def emojis(self) -> RecentEmojis:
-        """Return the emojis used lately, the newest being the one to place."""
+        """Return the emojis used lately, newest first."""
         return self._emojis
 
     def selected(self) -> list[Annotation]:
@@ -249,12 +250,21 @@ class EditorSession:
 
     @property
     def emoji_to_place(self) -> str:
-        """Return what the style bar shows: the selected emoji, or else the newest."""
+        """Return what the style bar shows: the selected emoji, or else the last chosen.
+
+        Like a tool's style, a choice made in another editor since doesn't count.
+        """
         first = next(iter(self.selected()), None)
-        return first.emoji if isinstance(first, EmojiMark) else self._emojis.current
+        if isinstance(first, EmojiMark):
+            return first.emoji
+        if self._emoji is None:
+            offered = (e for e in self._emojis.recent if emoji_catalog().offers(e))
+            self._emoji = next(offered, DEFAULT_EMOJI)
+        return self._emoji
 
     def choose_emoji(self, emoji: str) -> bool:
         """Place ``emoji`` from now on, and show it in the selected emoji marks."""
+        self._emoji = emoji
         self._emojis.use(emoji)
         before = [a for a in self.selected() if isinstance(a, EmojiMark)]
         after = [a.with_emoji(emoji) for a in before]

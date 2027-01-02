@@ -7,14 +7,13 @@ type means adding one class here plus its drawing in the renderer.
 from __future__ import annotations
 
 import math
-import re
-import unicodedata
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final, Self, override
 
+from verdiclip.document.emoji import is_emoji
 from verdiclip.document.rich_text import RichText, TextSpan
 from verdiclip.document.style import Style
 from verdiclip.geometry import Affine, Point, Rect
@@ -27,17 +26,6 @@ type JsonObject = dict[str, JsonValue]
 MIN_COUNTER_RADIUS: Final = 8
 HALF_TURN: Final = 180.0
 MIN_EMOJI_SIZE: Final = 8.0
-MAX_EMOJI_LENGTH: Final = 32  # Joined emojis, such as families, take several
-# A symbol, then how to show it: in color, or in a skin tone
-_EMOJI_PART: Final = re.compile("[^\x00-\x7f](\ufe0f|[\U0001f3fb-\U0001f3ff])?")
-_KEYCAP_OR_FLAG: Final = re.compile(
-    "[0-9#*]\ufe0f?\u20e3"
-    "|[\U0001f1e6-\U0001f1ff]{2}"
-    "|\U0001f3f4[\U000e0020-\U000e007e]+\U000e007f"
-)
-_SYMBOLS: Final = ("So", "Sm")
-# Emojis that Unicode files under punctuation or letters
-_ODD_ONES: Final = "\u203c\u2049\u2139\u3030\u303d"
 # The least size a counter is drawn at, whose number is still readable
 MIN_DRAWN_COUNTER_RADIUS: Final = 6.0
 
@@ -563,21 +551,9 @@ class EmojiMark(BoxAnnotation):
 
     def __post_init__(self) -> None:
         """Require an emoji."""
-        if not self.accepts(self.emoji):
+        if not is_emoji(self.emoji):
             msg = f"Expected one emoji, got {self.emoji!r}"
             raise ValueError(msg)
-
-    @staticmethod
-    def accepts(text: str) -> bool:
-        """Return True if ``text`` is one emoji, joined ones such as families too."""
-        return len(text) <= MAX_EMOJI_LENGTH and (
-            _KEYCAP_OR_FLAG.fullmatch(text) is not None
-            or all(
-                _EMOJI_PART.fullmatch(part) is not None
-                and (unicodedata.category(part[0]) in _SYMBOLS or part[0] in _ODD_ONES)
-                for part in text.split("\u200d")
-            )
-        )
 
     @override
     @property

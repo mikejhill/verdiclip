@@ -8,9 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from verdiclip.document.annotations import EmojiMark
+from verdiclip.document.emoji import is_emoji
 from verdiclip.editor.emoji import (
-    DEFAULT_EMOJI,
     MAX_FOUND,
     MAX_RECENT,
     EmojiCatalog,
@@ -69,7 +68,7 @@ class TestCatalog:
         offered = [e for g in EmojiGroup for e in catalog.group(g)]
 
         assert len(offered) > 1500
-        assert [e for e in offered if not EmojiMark.accepts(e)] == []
+        assert [e for e in offered if not is_emoji(e)] == []
 
     def test_asks_the_font_only_about_what_it_shows(self) -> None:
         """Asking about every emoji would hold up the first editor."""
@@ -95,13 +94,10 @@ class TestRecent:
     def test_newest_first_without_repeats(self) -> None:
         """Using one again moves it to the front."""
         recent = RecentEmojis()
-        assert recent.current == DEFAULT_EMOJI
-
         for emoji in ("🔥", "😀", "🔥", "🔥"):
             recent.use(emoji)
 
         assert recent.recent == ("🔥", "😀")
-        assert recent.current == "🔥"
 
     def test_keeps_a_limited_number(self, catalog: EmojiCatalog) -> None:
         """The oldest make room."""
@@ -149,5 +145,4 @@ class TestRecent:
         with caplog.at_level(logging.WARNING):
             recent.use("🔥")
 
-        assert recent.current == "🔥"
         assert "Could not remember emojis" in caplog.text
