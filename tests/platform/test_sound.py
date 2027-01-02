@@ -20,6 +20,8 @@ from verdiclip.platform.sound import (
 
 
 def _windows_error(code: int) -> OSError:
+    if sys.platform == "win32":
+        return OSError(0, "failed", None, code)
     err = OSError("failed")
     vars(err)["winerror"] = code  # Only Windows' OSError has it
     return err
