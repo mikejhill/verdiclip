@@ -675,7 +675,11 @@ class FreehandShape(Turnable):
     @override
     def mapped(self, transform: Affine) -> Self:
         """Return a copy with every point mapped from where it is shown."""
-        points = tuple(transform.map(self.turned(p)) for p in self.points)
+        center = self.frame.center  # Once: it takes a pass over every point
+        points = tuple(
+            transform.map(p.turned_about(center, self.angle) if self.angle else p)
+            for p in self.points
+        )
         return replace(self, points=points, angle=0.0)
 
     @override

@@ -166,3 +166,29 @@ class TestGripOffer:
         place = GripPlace.choose(HighlightShape(rect=BOX), 1, view)
 
         assert (place.side, place.inside) == (side, inside)
+
+    @pytest.mark.parametrize(
+        ("view", "angle"),
+        [
+            (Rect(-50, -50, 100, 100), 0),
+            (Rect(-50, -50, 100, 100), 30),
+            (Rect(300, 200, 400, 400), 0),
+        ],
+        ids=["zoomed-in", "zoomed-in-turned", "one-corner"],
+    )
+    def test_reachable_when_every_edge_is_out_of_view(
+        self, session: EditorSession, view: Rect, angle: float
+    ) -> None:
+        """Zoomed into a big mark, the grip is in view, on it, and turns it."""
+        big = HighlightShape(rect=Rect(-500, -400, 1000, 800)).with_angle(angle)
+        mark = selected(session, big)
+        place = GripPlace.choose(big, 0.5, view)
+        stem, grip = place.points(big, 0.5)
+        drag = HandleDrag(session)
+
+        assert view.contains(grip)
+        assert big.hit_test(grip, 0)
+        assert stem == grip
+        assert drag.begin(Pointer(grip, scale=0.5, view=view))
+        drag.update(Pointer(grip.turned_about(Point(0, 0), 20), scale=0.5, view=view))
+        assert angle_of(session, mark) == pytest.approx(angle + 20)

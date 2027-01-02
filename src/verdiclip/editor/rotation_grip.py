@@ -6,7 +6,7 @@ import math
 from enum import Enum
 from typing import Final
 
-from verdiclip.document.annotations import Turnable
+from verdiclip.document.annotations import Geometry, Turnable
 from verdiclip.geometry import Point, Rect
 
 GRIP_GAP_PX: Final = 26.0  # From the annotation's outline to the grip's center
@@ -25,17 +25,26 @@ class GripSide(Enum):
 
 
 class GripPlace:
-    """One place for a grip: outside an edge of the annotation, or inside it."""
+    """One place for a grip: outside an edge of the annotation, or inside it.
 
-    def __init__(self, side: GripSide, *, inside: bool = False) -> None:
+    ``spot`` puts it at that point of the upright annotation, off every edge.
+    """
+
+    def __init__(
+        self, side: GripSide, *, inside: bool = False, spot: Point | None = None
+    ) -> None:
         self.side = side
         self.inside = inside
+        self.spot = spot
 
     def points(self, target: Turnable, scale: float) -> tuple[Point, Point]:
         """Return where the grip's stem starts and its center, on the image.
 
         ``scale`` is image pixels per screen pixel.
         """
+        if self.spot is not None:
+            shown = target.turned(self.spot)
+            return shown, shown
         area = target.upright_bounds
         across, down = self.side.value
         gap = GRIP_GAP_PX * scale * (-1 if self.inside else 1)
@@ -51,7 +60,8 @@ class GripPlace:
         """Return the first place whose grip can be seen in ``view``.
 
         That is above the annotation unless something is in the way. One that
-        fills the view has no room around it, so its grip goes inside.
+        fills the view has no room around it, so its grip goes inside, and one
+        with every edge out of view has it in the part that shows.
         """
         places = [
             GripPlace(side, inside=inside)
@@ -63,8 +73,23 @@ class GripPlace:
         shown = view.adjusted(-GRIP_MARGIN_PX * scale)
         return next(
             (p for p in places if shown.contains(p.points(target, scale)[1])),
-            places[0],
+            GripPlace._in_part_shown(target, scale, view) or places[0],
         )
+
+    @staticmethod
+    def _in_part_shown(target: Turnable, scale: float, view: Rect) -> GripPlace | None:
+        """Return a place near the view's edge where ``target`` covers it, if any.
+
+        The farthest from the center is used: a drag there turns most finely.
+        """
+        inner = view.adjusted(-GRIP_GAP_PX * scale)
+        spots = [target.to_upright(p) for p in Geometry.box_handles(inner).values()]
+        covered = [p for p in spots if target.upright_bounds.contains(p)]
+        if not covered:
+            return None
+        center = target.frame.center
+        spot = max(covered, key=center.distance_to)
+        return GripPlace(GripSide.TOP, inside=True, spot=spot)
 
 
 class Turn:
