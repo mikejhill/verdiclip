@@ -30,6 +30,7 @@ from verdiclip.automation.protocol import (
     ErrorCode,
     JsonObject,
 )
+from verdiclip.capture.countdown import CaptureCountdown
 from verdiclip.capture.gestures import ClickOutput
 from verdiclip.capture.grabber import ScreenSource
 from verdiclip.capture.models import Capture, ScreenLayout
@@ -124,6 +125,7 @@ class AppController(QObject):
             gestures=self._settings.universal_capture,
         )
         self._scrolling = ScrollSelection(screens, windows, hotkeys)
+        self._countdown = CaptureCountdown(self)
         self._pending_capture: tuple[str, bool] | None = None
         self._capture_handoff = self._single_shot(self._resume_capture)
         self._closing = self._hotkeys_paused = self._hotkey_refresh_pending = False
@@ -142,7 +144,10 @@ class AppController(QObject):
         self._icon_factory = IconFactory(QApplication.palette().windowText().color())
         self._icon = self._icon_factory.brand()
         self._tray = TrayIcon(self._icon, self._tray_commands())
+        self._tray.set_delay(self._settings.capture.delay_seconds)
         self._wire_scrolling()
+        self._countdown.active_changed.connect(self._tray.set_counting_down)
+        self._countdown.finished.connect(self._on_countdown)
         self._automation = AutomationCaptures(
             screens,
             # The app's locator reports handles; WindowSource only needs titles
@@ -192,6 +197,11 @@ class AppController(QObject):
     def capture(self) -> CaptureService:
         """Return the capture service."""
         return self._capture
+
+    @property
+    def countdown(self) -> CaptureCountdown:
+        """Return the countdown to a delayed capture."""
+        return self._countdown
 
     @property
     def automation_enabled(self) -> bool:
@@ -262,6 +272,7 @@ class AppController(QObject):
         self._closing = True
         self._automation.shutdown()
         self._pending_capture = None
+        self._countdown.cancel()
         self._capture_handoff.stop()
         self._scrolling.shutdown()
         self._capture.cancel()
@@ -289,8 +300,36 @@ class AppController(QObject):
         """Dispatch configured shortcuts through one capture owner."""
         if action == "scrolling":
             self.capture_scrolling()
+        elif action == "delayed":
+            self._toggle_delayed()
         else:
             self._request_capture(action, freeze_first=True)
+
+    def _toggle_delayed(self) -> None:
+        """Start the hotkey's countdown, or cancel the one that is running."""
+        if self._countdown.active:
+            self._countdown.cancel()
+        else:
+            self.capture_delayed(self._settings.capture.delay_seconds)
+
+    def capture_delayed(self, seconds: int) -> None:
+        """Start universal capture in ``seconds`` (UX-CAP-23).
+
+        Replaces any selection or scrolling capture in progress. Any other
+        capture the user starts meanwhile replaces the countdown.
+        """
+        if self._closing or self._ctl_owns_capture(for_ctl=False):
+            return
+        self._dismiss_scroll_status()
+        self._pending_capture = None
+        self._capture_handoff.stop()
+        self._capture.cancel()
+        self._scrolling.cancel()
+        self._countdown.start(seconds)
+
+    def _on_countdown(self) -> None:
+        """Capture what is on screen now, menus and tooltips included."""
+        self._request_capture("region", freeze_first=True)
 
     def _request_capture(
         self, action: str, *, freeze_first: bool = False, for_ctl: bool = False
@@ -306,6 +345,7 @@ class AppController(QObject):
         handler = handlers.get(action)
         if handler is None:
             return
+        self._countdown.cancel()
         self._dismiss_scroll_status()
         self._capture_handoff.stop()
         if self._scrolling.busy:
@@ -326,6 +366,7 @@ class AppController(QObject):
             return
         if self._ctl_owns_capture(for_ctl=for_ctl):
             return
+        self._countdown.cancel()
         self._pending_capture = None
         self._capture_handoff.stop()
         self._capture.cancel()
@@ -476,7 +517,8 @@ class AppController(QObject):
         if (
             self._automation.waiting
             or self._capture.is_selecting
-            or (self._scrolling.busy)
+            or self._scrolling.busy
+            or self._countdown.active
         ):
             msg = "Another capture is in progress; finish or cancel it first"
             raise AutomationError(ErrorCode.BUSY, msg)
@@ -846,6 +888,8 @@ class AppController(QObject):
             update=self.check_for_updates if self._updater is not None else None,
             capture_scrolling=self.capture_scrolling,
             copy_scroll_error=self._copy_scroll_error,
+            capture_delayed=self.capture_delayed,
+            cancel_delayed=self._countdown.cancel,
         )
 
     def _ask_open_image(self) -> None:
@@ -939,6 +983,7 @@ class AppController(QObject):
         ThemeManager.apply(settings.appearance.theme)
         self._capture.set_show_magnifier(show=settings.capture.show_magnifier)
         self._capture.set_gestures(settings.universal_capture)
+        self._tray.set_delay(settings.capture.delay_seconds)
         # Only turning it on (or off) moves it; saving other settings keeps it
         self._apply_startup(keep_others=settings.startup == previous.startup)
         if settings.integration.open_with != previous.integration.open_with:
@@ -1208,6 +1253,7 @@ class AppController(QObject):
             self._workspace.has_work
             or self._capture.is_selecting
             or self._scrolling.busy
+            or self._countdown.active
             or any(widget.isVisible() for widget in QApplication.topLevelWidgets())
         )
         if busy:

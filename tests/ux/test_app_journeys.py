@@ -1012,8 +1012,8 @@ class TestHotkeysAndSettings:
         app.controller.tray.action("settings").trigger()
         qtbot.wait(0)
 
-        assert registered == 5
-        assert seen == [0, 5]
+        assert registered == 6
+        assert seen == [0, 6]
         assert recorded == ["PrtSc"]
         assert not app.controller.editors
         assert not app.controller.capture.is_selecting

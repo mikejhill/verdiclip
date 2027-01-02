@@ -364,6 +364,7 @@ class IconFactory:
             "fullscreen": self._draw_monitor,
             "repeat": self._draw_repeat,
             "scrolling": self._draw_scrolling,
+            "delayed": self._draw_clock,
             "new_window": self._draw_new_window,
             "open": self._draw_picture,
             "folder": self._draw_folder,
@@ -494,6 +495,12 @@ class IconFactory:
         p.drawRoundedRect(QRectF(11, 6, 26, 36), 5, 5)
         p.drawLine(QPointF(24, 14), QPointF(24, 33))
         p.drawPolyline(QPolygonF([QPointF(18, 27), QPointF(24, 33), QPointF(30, 27)]))
+
+    @staticmethod
+    def _draw_clock(p: QPainter) -> None:
+        """A clock face."""
+        p.drawEllipse(QRectF(7, 7, 34, 34))
+        p.drawPolyline(QPolygonF([QPointF(24, 14), QPointF(24, 24), QPointF(31, 28)]))
 
     def _draw_new_window(self, p: QPainter) -> None:
         """A window holding a plus."""
