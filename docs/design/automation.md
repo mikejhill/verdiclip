@@ -79,6 +79,8 @@ copy of the document; the real one changes only when all succeed:
 | `resize` | `width`, `height`: the visible area's new size |
 | `set_image` | `path`: absolute path of an image whose pixels replace the base image; annotations stay; the crop stays if the size matches, else it becomes the whole new image |
 
+- Every kind but `line` and `arrow` takes `angle`, degrees clockwise about its
+  center (omitted by `get` when 0). Its `rect` or `points` stay as if level.
 - Later operations see earlier ones: ids added earlier can be updated, and
   coordinates after a `rotate` or `resize` are in the new image.
 - Edits answer `busy` while the user types or drags in the image, and

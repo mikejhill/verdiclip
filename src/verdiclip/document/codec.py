@@ -20,6 +20,7 @@ from verdiclip.document.annotations import (
     ObfuscateShape,
     RectangleShape,
     TextNote,
+    Turnable,
 )
 from verdiclip.document.rich_text import TextSpan
 from verdiclip.document.style import TRANSPARENT, Color, HAlign, Style, VAlign
@@ -84,12 +85,15 @@ class AnnotationCodec:
 
     def encode(self, annotation: Annotation) -> JsonObject:
         """Return a JSON-compatible dictionary for ``annotation``."""
-        return {
+        encoded: JsonObject = {
             "kind": annotation.kind.value,
             "id": annotation.id,
             "style": StyleCodec.encode(annotation.style),
             **annotation.geometry_json(),
         }
+        if isinstance(annotation, Turnable) and annotation.angle != 0:
+            encoded["angle"] = annotation.angle
+        return encoded
 
     def encode_many(self, annotations: list[Annotation]) -> JsonObject:
         """Return a versioned envelope holding ``annotations``."""
@@ -127,10 +131,13 @@ class AnnotationCodec:
             "style": StyleCodec.decode(reader.raw("style")),
         }
         try:
-            return self._build(kind, reader, common)
+            decoded = self._build(kind, reader, common)
+            if isinstance(decoded, Turnable) and reader.has("angle"):
+                return decoded.with_angle(reader.number("angle"))
         except ValueError as err:
             msg = f"Invalid {kind.value} annotation: {err}"
             raise CodecError(msg) from err
+        return decoded
 
     @staticmethod
     def _build(

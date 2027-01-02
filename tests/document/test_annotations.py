@@ -98,13 +98,18 @@ class TestBoxAnnotation:
         "role", list(Geometry.CORNERS), ids=[r.value for r in Geometry.CORNERS]
     )
     def test_constrained_corners(self, role: HandleRole) -> None:
-        """Constrained corners keep the opposite corner and make a square."""
+        """Constrained corners keep the opposite corner and the proportions."""
         shape = BoxAnnotation(rect=Rect(10, 20, 40, 30))
+        opposite = Geometry.OPPOSITE[role]
 
-        resized = shape.with_handle_moved(role, Point(-10, -20), constrain=True)
+        resized = shape.with_handle_moved(role, Point(-100, -200), constrain=True)
 
-        assert resized.rect.width == resized.rect.height
-        assert resized.rect.contains(Geometry.opposite_corner(shape.rect, role))
+        assert resized.rect.width / resized.rect.height == pytest.approx(4 / 3)
+        corners = [c for p in resized.rect.corners for c in (p.x, p.y)]
+        anchor = shape.handles()[opposite]
+        nearest = min(resized.rect.corners, key=anchor.distance_to)
+        assert nearest.distance_to(anchor) == pytest.approx(0, abs=1e-9)
+        assert min(corners[1::2]) == pytest.approx(-200)
         assert shape.with_rect(Rect(0, 0, 5, 6)).rect == Rect(0, 0, 5, 6)
         assert shape.hit_test(Point(20, 30), 0)
         assert shape.bounds == Rect(8.5, 18.5, 43, 33)
