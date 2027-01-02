@@ -667,7 +667,9 @@ class BrushHighlightTool(FreehandTool):
         stroke = super().build(origin, pointer)
         if stroke is None or not pointer.shift:
             return stroke
-        return self.make((origin, pointer.pos.snapped_to_45(origin)))
+        end = pointer.pos.snapped_to_45(origin)
+        # A line of no length would paint nothing; a click leaves a dot
+        return self.make((origin,) if end == origin else (origin, end))
 
     @override
     def make(self, points: tuple[Point, ...]) -> Annotation:

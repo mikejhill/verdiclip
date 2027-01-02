@@ -695,6 +695,16 @@ class TestBrushHighlightTool:
         assert end.y == pytest.approx(100)
         assert end.x > 100
 
+    def test_shift_click_leaves_a_dot(self, session: EditorSession) -> None:
+        """Without motion there is one point, which paints, not an unseen line."""
+        tool = BrushHighlightTool(session, FakeToolHost())
+
+        tool.press(Pointer(Point(10, 100), shift=True))
+        tool.release(Pointer(Point(10, 100), shift=True))
+
+        (mark,) = session.document.annotations
+        assert mark.geometry_json() == {"points": [[10, 100]]}
+
 
 class TestTool:
     """Cursor choices over blank space and selected targets."""
