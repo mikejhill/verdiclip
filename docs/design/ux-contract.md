@@ -165,7 +165,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 
 | ID | Given / When | Then |
 | --- | --- | --- |
-| UX-TL-01 | Tool shortcuts `V C R E L A T N H O F` | Select, Crop, Rectangle, Ellipse, Line, Arrow, Text, Counter, Highlight, Obfuscate, Freehand become active and the toolbar shows which. |
+| UX-TL-01 | Tool shortcuts `V C R E L A T N H B O F` | Select, Crop, Rectangle, Ellipse, Line, Arrow, Text, Counter, Highlight, Brush highlight, Obfuscate, Freehand become active and the toolbar shows which. |
 | UX-TL-02 | Rectangle / Ellipse drag, `Shift` held | A square / circle. Rectangle corners are sharp (miter joins) at every stroke width. |
 | UX-TL-03 | Line / Arrow drag, `Shift` held | Angle snaps to 45° steps, during creation and when dragging an endpoint later. |
 | UX-TL-04 | Arrow at any width | The head is a pointed triangle sized proportionally to the width; the shaft never covers the tip. |
@@ -181,6 +181,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-TL-14 | Text: drag | A fixed-size text box of the dragged size, clamped to the image, opens for typing with no placeholder hint; text wraps inside it. `Esc` or clicking elsewhere finishes typing and keeps the box, even when empty. Dragging a handle of selected text also fixes its size. With fixed text selected, the style bar offers horizontal (left, center, right) and vertical (top, middle, bottom) alignment, and **Auto-fit** sizes the box back to its text. |
 | UX-TL-15 | Text outline and shadows | Text boxes take an outline color (none by default) and width. Text boxes and rectangles have a **Shadow** toggle that draws a soft drop shadow below and to the right; text with no background or outline shadows its letters. |
 | UX-TL-16 | While typing text or a box label, select words and press `Ctrl+B` / `Ctrl+I` / `Ctrl+U`, or the style bar's **B** / **I** / **U** | Only the selected words become bold / italic / underlined (pressing again removes it); with nothing selected the key switches the format for what is typed next. The bar's buttons show the format of the selection or caret while typing. With an annotation selected and no editor open, the buttons format all of its text and clear that format's per-word overrides (other per-word formats stay). Formatting survives editing, copy/paste, undo, and export. |
+| UX-TL-18 | Brush highlight drag | A rounded marker stroke follows the cursor, 20 px wide and the same yellow as Highlight by default; the style bar sets its color and brush width. It multiplies with the image, so text stays readable, and is one even tint where it crosses itself. `Shift` makes it a straight line, snapped to 45° steps. |
 | UX-TL-17 | Change the font size with a counter selected | The number and its circle grow or shrink in proportion, around the same center, as one undo step per change. New counters use the new size. |
 
 ## Editor: selection and manipulation

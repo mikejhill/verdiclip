@@ -303,6 +303,8 @@ class IconFactory:
             )
         elif tool is ToolId.HIGHLIGHT:
             self._draw_highlighter(p)
+        elif tool is ToolId.BRUSH_HIGHLIGHT:
+            self._draw_highlight_brush(p)
         elif tool is ToolId.OBFUSCATE:
             self._draw_mosaic(p)
         else:
@@ -319,6 +321,23 @@ class IconFactory:
         p.drawLine(QPointF(9, 41), QPointF(39, 41))
         p.restore()
         self._draw_marker(p)
+
+    def _draw_highlight_brush(self, p: QPainter) -> None:
+        """A paintbrush over the wavy stroke it leaves."""
+        p.save()
+        stroke = self._pen(6)
+        stroke.setColor(QColor(250, 204, 21))
+        p.setPen(stroke)
+        wave = QPainterPath(QPointF(7, 40))
+        wave.cubicTo(QPointF(17, 32), QPointF(27, 48), QPointF(41, 38))
+        p.drawPath(wave)
+        p.restore()
+        p.drawLine(QPointF(40, 6), QPointF(27, 19))
+        tip = QPainterPath(QPointF(22, 16))
+        tip.lineTo(30, 24)
+        tip.cubicTo(QPointF(28, 32), QPointF(19, 32), QPointF(11, 30))
+        tip.cubicTo(QPointF(16, 27), QPointF(14, 19), QPointF(22, 16))
+        p.drawPath(tip)
 
     @staticmethod
     def _draw_marker(p: QPainter) -> None:

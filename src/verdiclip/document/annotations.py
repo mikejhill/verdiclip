@@ -37,6 +37,7 @@ class AnnotationKind(StrEnum):
     TEXT = "text"
     COUNTER = "counter"
     HIGHLIGHT = "highlight"
+    BRUSH_HIGHLIGHT = "brush_highlight"
     OBFUSCATE = "obfuscate"
     FREEHAND = "freehand"
 
@@ -519,6 +520,16 @@ class FreehandShape(Annotation):
     def geometry_json(self) -> JsonObject:
         """Return the points as JSON."""
         return {"points": [[p.x, p.y] for p in self.points]}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrushHighlight(FreehandShape):
+    """A translucent marker stroke multiplied onto the image.
+
+    Its color is ``style.fill``, as for the box highlight.
+    """
+
+    kind: ClassVar[AnnotationKind] = AnnotationKind.BRUSH_HIGHLIGHT
 
 
 # Text-bearing annotations

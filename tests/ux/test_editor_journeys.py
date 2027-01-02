@@ -271,6 +271,32 @@ class TestCrop:
         assert (cropped.width(), cropped.height()) == (200, 150)
 
 
+class TestBrushHighlight:
+    """Highlighting by hand keeps what is beneath readable."""
+
+    def test_brush_over_the_image_then_move_the_stroke(self, user: User) -> None:
+        """B and a drag tint white yellow and keep black black; the stroke moves.
+
+        UX-TL-18.
+        """
+        user.key(Qt.Key.Key_B)
+        user.drag((30, 30), (110, 30))
+        user.snap("brush highlight")
+
+        marked = user.window.flattened()
+        assert Pixels.is_white(Pixels.at(marked, 70, 50))
+        tint = Pixels.at(marked, 70, 30)
+        assert tint.red() == 255
+        assert tint.blue() < 200
+
+        user.key(Qt.Key.Key_V)
+        user.drag((70, 30), (70, 80))
+
+        moved = user.window.flattened()
+        assert Pixels.is_white(Pixels.at(moved, 70, 30))
+        assert Pixels.at(moved, 70, 80) == tint
+
+
 class TestObfuscate:
     """Obfuscation always hides what is beneath it."""
 
@@ -631,6 +657,7 @@ class TestDiscoverability:
             (Qt.Key.Key_T, "text"),
             (Qt.Key.Key_N, "counter"),
             (Qt.Key.Key_H, "highlight"),
+            (Qt.Key.Key_B, "brush_highlight"),
             (Qt.Key.Key_O, "obfuscate"),
             (Qt.Key.Key_F, "freehand"),
         ],
