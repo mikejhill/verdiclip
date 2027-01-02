@@ -279,8 +279,8 @@ class Tool(ABC):
     def deactivate(self) -> None:
         """Drop transient state when another tool is chosen.
 
-        Choosing a tool never changes the selection; tools whose ``cancel``
-        touches the selection override this.
+        The canvas decides what happens to the selection (see
+        ``CanvasView.set_tool``); tools whose ``cancel`` touches it override this.
         """
         self.cancel()
 
@@ -389,7 +389,7 @@ class SelectTool(Tool):
 
     @override
     def deactivate(self) -> None:
-        """Stop any drag but keep the selection for the next tool."""
+        """Stop any drag; the canvas clears the selection."""
         self._end_gesture()
 
     def _end_gesture(self) -> bool:

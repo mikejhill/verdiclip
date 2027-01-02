@@ -397,7 +397,7 @@ class TestSelectTool:
         assert not session.selection.ids
 
     def test_deactivate_keeps_the_selection(self, session: EditorSession) -> None:
-        """Choosing another tool drops a rubber band but not the selection."""
+        """Deactivating drops a rubber band; deselecting is left to the canvas."""
         shape = RectangleShape(rect=Rect(20, 100, 50, 50))
         session.history.execute(AddAnnotations([shape], "Draw"))
         session.selection.set([shape.id])
