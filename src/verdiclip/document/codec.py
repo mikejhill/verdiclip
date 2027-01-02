@@ -13,6 +13,7 @@ from verdiclip.document.annotations import (
     BrushHighlight,
     CounterMarker,
     EllipseShape,
+    EmojiMark,
     FreehandShape,
     HighlightShape,
     JsonObject,
@@ -184,6 +185,17 @@ class AnnotationCodec:
                 text=r.string("text"),
                 auto_fit=r.optional_boolean("auto_fit", default=True),
                 spans=r.spans(),
+            )
+        return AnnotationCodec._build_mark(kind, r, ident, style)
+
+    @staticmethod
+    def _build_mark(
+        kind: AnnotationKind, r: _JsonReader, ident: str, style: Style
+    ) -> Annotation:
+        """Construct a mark that is placed rather than drawn."""
+        if kind is AnnotationKind.EMOJI:
+            return EmojiMark(
+                id=ident, style=style, rect=r.rect("rect"), emoji=r.string("emoji")
             )
         return CounterMarker(
             id=ident,

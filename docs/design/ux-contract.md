@@ -180,7 +180,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 
 | ID | Given / When | Then |
 | --- | --- | --- |
-| UX-TL-01 | Tool shortcuts `V C R E L A T N H B O F` | Select, Crop, Rectangle, Ellipse, Line, Arrow, Text, Counter, Highlight, Brush highlight, Obfuscate, Freehand become active and the toolbar shows which. |
+| UX-TL-01 | Tool shortcuts `V C R E L A T N H B O F S` | Select, Crop, Rectangle, Ellipse, Line, Arrow, Text, Counter, Highlight, Brush highlight, Obfuscate, Freehand, Emoji become active and the toolbar shows which. |
 | UX-TL-02 | Rectangle / Ellipse drag, `Shift` held | A square / circle. Rectangle corners are sharp (miter joins) at every stroke width. |
 | UX-TL-03 | Line / Arrow drag, `Shift` held | Angle snaps to 45° steps, during creation and when dragging an endpoint later. |
 | UX-TL-04 | Arrow at any width | The head is a pointed triangle sized proportionally to the width; the shaft never covers the tip. |
@@ -198,6 +198,9 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-TL-16 | While typing text or a box label, select words and press `Ctrl+B` / `Ctrl+I` / `Ctrl+U`, or the style bar's **B** / **I** / **U** | Only the selected words become bold / italic / underlined (pressing again removes it); with nothing selected the key switches the format for what is typed next. The bar's buttons show the format of the selection or caret while typing. With an annotation selected and no editor open, the buttons format all of its text and clear that format's per-word overrides (other per-word formats stay). Formatting survives editing, copy/paste, undo, and export. |
 | UX-TL-18 | Brush highlight drag | A rounded marker stroke follows the cursor, 20 px wide and the same yellow as Highlight by default; the style bar sets its color and brush width. It multiplies with the image, so text stays readable, and is one even tint where it crosses itself. `Shift` makes it a straight line, snapped to 45° steps. |
 | UX-TL-17 | Change the font size with a counter selected | The number and its circle grow or shrink in proportion, around the same center, as one undo step per change. New counters use the new size. |
+| UX-TL-19 | Choose the Emoji tool (`S` or its button), or click the emoji in the style bar | A picker opens with a search field ready to type in, the emojis by group, and the recent ones. Typing finds emojis by name or keyword; `Enter` chooses the best match, and the arrow keys move through the grid. `Esc` or a click outside closes it and keeps the emoji shown in the style bar. Only emojis this system can draw are offered. |
+| UX-TL-20 | Emoji: click, or drag | A click places the chosen emoji around that point, as large as the last one in the image (64 px at first); a drag sizes it. The emoji is selected and the tool stays active. Exports show it exactly as the canvas does. |
+| UX-TL-21 | Choose an emoji with one or more emojis selected | They change to it in place, as one undo step, and it is the one placed next. New editors start with the emoji chosen last, and the choice and the recent emojis are kept across restarts. |
 
 ## Editor: selection and manipulation
 
@@ -206,7 +209,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-SEL-01 | Click an annotation with Select | It is selected and shows handles; the style bar shows its style. |
 | UX-SEL-02 | Drag on empty canvas with Select | A rubber band selects every annotation it intersects. `Shift+click` toggles membership. `Ctrl+A` selects all. |
 | UX-SEL-03 | Drag a selected annotation | All selected annotations move together; one undo step. |
-| UX-SEL-04 | Drag a handle | Rect-like shapes resize from that edge/corner; line/arrow endpoints move independently; counters keep a 1:1 aspect. Hovering a handle shows the matching resize cursor, also on a turned annotation, which resizes along its own sides. |
+| UX-SEL-04 | Drag a handle | Rect-like shapes resize from that edge/corner; line/arrow endpoints move independently; counters and emojis keep their proportions. Hovering a handle shows the matching resize cursor, also on a turned annotation, which resizes along its own sides. |
 | UX-SEL-13 | Drag a handle, `Shift` held | The annotation keeps its current proportions. A corner drag leaves the opposite corner in place; an edge drag leaves the middle of the opposite edge in place. |
 | UX-SEL-14 | Drag the round grip beside a single selected annotation | It turns freely about its center, following the pointer; `Shift` snaps to 15° steps, and a finger settles on quarter turns. One undo step. The grip stands above the annotation, or on the first side where it can be seen; one that fills the view has its grip inside. Lines and arrows have no grip: their ends turn them. Text, labels, and numbers turn too, shadows still fall down and to the right, and obfuscation still pixelates whatever is beneath. Turning survives copy/paste, undo, and export. |
 | UX-SEL-15 | Type in a turned text box, label, or counter | It shows level while typing and turns back when the text is done. Text that grows keeps its top-left corner where it was. |

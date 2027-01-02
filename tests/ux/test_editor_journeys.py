@@ -661,6 +661,7 @@ class TestDiscoverability:
             (Qt.Key.Key_B, "brush_highlight"),
             (Qt.Key.Key_O, "obfuscate"),
             (Qt.Key.Key_F, "freehand"),
+            (Qt.Key.Key_S, "emoji"),
         ],
     )
     def test_tool_shortcut_activates_tool(

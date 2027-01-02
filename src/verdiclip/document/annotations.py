@@ -13,6 +13,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import ClassVar, Final, Self, override
 
+from verdiclip.document.emoji import is_emoji
 from verdiclip.document.rich_text import RichText, TextSpan
 from verdiclip.document.style import Style
 from verdiclip.geometry import Affine, Point, Rect
@@ -24,6 +25,7 @@ type JsonObject = dict[str, JsonValue]
 
 MIN_COUNTER_RADIUS: Final = 8
 HALF_TURN: Final = 180.0
+MIN_EMOJI_SIZE: Final = 8.0
 # The least size a counter is drawn at, whose number is still readable
 MIN_DRAWN_COUNTER_RADIUS: Final = 6.0
 
@@ -41,6 +43,7 @@ class AnnotationKind(StrEnum):
     BRUSH_HIGHLIGHT = "brush_highlight"
     OBFUSCATE = "obfuscate"
     FREEHAND = "freehand"
+    EMOJI = "emoji"
 
 
 class HandleRole(StrEnum):
@@ -537,6 +540,68 @@ class ObfuscateShape(BoxAnnotation):
     def block_size(self) -> int:
         """Return the pixelation block size in image pixels."""
         return max(2, round(self.style.width))
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EmojiMark(BoxAnnotation):
+    """An emoji, drawn as large as its rectangle allows."""
+
+    kind: ClassVar[AnnotationKind] = AnnotationKind.EMOJI
+    emoji: str
+
+    def __post_init__(self) -> None:
+        """Require an emoji."""
+        if not is_emoji(self.emoji):
+            msg = f"Expected one emoji, got {self.emoji!r}"
+            raise ValueError(msg)
+
+    @override
+    @property
+    def upright_bounds(self) -> Rect:
+        """Return the rectangle (emojis have no stroke)."""
+        return self.rect
+
+    @override
+    def mapped(self, transform: Affine) -> Self:
+        """Return a copy centered on the mapped center, never stretched.
+
+        Like text it keeps its own angle, and leans the other way in a mirror.
+        """
+        center = transform.map(self.rect.center)
+        width = self.rect.width * transform.scale
+        height = self.rect.height * transform.scale
+        rect = Rect(center.x - width / 2, center.y - height / 2, width, height)
+        return replace(self, rect=rect, angle=transform.keep_angle(self.angle))
+
+    @override
+    def upright_handles(self) -> dict[HandleRole, Point]:
+        """Return the four corner handles."""
+        return {
+            role: pos
+            for role, pos in Geometry.box_handles(self.rect).items()
+            if role in Geometry.CORNERS
+        }
+
+    @override
+    def resized_upright(
+        self, role: HandleRole, point: Point, *, constrain: bool
+    ) -> Self:
+        """Return a copy resized in proportion, the opposite corner staying put."""
+        del constrain
+        rect = Geometry.resize_box(self.rect, role, point, constrain=True)
+        if min(rect.width, rect.height) < MIN_EMOJI_SIZE:
+            return self
+        return replace(self, rect=rect)
+
+    def with_emoji(self, emoji: str) -> Self:
+        """Return a copy showing ``emoji``."""
+        return replace(self, emoji=emoji)
+
+    @override
+    def geometry_json(self) -> JsonObject:
+        """Return the rectangle and the emoji as JSON."""
+        r = self.rect
+        return {"rect": [r.x, r.y, r.width, r.height], "emoji": self.emoji}
 
 
 # Line-shaped annotations

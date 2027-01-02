@@ -38,6 +38,7 @@ from verdiclip.capture.scroll_selection import ScrollingCapture, ScrollSelection
 from verdiclip.capture.service import CaptureService, WindowSource
 from verdiclip.document.admission import CaptureProvenance
 from verdiclip.document.document import Document
+from verdiclip.editor.emoji import RecentEmojis
 from verdiclip.editor.icons import IconFactory
 from verdiclip.editor.page import DocumentRecord
 from verdiclip.editor.session import EditorSession
@@ -106,7 +107,7 @@ class ShellIntegration:
 class AppController(QObject):
     """Owns the long-lived services and every open editor."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0915 — wires every service once
         self,
         store: SettingsStore,
         screens: ScreenSource,
@@ -120,6 +121,7 @@ class AppController(QObject):
         self._store = store
         self._settings = store.load()
         self._styles = StyleMemory(store.path.with_name("styles.json"))
+        self._emojis = RecentEmojis(store.path.with_name("emojis.json"))
         self._hotkeys = hotkeys
         self._startup = integration.startup
         self._associations = integration.associations
@@ -847,6 +849,7 @@ class AppController(QObject):
             self._settings.editor,
             remembered=self._styles.load(),
             on_style_change=self._styles.remember,
+            emojis=self._emojis,
             delivered=delivered,
         )
         return self._workspace.open_document(
