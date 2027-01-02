@@ -487,8 +487,6 @@ class InlineEditors:
         else:
             self._fixed = box
         if self._fixed is not None:
-            # No placeholder: the dashed box already shows where text goes,
-            # and a hint would clip in a small box
             editor = self._wrapping_editor(
                 note.text if note is not None else "",
                 note.spans if note is not None else (),
@@ -538,7 +536,6 @@ class InlineEditors:
             box.text,
             box.spans,
             Qt.AlignmentFlag.AlignHCenter,
-            "Type a label (Esc to skip)",
         )
         editor.selectAll()
         self._open(editor, transparent=True)
@@ -634,7 +631,6 @@ class InlineEditors:
         text: str,
         spans: tuple[TextSpan, ...],
         align: Qt.AlignmentFlag,
-        placeholder: str = "",
     ) -> _BoxTextEdit:
         """Return a frameless editor that wraps ``text`` inside a box."""
         editor = _BoxTextEdit(self._canvas.viewport(), self._style)
@@ -642,7 +638,6 @@ class InlineEditors:
         editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         editor.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         editor.setAcceptRichText(False)
-        editor.setPlaceholderText(placeholder)
         text, spans = RichText.plain_lines(text, spans, self._style)
         editor.setPlainText(text)
         RichEditing.load(editor.document(), spans, self._style)
