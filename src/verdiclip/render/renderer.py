@@ -6,6 +6,7 @@ import logging
 import math
 from collections import OrderedDict
 from collections.abc import Iterable
+from dataclasses import replace
 from itertools import pairwise
 from typing import Final
 
@@ -29,6 +30,7 @@ from PySide6.QtGui import (
 from verdiclip.document.annotations import (
     Annotation,
     ArrowShape,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     EmojiMark,
@@ -437,10 +439,20 @@ class Renderer:
         )
 
     def _paint_freehand(self, painter: QPainter, shape: FreehandShape) -> None:
-        """Paint a smoothed path through the stroke points."""
+        """Paint a smoothed path through the stroke points.
+
+        A brush highlight is multiplied onto the image in its fill color. Being
+        one path, it tints evenly even where it crosses itself.
+        """
+        style = shape.style
+        if isinstance(shape, BrushHighlight):
+            painter.setCompositionMode(
+                QPainter.CompositionMode.CompositionMode_Multiply
+            )
+            style = replace(style, stroke=style.fill)
         painter.setPen(
             self._stroke_pen(
-                shape.style, cap=Qt.PenCapStyle.RoundCap, join=Qt.PenJoinStyle.RoundJoin
+                style, cap=Qt.PenCapStyle.RoundCap, join=Qt.PenJoinStyle.RoundJoin
             )
         )
         painter.setBrush(Qt.BrushStyle.NoBrush)

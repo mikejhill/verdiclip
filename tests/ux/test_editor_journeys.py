@@ -10,6 +10,7 @@ import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import (
     QAction,
+    QColor,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
@@ -268,6 +269,33 @@ class TestCrop:
 
         cropped = user.window.flattened()
         assert (cropped.width(), cropped.height()) == (200, 150)
+
+
+class TestBrushHighlight:
+    """Highlighting by hand keeps what is beneath readable."""
+
+    def test_brush_over_the_image_then_move_the_stroke(self, user: User) -> None:
+        """B and a drag tint white yellow and keep black black; the stroke moves.
+
+        UX-TL-18.
+        """
+        user.key(Qt.Key.Key_B)
+        user.drag((240, 225), (380, 225))  # Across the black square
+        user.snap("brush highlight")
+
+        marked = user.window.flattened()
+        tint = Pixels.at(marked, 270, 225)
+        assert tint.red() == 255
+        assert tint.blue() < 200
+        assert Pixels.at(marked, 325, 225) == QColor("black")
+        assert Pixels.is_white(Pixels.at(marked, 270, 245))
+
+        user.key(Qt.Key.Key_V)
+        user.drag((270, 225), (270, 125))
+
+        moved = user.window.flattened()
+        assert Pixels.is_white(Pixels.at(moved, 270, 225))
+        assert Pixels.at(moved, 270, 125) == tint
 
 
 class TestObfuscate:
@@ -630,6 +658,7 @@ class TestDiscoverability:
             (Qt.Key.Key_T, "text"),
             (Qt.Key.Key_N, "counter"),
             (Qt.Key.Key_H, "highlight"),
+            (Qt.Key.Key_B, "brush_highlight"),
             (Qt.Key.Key_O, "obfuscate"),
             (Qt.Key.Key_F, "freehand"),
             (Qt.Key.Key_S, "emoji"),

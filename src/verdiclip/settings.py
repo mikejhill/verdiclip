@@ -18,13 +18,16 @@ from verdiclip.capture.gestures import (
 )
 from verdiclip.document.annotations import JsonObject, JsonValue
 from verdiclip.document.style import RED, Color
-from verdiclip.exceptions import SettingsError
+from verdiclip.exceptions import HotkeyError, SettingsError
+from verdiclip.platform.hotkeys import Hotkey
 
 logger = logging.getLogger(__name__)
 
 # 2: the default filename pattern gained {title}
 # 3: the default filename pattern lost its spaces
 SETTINGS_VERSION: Final = 4
+
+MAX_DELAY_SECONDS: Final = 60
 
 DEFAULT_FILENAME_PATTERN: Final = "{date}_{time}_{title}"
 # Earlier defaults; files from before each change that still hold it get the current one
@@ -88,6 +91,14 @@ class CaptureSettings:
     # The "Screenshot captured" tray notification after a save or copy;
     # failures and warnings are always shown
     notify_on_delivery: bool = True
+    # How long the delayed-capture hotkey waits
+    delay_seconds: int = 5
+
+    def __post_init__(self) -> None:
+        """Validate the delay range."""
+        if not 1 <= self.delay_seconds <= MAX_DELAY_SECONDS:
+            msg = f"Delay must be 1-{MAX_DELAY_SECONDS} s, got {self.delay_seconds}"
+            raise ValueError(msg)
 
     @property
     def has_action(self) -> bool:
@@ -104,6 +115,7 @@ class HotkeySettings:
     fullscreen: str = "ctrl+print_screen"
     repeat: str = "shift+print_screen"
     scrolling: str = "ctrl+alt+print_screen"
+    delayed: str = "ctrl+shift+print_screen"
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +288,14 @@ _LEGACY_AFTER_CAPTURE: dict[str, dict[str, JsonValue]] = {
 }
 
 
+def _binds(text: JsonValue, keys: str) -> bool:
+    """Return whether stored hotkey ``text`` is ``keys``, however it is written."""
+    try:
+        return isinstance(text, str) and Hotkey.parse(text) == Hotkey.parse(keys)
+    except HotkeyError:
+        return False
+
+
 class SettingsCodec:
     """Convert ``Settings`` to and from JSON-compatible dictionaries."""
 
@@ -327,6 +347,13 @@ class SettingsCodec:
                 and Path(folder) == legacy_folder
             ):
                 output["directory"] = str(default_output_directory())
+        hotkeys = raw.get("hotkeys")
+        if (
+            isinstance(hotkeys, dict)
+            and "delayed" not in hotkeys
+            and any(_binds(text, HotkeySettings().delayed) for text in hotkeys.values())
+        ):
+            hotkeys["delayed"] = ""  # The user's own binding keeps the keys
         capture = raw.get("capture")
         if not isinstance(capture, dict):
             return

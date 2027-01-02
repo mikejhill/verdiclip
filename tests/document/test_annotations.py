@@ -10,6 +10,7 @@ from verdiclip.document.annotations import (
     Annotation,
     ArrowShape,
     BoxAnnotation,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     EmojiMark,
@@ -40,6 +41,7 @@ def annotations() -> list[Annotation]:
         FreehandShape(points=(Point(10, 20), Point(50, 50))),
         TextNote(rect=rect, text="Note"),
         CounterMarker(center=Point(30, 35), radius=15, label="1"),
+        BrushHighlight(points=(Point(10, 20), Point(50, 50))),
     ]
 
 
@@ -48,7 +50,7 @@ class TestAnnotation:
 
     @pytest.mark.parametrize(
         "index",
-        range(9),
+        range(10),
         ids=[
             "rectangle",
             "ellipse",
@@ -59,6 +61,7 @@ class TestAnnotation:
             "freehand",
             "text",
             "counter",
+            "brush-highlight",
         ],
     )
     def test_translation_and_identity(

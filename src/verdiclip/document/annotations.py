@@ -52,6 +52,7 @@ class AnnotationKind(StrEnum):
     TEXT = "text"
     COUNTER = "counter"
     HIGHLIGHT = "highlight"
+    BRUSH_HIGHLIGHT = "brush_highlight"
     OBFUSCATE = "obfuscate"
     FREEHAND = "freehand"
     EMOJI = "emoji"
@@ -764,7 +765,11 @@ class FreehandShape(Turnable):
     @override
     def mapped(self, transform: Affine) -> Self:
         """Return a copy with every point mapped from where it is shown."""
-        points = tuple(transform.map(self.turned(p)) for p in self.points)
+        center = self.frame.center  # Once: it takes a pass over every point
+        points = tuple(
+            transform.map(p.turned_about(center, self.angle) if self.angle else p)
+            for p in self.points
+        )
         return replace(self, points=points, angle=0.0)
 
     @override
@@ -784,6 +789,16 @@ class FreehandShape(Turnable):
     def geometry_json(self) -> JsonObject:
         """Return the points as JSON."""
         return {"points": [[p.x, p.y] for p in self.points]}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BrushHighlight(FreehandShape):
+    """A translucent marker stroke multiplied onto the image.
+
+    Its color is ``style.fill``, as for the box highlight.
+    """
+
+    kind: ClassVar[AnnotationKind] = AnnotationKind.BRUSH_HIGHLIGHT
 
 
 # Text-bearing annotations

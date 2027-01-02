@@ -60,6 +60,7 @@ Tray → **Check for updates** opens a status window immediately. It stays visib
 | Capture the monitor under the pointer | `Ctrl+PrtSc` |
 | Repeat the last capture | `Shift+PrtSc` |
 | Capture a scrolling area | `Ctrl+Alt+PrtSc` |
+| Universal capture after a delay (below) | `Ctrl+Shift+PrtSc` |
 
 ![The capture overlay: the frozen screen is dimmed, the window under the cursor is outlined with its title, and a magnifier shows the exact pixels](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/capture.png)
 
@@ -95,6 +96,12 @@ A drag always captures the dragged area, so for a drag only **Send to** applies 
 
 If Windows or another screenshot tool already owns `PrtSc`, VerdiClip tells you which hotkeys are taken; everything is still available from the tray menu, and you can choose other keys in Settings.
 
+### Delayed capture
+
+To give yourself time to set up the screen, such as opening a menu or hovering for a tooltip, press `Ctrl+Shift+PrtSc`, or choose 3, 5 or 10 seconds from tray → **Capture after a delay**. A countdown shows at the top of the screen while you set things up. When it ends, the screen freezes and universal capture starts, so you can still drag an area or click a window.
+
+To cancel, click the countdown or press `Ctrl+Shift+PrtSc` again. The countdown never appears in the screenshot. The hotkey waits 5 seconds; change that, from 1 to 60, in **Settings → Capture**.
+
 ### Scrolling capture
 
 Capture a whole web page, document or list, not just what fits on screen:
@@ -120,8 +127,8 @@ Every capture opens in the editor. To start from an empty editor window instead,
 | Rectangle | `R` | Highlight | `H` |
 | Ellipse | `E` | Obfuscate | `O` |
 | Line | `L` | Freehand | `F` |
+| Arrow | `A` | Brush highlight | `B` |
 | Emoji | `S` | | |
-| Arrow | `A` | | |
 
 | Action | Shortcut |
 | --- | --- |

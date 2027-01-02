@@ -7,6 +7,7 @@ import pytest
 from verdiclip.document.annotations import (
     Annotation,
     ArrowShape,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     EmojiMark,
@@ -40,6 +41,7 @@ class TestAnnotationCodec:
             ArrowShape(start=Point(1, 2), end=Point(3, 4)),
             FreehandShape(points=(Point(1, 2),)),
             EmojiMark(rect=Rect(1, 2, 30, 30), emoji="👍"),
+            BrushHighlight(points=(Point(1, 2), Point(3, 4))),
             TextNote(rect=Rect(1, 2, 30, 40), text="æ—¥æœ¬èªž\ntext"),
             TextNote(
                 rect=Rect(1, 2, 30, 40),
@@ -75,6 +77,7 @@ class TestAnnotationCodec:
             "arrow",
             "freehand",
             "emoji",
+            "brush-highlight",
             "text",
             "fixed-text",
             "counter",

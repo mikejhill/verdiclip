@@ -110,6 +110,7 @@ annotation kinds (rects [x, y, w, h], points [x, y], image pixels):
                       the rect's top-left to fit; false keeps the rect, wraps)
   counter             center; label defaults to the next number
   highlight           rect (translucent marker)
+  brush_highlight     points; fill is the color, width the brush
   obfuscate           rect (pixelates beneath: hide secrets)
   freehand            points [[x, y], ...]
   emoji               rect [x, y, width, height], emoji "👍"; never stretched

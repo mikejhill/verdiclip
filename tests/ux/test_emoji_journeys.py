@@ -63,7 +63,7 @@ class TestPlacing:
     """From the tool to an emoji in the image."""
 
     def test_search_enter_click(self, user: User) -> None:
-        """UX-TL-18, UX-TL-19: S, type, Enter, click places it, centered, selected."""
+        """UX-TL-19, UX-TL-20: S, type, Enter, click places it, centered, selected."""
         user.key(Qt.Key.Key_S)
         assert picker(user).search.text() == ""
         choose(user, "fire")
@@ -83,7 +83,7 @@ class TestPlacing:
     def test_drag_sizes_it_and_the_next_click_repeats_the_size(
         self, user: User
     ) -> None:
-        """UX-TL-19."""
+        """UX-TL-20."""
         user.key(Qt.Key.Key_S)
         choose(user, "fire")
         user.drag((50, 50), (150, 130))
@@ -114,7 +114,7 @@ class TestPicker:
     """Finding an emoji."""
 
     def test_escape_keeps_the_emoji(self, user: User) -> None:
-        """UX-TL-18: Esc closes the picker only."""
+        """UX-TL-19: Esc closes the picker only."""
         user.key(Qt.Key.Key_S)
         panel = picker(user)
         QTest.keyClick(panel.search, Qt.Key.Key_Escape)
@@ -125,7 +125,7 @@ class TestPicker:
         assert marks(user)[0].emoji == "👍"
 
     def test_groups_and_search(self, user: User) -> None:
-        """UX-TL-18: a group replaces the search, and its name is shown."""
+        """UX-TL-19: a group replaces the search, and its name is shown."""
         user.key(Qt.Key.Key_S)
         panel = picker(user)
         QTest.keyClicks(panel.search, "zzzz")
@@ -144,7 +144,7 @@ class TestPicker:
         assert "🍕" not in shown(panel)
 
     def test_keyboard_in_the_grid(self, user: User) -> None:
-        """UX-TL-18: down enters the grid, arrows move, letters search again."""
+        """UX-TL-19: down enters the grid, arrows move, letters search again."""
         user.key(Qt.Key.Key_S)
         panel = picker(user)
         QTest.keyClick(panel.search, Qt.Key.Key_Down)
@@ -163,7 +163,7 @@ class TestPicker:
         assert marks(user)[0].emoji == second
 
     def test_click_chooses_and_each_has_a_name(self, user: User) -> None:
-        """UX-TL-18: a click is enough, and hovering names the emoji."""
+        """UX-TL-19: a click is enough, and hovering names the emoji."""
         user.key(Qt.Key.Key_S)
         panel = picker(user)
         QApplication.processEvents()
@@ -185,7 +185,7 @@ class TestPicker:
         assert user.window.session.emojis.current == index.data()
 
     def test_opens_on_recent_ones_once_there_is_a_row(self, user: User) -> None:
-        """UX-TL-18: the emojis used most lately come first."""
+        """UX-TL-19: the emojis used most lately come first."""
         recent = user.window.session.emojis
         user.key(Qt.Key.Key_S)
         assert not picker(user).tabs.button(0).isEnabled()
@@ -203,7 +203,7 @@ class TestChanging:
     """Another emoji in the same place."""
 
     def test_button_swaps_the_selected_emoji(self, user: User) -> None:
-        """UX-TL-20: one undo step, and the next one placed is the new one."""
+        """UX-TL-21: one undo step, and the next one placed is the new one."""
         user.key(Qt.Key.Key_S)
         choose(user, "fire")
         user.click((100, 100))
@@ -219,7 +219,7 @@ class TestChanging:
         assert marks(user)[0].emoji == "🔥"
 
     def test_places_the_emoji_the_bar_shows(self, user: User) -> None:
-        """UX-TL-19: with an older emoji pasted and selected, a click repeats it."""
+        """UX-TL-20: with an older emoji pasted and selected, a click repeats it."""
         user.key(Qt.Key.Key_S)
         choose(user, "fire")
         user.click((60, 60))

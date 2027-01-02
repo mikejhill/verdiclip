@@ -127,7 +127,7 @@ copy of the document; the real one changes only when all succeed:
   while it waits, so no notification or failure dialog appears for a ctl capture.
   A scrolling session that finishes with no result (Esc before a frame) answers
   `cancelled` (exit 7).
-- Any capture already running answers `busy`. `--delay` sleeps in the CLI before
+- Any capture already running, or counting down to start, answers `busy`. `--delay` sleeps in the CLI before
   sending; `--timeout` (default 30 s, 300 s when the user chooses or it scrolls)
   is the CLI's wait. A capture that finishes after the CLI gave up still opens.
 

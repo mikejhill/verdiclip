@@ -27,6 +27,7 @@ from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QTabWidget, QWidget
 
+from verdiclip.capture.countdown import CountdownBadge
 from verdiclip.capture.grabber import FrozenScreen
 from verdiclip.capture.models import ScreenGeometry
 from verdiclip.capture.overlay import SelectionOverlay
@@ -129,6 +130,7 @@ class Gallery:
             "emoji-picker": self._emoji_picker,
             "editor-emoji": self._emoji_editor,
             "tray-menu": self._tray_menu,
+            "countdown": lambda: CountdownBadge(5),
             "skill-dialog": SkillDialog,
             "default-app-guide": lambda: DefaultAppDialog(
                 EXTENSIONS, lambda: {e: e == ".png" for e in EXTENSIONS}
@@ -213,7 +215,11 @@ class Gallery:
             """Stand in for each command."""
 
         commands = TrayCommands(
-            *([nothing] * 10), update=nothing, capture_scrolling=nothing
+            *([nothing] * 10),
+            update=nothing,
+            capture_scrolling=nothing,
+            capture_delayed=lambda _seconds: None,
+            cancel_delayed=nothing,
         )
         tray = TrayIcon(QIcon(), commands)
         tray.rebuild_menu({"region": "PrtSc", "window": "Alt+PrtSc"})

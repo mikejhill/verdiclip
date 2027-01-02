@@ -113,7 +113,8 @@ that does not make one of them faster or more correct is out of scope.
 **In (1.0):** universal capture (drag a region, click a window, modifier
 actions) plus active-window, monitor, repeat and scrolling capture, all from a
 frozen, DPI-correct overlay; editor with select, crop, rectangle, ellipse, line,
-arrow, text, counter, highlight, obfuscate, freehand, emoji; rotate, flip, resize;
+arrow, text, counter, highlight (box or brush), obfuscate, freehand, emoji;
+rotate, flip, resize;
 undo/redo; element copy/paste; zoom/pan; tabs that move between windows;
 clipboard, file (Save, Save As, auto-name) and print delivery; tray + global
 hotkeys; settings dialog; Explorer Open with / default image app; self-update
@@ -169,6 +170,7 @@ src/verdiclip/
 │   ├── grabber.py       Frozen desktop snapshot (mss, physical pixels)
 │   ├── overlay.py       Universal capture overlay, one per monitor: drag region or click window
 │   ├── touch.py         What a finger has selected, before it is confirmed
+│   ├── countdown.py     Delayed capture: the wait and its on-screen badge
 │   ├── stop_button.py   Floating stop for scrolling captures started by touch
 │   ├── gestures.py      What each modifier combination does when universal capture finishes
 │   ├── modality.py      Keeps app dialogs from blocking the overlay

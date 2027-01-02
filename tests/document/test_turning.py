@@ -182,6 +182,24 @@ class TestMapTurned:
         assert near(mapped.points[0], Point(10, -5))
         assert near(mapped.points[1], Point(10, 5))
 
+    def test_long_stroke_is_measured_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mapping a long turned stroke doesn't rescan it for every point."""
+        stroke = FreehandShape(points=tuple(Point(i, i) for i in range(50)))
+        scans = []
+        bounding = Rect.bounding
+
+        def counted(points: list[Point]) -> Rect:
+            scans.append(len(points))
+            return bounding(points)
+
+        monkeypatch.setattr(Rect, "bounding", counted)
+
+        stroke.with_angle(30).mapped(QUARTER_RIGHT)
+
+        assert len(scans) == 1
+
 
 class TestTurnedCodec:
     """The angle in the clipboard and automation format."""

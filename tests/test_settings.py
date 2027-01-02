@@ -69,6 +69,8 @@ class TestSettingsStore:
             ("appearance", "theme", "purple"),
             ("capture", "show_magnifier", 1),
             ("capture", "notify_on_delivery", "no"),
+            ("capture", "delay_seconds", 0),
+            ("capture", "delay_seconds", 61),
             ("startup", "run_at_login", 1),
             ("hotkeys", "region", 1),
             ("output", "directory", 1),
@@ -88,6 +90,8 @@ class TestSettingsStore:
             "theme",
             "bool-capture",
             "bool-notify",
+            "delay-too-short",
+            "delay-too-long",
             "bool-startup",
             "hotkey",
             "directory",
@@ -414,3 +418,27 @@ class TestUniversalCaptureSettings:
         assert decoded.universal_capture.ctrl == defaults.ctrl
         assert "universal_capture.alt" in caplog.text
         assert "universal_capture.ctrl" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("stored", "delayed"),
+    [
+        ({"region": "ctrl+shift+print_screen"}, ""),
+        ({"region": "Shift + Ctrl + PrtSc"}, ""),
+        ({"region": "no such key"}, "ctrl+shift+print_screen"),
+        ({"region": "f9"}, "ctrl+shift+print_screen"),
+        (
+            {"region": "ctrl+shift+print_screen", "delayed": "f9"},
+            "f9",
+        ),
+    ],
+    ids=["keys-in-use", "other-spelling", "invalid", "keys-free", "already-set"],
+)
+def test_new_delayed_hotkey_never_takes_an_existing_binding(
+    stored: dict[str, JsonValue], delayed: str
+) -> None:
+    """UX-CAP-23: files from before the delayed hotkey keep their own keys."""
+    settings = SettingsCodec.decode({"hotkeys": stored})
+
+    assert settings.hotkeys.delayed == delayed
+    assert settings.hotkeys.region == stored["region"]

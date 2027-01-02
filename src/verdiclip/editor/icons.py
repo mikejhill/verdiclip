@@ -244,7 +244,7 @@ class IconFactory:
             )
         )
 
-    def _draw_tool(self, p: QPainter, tool: ToolId) -> None:  # noqa: C901 — one glyph per tool
+    def _draw_tool(self, p: QPainter, tool: ToolId) -> None:  # noqa: C901, PLR0912 — one glyph per tool
         """Draw the glyph for ``tool``."""
         if tool is ToolId.SELECT:
             p.setBrush(self._ink)
@@ -303,6 +303,8 @@ class IconFactory:
             )
         elif tool is ToolId.HIGHLIGHT:
             self._draw_highlighter(p)
+        elif tool is ToolId.BRUSH_HIGHLIGHT:
+            self._draw_highlight_brush(p)
         elif tool is ToolId.OBFUSCATE:
             self._draw_mosaic(p)
         elif tool is ToolId.EMOJI:
@@ -326,6 +328,23 @@ class IconFactory:
         p.drawLine(QPointF(9, 41), QPointF(39, 41))
         p.restore()
         self._draw_marker(p)
+
+    def _draw_highlight_brush(self, p: QPainter) -> None:
+        """A paintbrush over the wavy stroke it leaves."""
+        p.save()
+        stroke = self._pen(6)
+        stroke.setColor(QColor(250, 204, 21))
+        p.setPen(stroke)
+        wave = QPainterPath(QPointF(7, 40))
+        wave.cubicTo(QPointF(17, 32), QPointF(27, 48), QPointF(41, 38))
+        p.drawPath(wave)
+        p.restore()
+        p.drawLine(QPointF(40, 6), QPointF(27, 19))
+        tip = QPainterPath(QPointF(22, 16))
+        tip.lineTo(30, 24)
+        tip.cubicTo(QPointF(28, 32), QPointF(19, 32), QPointF(11, 30))
+        tip.cubicTo(QPointF(16, 27), QPointF(14, 19), QPointF(22, 16))
+        p.drawPath(tip)
 
     @staticmethod
     def _draw_marker(p: QPainter) -> None:
@@ -371,6 +390,7 @@ class IconFactory:
             "fullscreen": self._draw_monitor,
             "repeat": self._draw_repeat,
             "scrolling": self._draw_scrolling,
+            "delayed": self._draw_clock,
             "new_window": self._draw_new_window,
             "open": self._draw_picture,
             "folder": self._draw_folder,
@@ -501,6 +521,12 @@ class IconFactory:
         p.drawRoundedRect(QRectF(11, 6, 26, 36), 5, 5)
         p.drawLine(QPointF(24, 14), QPointF(24, 33))
         p.drawPolyline(QPolygonF([QPointF(18, 27), QPointF(24, 33), QPointF(30, 27)]))
+
+    @staticmethod
+    def _draw_clock(p: QPainter) -> None:
+        """A clock face."""
+        p.drawEllipse(QRectF(7, 7, 34, 34))
+        p.drawPolyline(QPolygonF([QPointF(24, 14), QPointF(24, 24), QPointF(31, 28)]))
 
     def _draw_new_window(self, p: QPainter) -> None:
         """A window holding a plus."""
