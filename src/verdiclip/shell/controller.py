@@ -8,7 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Final, cast
+from typing import TYPE_CHECKING, Final, cast
 
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QImage, QImageReader
@@ -43,7 +43,7 @@ from verdiclip.editor.icons import IconFactory
 from verdiclip.editor.page import DocumentRecord
 from verdiclip.editor.session import EditorSession
 from verdiclip.editor.style_memory import StyleMemory
-from verdiclip.editor.window import IMAGE_FILTER, EditorOptions, EditorWindow
+from verdiclip.editor.window import EditorOptions, EditorWindow
 from verdiclip.editor.workspace import Workspace
 from verdiclip.exceptions import AppError, HotkeyError
 from verdiclip.geometry import Point
@@ -74,8 +74,13 @@ from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT
 from verdiclip.shell.settings_dialog import HOTKEY_FIELDS, SettingsDialog
 from verdiclip.shell.theme import ThemeManager
 from verdiclip.shell.tray import CHECK_UPDATES_LABEL, TrayCommands, TrayIcon
+from verdiclip.shell.videos import VideoWindows
 from verdiclip.shell.warmup import WARM_UP_DELAY_MS, warm_up
 from verdiclip.update.service import Updater
+from verdiclip.video.files import OPEN_FILTER, is_video
+
+if TYPE_CHECKING:
+    from verdiclip.video.player import PlaybackDevices
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +107,8 @@ class ShellIntegration:
     updater: Updater | None = None
     # The screen and sound devices; None leaves recording out of the tray
     recording: RecordingDevices | None = None
+    # The speakers, for videos; None plays them without sound
+    playback: PlaybackDevices | None = None
 
 
 class AppController(QObject):
@@ -117,7 +124,7 @@ class AppController(QObject):
     ) -> None:
         super().__init__()
         self._key_capture = integration.key_capture
-        self._updater = updater = integration.updater
+        self._updater = integration.updater
         self._store = store
         self._settings = store.load()
         self._styles = StyleMemory(store.path.with_name("styles.json"))
@@ -152,7 +159,8 @@ class AppController(QObject):
         self._icon_factory = IconFactory(QApplication.palette().windowText().color())
         self._icon = self._icon_factory.brand()
         self._tray = TrayIcon(self._icon, self._tray_commands())
-        self._tray.set_delay(self._settings.capture.delay_seconds)
+        self._videos = VideoWindows(self._icon, integration.playback)
+        self._wire_videos()
         self._wire_scrolling()
         self._wire_recording()
         self._wire_countdown()
@@ -176,10 +184,7 @@ class AppController(QObject):
         self._check_timer = QTimer(self)
         self._warm_up_timer = self._single_shot(self._warm_up)
         self._idle_timer = self._single_shot(self._install_when_idle)
-        self._check_timer.timeout.connect(self._scheduled_check)
-        if updater is not None:
-            updater.checked.connect(self._on_update_checked)
-            updater.check_failed.connect(self._on_update_check_failed)
+        self._wire_updates()
         self._capture.captured.connect(self._on_captured)
         self._capture.failed.connect(self._on_capture_failed)
         self._capture.cancelled.connect(self._automation.cancelled)
@@ -198,7 +203,18 @@ class AppController(QObject):
             )
         )
 
+    def _wire_updates(self) -> None:
+        self._check_timer.timeout.connect(self._scheduled_check)
+        if self._updater is not None:
+            self._updater.checked.connect(self._on_update_checked)
+            self._updater.check_failed.connect(self._on_update_check_failed)
+
+    def _wire_videos(self) -> None:
+        self._videos.open_requested.connect(self.open_image)
+        self._videos.emptied.connect(self._install_if_idle)
+
     def _wire_countdown(self) -> None:
+        self._tray.set_delay(self._settings.capture.delay_seconds)
         self._countdown.active_changed.connect(self._tray.set_counting_down)
         self._countdown.finished.connect(self._on_countdown)
 
@@ -240,6 +256,11 @@ class AppController(QObject):
     def recording(self) -> RecordingSession | None:
         """Return the screen recording service, if there is one."""
         return self._recording
+
+    @property
+    def videos(self) -> VideoWindows:
+        """Return the open video windows."""
+        return self._videos
 
     @property
     def countdown(self) -> CaptureCountdown:
@@ -321,6 +342,7 @@ class AppController(QObject):
         self._capture.cancel()
         if self._recording is not None:
             self._recording.shutdown(FINISH_RECORDING_SECONDS)
+        self._videos.shutdown()
         self._workspace.cancel_drag()
         self._hotkeys.close()
         self._tray.hide()
@@ -391,7 +413,7 @@ class AppController(QObject):
             self._request_capture("recording", freeze_first=freeze_first)
 
     def _on_recording_saved(self, result: RecordingResult) -> None:
-        """Say where the recording is; a click shows it in Explorer."""
+        """Open the recording, and say where it is; a click shows it in Explorer."""
         folder = result.path.parent
         lines = (result.warning, f"Saved {result.path}", "Click to open the folder.")
         self._notify(
@@ -400,8 +422,14 @@ class AppController(QObject):
             warning=bool(result.warning),
             on_click=lambda: self._open_folder(folder),
         )
+        if self._settings.recording.open_editor and not self._closing:
+            self._open_video(result.path)
+        self._install_if_idle()
+
+    def _install_if_idle(self) -> None:
+        """Let a deferred update go ahead once nothing is open."""
         if not self._workspace.has_work and self._idle_timer.isActive():
-            self._idle_timer.start(0)  # A deferred update can go ahead now
+            self._idle_timer.start(0)
 
     def _remember_sound(self, system_audio: bool, microphone: bool) -> None:  # noqa: FBT001 - Qt slot
         """Keep the sound chosen on the recording bar for next time."""
@@ -891,7 +919,13 @@ class AppController(QObject):
     def open_image(
         self, path: Path, *, target: EditorWindow | None = None
     ) -> EditorWindow | None:
-        """Open an image file, or show its tab if it's open (UX-OUT-06, UX-TAB-12)."""
+        """Open an image file, or show its tab if it's open (UX-OUT-06, UX-TAB-12).
+
+        A video opens in a window of its own instead (UX-VID-01).
+        """
+        if is_video(path):
+            self._open_video(path)
+            return None
         try:
             existing = self._open_already(path)
             if existing is not None:
@@ -900,6 +934,13 @@ class AppController(QObject):
         except ValueError as err:
             self._notify("Could not open image", str(err), warning=True)
             return None
+
+    def _open_video(self, path: Path) -> None:
+        """Open a video to play and edit (UX-VID-01)."""
+        try:
+            self._videos.open(path)
+        except (AppError, ImportError) as err:
+            self._notify("Could not open video", str(err), warning=True)
 
     def open_file(self, path: Path) -> DocumentRecord:
         """Open an image file as Open image… does; return its document (``ctl open``).
@@ -952,8 +993,7 @@ class AppController(QObject):
         """Drop a closed editor."""
         if editor in self._editors:
             self._editors.remove(editor)
-        if not self._workspace.has_work and self._idle_timer.isActive():
-            self._idle_timer.start(0)  # A deferred update can go ahead now
+        self._install_if_idle()
 
     # Tray commands
 
@@ -979,9 +1019,12 @@ class AppController(QObject):
         )
 
     def _ask_open_image(self) -> None:
-        """Ask for an image file to open."""
+        """Ask for an image or video file to open."""
         chosen, _ = QFileDialog.getOpenFileName(
-            None, "Open image", str(self._settings.output.directory), IMAGE_FILTER
+            None,
+            "Open image or video",
+            str(self._settings.output.directory),
+            OPEN_FILTER,
         )
         if chosen:
             self.open_image(Path(chosen))
@@ -1365,7 +1408,7 @@ class AppController(QObject):
 
     def _close_editors(self) -> bool:
         """Close every editor; False if one stayed open to keep unsaved work."""
-        return self._workspace.close_all()
+        return self._videos.close_all() and self._workspace.close_all()
 
     def _pause_hotkeys(self, paused: bool) -> None:  # noqa: FBT001 - Qt signal
         """Release hotkeys while Settings records one, so the keys reach it."""

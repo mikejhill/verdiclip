@@ -169,6 +169,7 @@ class RecordingSettings:
     system_audio: bool = True
     microphone: bool = False
     show_pointer: bool = True
+    open_editor: bool = True  # Show the finished recording, ready to cut
 
     def __post_init__(self) -> None:
         """Reject frame rates Settings doesn't offer."""

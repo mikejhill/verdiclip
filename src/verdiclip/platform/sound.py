@@ -1,4 +1,4 @@
-"""Listen to the speakers or the microphone (WASAPI, through ctypes)."""
+"""Listen to the speakers or the microphone, and play sound (WASAPI, through ctypes)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ _ENUMERATOR_CLASS: Final = "BCDE0395-E52F-467C-8E3D-C4579291692E"
 _IID_ENUMERATOR: Final = "A95664D2-9614-4F35-A746-DE8DB63617E6"
 _IID_CLIENT: Final = "1CB9AD4C-DBFA-4C32-B178-C2F568A703B2"
 _IID_CAPTURE: Final = "C8ADBD64-E71E-48A0-A4DE-185C395CD317"
+_IID_RENDER: Final = "F294ACFC-3146-4483-A7BF-ADDCA7C260E2"
 _CLSCTX_ALL: Final = 0x17
 _RENDER, _CAPTURE, _CONSOLE = 0, 1, 0
 # Vtable slots
@@ -30,17 +31,22 @@ _GET_DEFAULT_ENDPOINT: Final = 4
 _DEVICE_ACTIVATE: Final = 3
 _DEVICE_GET_ID: Final = 5
 _CLIENT_INITIALIZE: Final = 3
+_CLIENT_GET_BUFFER_SIZE: Final = 4
+_CLIENT_GET_PADDING: Final = 6
 _CLIENT_START: Final = 10
 _CLIENT_STOP: Final = 11
 _CLIENT_GET_SERVICE: Final = 14
 _CAPTURE_GET_BUFFER: Final = 3
 _CAPTURE_RELEASE_BUFFER: Final = 4
 _CAPTURE_NEXT_PACKET: Final = 5
+_RENDER_GET_BUFFER: Final = 3
+_RENDER_RELEASE_BUFFER: Final = 4
 
 _LOOPBACK: Final = 0x0002_0000
 # Windows converts from whatever the device uses to the format asked for
 _CONVERT: Final = 0x8000_0000 | 0x0800_0000
 _BUFFER_100NS: Final = 20_000_000  # Two seconds, to ride out a busy moment
+_PLAY_BUFFER_100NS: Final = 4_000_000
 _SILENT: Final = 0x2
 _BAD_TIMESTAMP: Final = 0x4
 _ACCESS_DENIED: Final = -2147024891  # 0x80070005
@@ -115,31 +121,7 @@ class WasapiDevice:
         try:
             client = _activate(device)
             try:
-                form = _WaveFormat(
-                    wFormatTag=1,  # PCM
-                    nChannels=CHANNELS,
-                    nSamplesPerSec=SAMPLE_RATE,
-                    nAvgBytesPerSec=SAMPLE_RATE * FRAME_BYTES,
-                    nBlockAlign=FRAME_BYTES,
-                    wBitsPerSample=16,
-                )
-                client.call(
-                    _CLIENT_INITIALIZE,
-                    (
-                        ctypes.c_int,
-                        wt.DWORD,
-                        ctypes.c_longlong,
-                        ctypes.c_longlong,
-                        ctypes.POINTER(_WaveFormat),
-                        ctypes.c_void_p,
-                    ),
-                    0,  # Shared with other apps
-                    _CONVERT | (_LOOPBACK if speakers else 0),
-                    _BUFFER_100NS,
-                    0,
-                    ctypes.byref(form),
-                    None,
-                )
+                _initialize(client, _LOOPBACK if speakers else 0, _BUFFER_100NS)
                 capture = client.obtain(_CLIENT_GET_SERVICE, _IID_CAPTURE)
                 client.call(_CLIENT_START, ())
             except OSError:
@@ -243,6 +225,35 @@ def _activate(device: ComObject) -> ComObject:
     return ComObject(client)
 
 
+def _initialize(client: ComObject, flags: int, buffer_100ns: int) -> None:
+    """Ask for 16-bit stereo, whatever the device itself uses."""
+    form = _WaveFormat(
+        wFormatTag=1,  # PCM
+        nChannels=CHANNELS,
+        nSamplesPerSec=SAMPLE_RATE,
+        nAvgBytesPerSec=SAMPLE_RATE * FRAME_BYTES,
+        nBlockAlign=FRAME_BYTES,
+        wBitsPerSample=16,
+    )
+    client.call(
+        _CLIENT_INITIALIZE,
+        (
+            ctypes.c_int,
+            wt.DWORD,
+            ctypes.c_longlong,
+            ctypes.c_longlong,
+            ctypes.POINTER(_WaveFormat),
+            ctypes.c_void_p,
+        ),
+        0,  # Shared with other apps
+        _CONVERT | flags,
+        buffer_100ns,
+        0,
+        ctypes.byref(form),
+        None,
+    )
+
+
 def _identifier(device: ComObject) -> str:
     text = ctypes.c_wchar_p()
     device.call(_DEVICE_GET_ID, (ctypes.c_void_p,), ctypes.byref(text))
@@ -262,6 +273,116 @@ def _clock_offset() -> float:
     kernel.QueryPerformanceFrequency(ctypes.byref(rate))
     kernel.QueryPerformanceCounter(ctypes.byref(ticks))
     return time.perf_counter() - ticks.value / rate.value
+
+
+class Speaker(Protocol):
+    """Plays 16-bit stereo sound."""
+
+    def room(self) -> int:
+        """Return how many samples can be written now.
+
+        Raises:
+            OSError: If the device is gone.
+        """
+
+    def write(self, samples: bytes) -> None:
+        """Queue ``samples``; the first ones start the sound.
+
+        Raises:
+            OSError: If the device is gone.
+        """
+
+    def played(self) -> int:
+        """Return how many samples were heard so far.
+
+        Raises:
+            OSError: If the device is gone.
+        """
+
+    def close(self) -> None:
+        """Stop the sound at once."""
+
+
+class WasapiSpeaker:
+    """The default speakers or headphones."""
+
+    def __init__(self) -> None:
+        """Open the device.
+
+        Raises:
+            PlatformError: If there is none.
+        """
+        try:
+            device = _default_device(speakers=True)
+            try:
+                self._client = _activate(device)
+            finally:
+                device.release()
+            try:
+                _initialize(self._client, 0, _PLAY_BUFFER_100NS)
+                size = wt.UINT()
+                self._client.call(
+                    _CLIENT_GET_BUFFER_SIZE, (ctypes.c_void_p,), ctypes.byref(size)
+                )
+                self._render = self._client.obtain(_CLIENT_GET_SERVICE, _IID_RENDER)
+            except OSError:
+                self._client.release()
+                raise
+        except OSError as err:
+            msg = f"Sound can't be played: {err}"
+            raise PlatformError(msg) from err
+        self._size = size.value
+        self._written = 0
+
+    def _queued(self) -> int:
+        frames = wt.UINT()
+        self._client.call(_CLIENT_GET_PADDING, (ctypes.c_void_p,), ctypes.byref(frames))
+        return frames.value
+
+    def room(self) -> int:
+        """Return how many samples can be written now.
+
+        Raises:
+            OSError: If the device is gone.
+        """
+        return self._size - self._queued()
+
+    def write(self, samples: bytes) -> None:
+        """Queue ``samples``; the first ones start the sound.
+
+        Raises:
+            OSError: If the device is gone.
+        """
+        count = len(samples) // FRAME_BYTES
+        if not count:
+            return
+        data = ctypes.c_void_p()
+        self._render.call(
+            _RENDER_GET_BUFFER, (wt.UINT, ctypes.c_void_p), count, ctypes.byref(data)
+        )
+        if data.value is not None:
+            ctypes.memmove(data.value, samples, count * FRAME_BYTES)
+        self._render.call(_RENDER_RELEASE_BUFFER, (wt.UINT, wt.DWORD), count, 0)
+        if not self._written:
+            self._client.call(_CLIENT_START, ())
+        self._written += count
+
+    def played(self) -> int:
+        """Return how many samples were heard so far.
+
+        Raises:
+            OSError: If the device is gone.
+        """
+        return self._written - self._queued()
+
+    def close(self) -> None:
+        """Stop the sound at once."""
+        try:
+            self._client.call(_CLIENT_STOP, ())
+        except OSError as err:  # Unplugged
+            logger.debug("Could not stop the speakers: %s", err)
+        self._render.release()
+        self._client.release()
 
 
 class SoundListener:

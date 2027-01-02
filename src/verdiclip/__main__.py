@@ -141,7 +141,8 @@ class Application:
                         ReleaseFeed(),
                         UpdateLauncher(store.path.parent / "update"),
                     ),
-                    DesktopDevices(),
+                    recording=DesktopDevices(),
+                    playback=DesktopDevices(),
                 ),
             )
             lifetime.callback(controller.shutdown)

@@ -124,7 +124,17 @@ It works with panels that support Windows UI Automation scrolling, which covers 
 2. On the bar that appears, turn **System audio** and **Microphone** on or off, then press **Record** (`Enter`).
 3. **Pause** and **Stop** on the bar, or press `Ctrl+Alt+Shift+PrtSc` again to stop.
 
-The video is saved in `Videos\Screen recordings` as MP4, WebM or MKV, at 15, 30 or 60 frames per second (**Settings → Recording**). The bar and the outline around the area don't show in the video. A window is recorded where it is when you start, so anything you move over it shows too. If the PC crashes while recording, the file still plays up to the last few seconds.
+The video opens for editing as soon as you stop. It is saved in `Videos\Screen recordings` as MP4, WebM or MKV, at 15, 30 or 60 frames per second (**Settings → Recording**). The bar and the outline around the area don't show in the video. A window is recorded where it is when you start, so anything you move over it shows too. If the PC crashes while recording, the file still plays up to the last few seconds.
+
+### Edit a video
+
+A finished recording, or any video you open or drop, gets its own window:
+
+- **Play**: `Space`. Step through pictures with `Left` and `Right`, or click the timeline.
+- **Select a part**: drag on the timeline, or press `I` at its start and `O` at its end.
+- **Trim** to the selection: `Ctrl+T`. **Cut it out**: `Delete`. **Put back** what was cut: `Ctrl+B`.
+- **Remove the sound**: `M`. Undo and redo: `Ctrl+Z`, `Ctrl+Y`.
+- **Save as…** (`Ctrl+S`) makes a new MP4, WebM, MKV or GIF. The original stays as it is.
 
 ## Annotate
 

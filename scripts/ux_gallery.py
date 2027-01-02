@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtCore import QEvent, QEventLoop, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import (
     QColor,
     QGuiApplication,
@@ -55,12 +55,15 @@ from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.platform.associations import EXTENSIONS
 from verdiclip.recording.bar import BarState, RecordingBar
-from verdiclip.settings import Settings, Theme
+from verdiclip.recording.encoder import VideoEncoder
+from verdiclip.settings import Settings, Theme, VideoFormat
 from verdiclip.shell.default_app_dialog import DefaultAppDialog
 from verdiclip.shell.settings_dialog import SettingsDialog
 from verdiclip.shell.skill_dialog import SkillDialog
 from verdiclip.shell.theme import ThemeManager
 from verdiclip.shell.tray import TrayCommands, TrayIcon
+from verdiclip.video.edits import Span
+from verdiclip.video.window import VideoWindow
 
 type Scene = Callable[[], QWidget]
 
@@ -140,6 +143,7 @@ class Gallery:
             "capture-overlay": self._overlay,
             "recording-bar": lambda: self._recording_bar(BarState.READY),
             "recording-bar-running": lambda: self._recording_bar(BarState.RECORDING),
+            "video": self._video,
             "scroll-chooser": lambda: self._overlay(PointOverlay),
         }
 
@@ -150,6 +154,36 @@ class Gallery:
         bar.set_state(state)
         bar.show_time(83)
         return bar
+
+    def _video(self) -> VideoWindow:
+        """Return a video with a cut and a selected part."""
+        image = self._sample().convertToFormat(QImage.Format.Format_RGB32)
+        size = image.width(), image.height()
+        path = self._out / "screen-recording.mp4"
+        encoder = VideoEncoder(path, VideoFormat.MP4, size, 10, sound=False)
+        picture = VideoEncoder.new_picture(size)
+        plane = picture.planes[0]
+        room = bytes(plane.line_size - image.bytesPerLine())
+        bits, row = bytes(image.constBits()), image.bytesPerLine()
+        rows = (bits[at : at + row] + room for at in range(0, len(bits), row))
+        plane.update(b"".join(rows))
+        for tenth in range(300):
+            encoder.write_picture(picture, tenth / 10)
+        encoder.close()
+        window = VideoWindow(path, None)
+        window.timeline.select(Span(18, 23))
+        window.cut_selection()
+        window.go_to(5)
+        window.timeline.select(Span(5, 11))
+        self._after_show = self._let_threads_run
+        return window
+
+    @staticmethod
+    def _let_threads_run() -> None:
+        """Wait for the picture; QTest.qWait would keep Python to itself."""
+        loop = QEventLoop()
+        QTimer.singleShot(500, loop.quit)
+        loop.exec()
 
     def _editor(
         self, tool: ToolId, *, select: bool, touch: bool = False
@@ -310,6 +344,12 @@ class Gallery:
         QApplication.processEvents()
         path = self._out / f"{name}.png"
         widget.grab().save(str(path))
+        if isinstance(widget, VideoWindow):
+            widget.abandon()  # Without asking about the edits
+            widget.hide()
+            widget.deleteLater()
+            widget.path.unlink()
+            return path
         if isinstance(widget, EditorWindow) and widget.pages:
             # Sample edits are throwaway; never prompt about unsaved changes
             widget.session.history.mark_delivered()

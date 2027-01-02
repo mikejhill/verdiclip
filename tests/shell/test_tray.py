@@ -85,7 +85,7 @@ class TestMenu:
             "Capture scrolling area",
             "---",
             "New editor window",
-            "Open image…",
+            "Open image or video…",
             "Open screenshots folder",
             "---",
             "Settings…",

@@ -111,7 +111,7 @@ def test_menu_button_opens_every_command(qtbot: QtBot, bar: Bar) -> None:
     menu = open_popup(qtbot)
     assert names(menu) == [
         "New window",
-        "Open image…",
+        "Open image or video…",
         "Save",
         "Save as…",
         "Copy image",
