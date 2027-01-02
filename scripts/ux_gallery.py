@@ -35,6 +35,7 @@ from verdiclip.capture.scroll_selection import PointOverlay
 from verdiclip.document.annotations import (
     ArrowShape,
     CounterMarker,
+    EmojiMark,
     HighlightShape,
     RectangleShape,
 )
@@ -44,6 +45,7 @@ from verdiclip.document.style import HIGHLIGHT_YELLOW, RED, WHITE, Color, Style
 from verdiclip.document.transform import Rotate
 from verdiclip.editor.close_prompt import CloseChoice, ClosePrompt
 from verdiclip.editor.contracts import EditorOptions
+from verdiclip.editor.emoji_picker import EmojiButton
 from verdiclip.editor.factory import create_editor_window
 from verdiclip.editor.resize_dialog import ResizeDialog
 from verdiclip.editor.session import EditorSession, ToolId
@@ -88,6 +90,7 @@ class Gallery:
         self._out = out_dir
         self._settings = Settings()
         self._after_show: Callable[[], None] | None = None
+        self._owner: QWidget | None = None
 
     def run(self) -> list[Path]:
         """Render every scene in light and dark; return the files written."""
@@ -124,6 +127,8 @@ class Gallery:
             "editor-empty": self._empty_editor,
             "editor-touch": lambda: self._editor(ToolId.TEXT, select=False, touch=True),
             "color-menu": self._color_menu,
+            "emoji-picker": self._emoji_picker,
+            "editor-emoji": self._emoji_editor,
             "tray-menu": self._tray_menu,
             "countdown": lambda: CountdownBadge(5),
             "skill-dialog": SkillDialog,
@@ -178,6 +183,29 @@ class Gallery:
         menu = button.menu()
         menu.setParent(None)
         return menu
+
+    def _emoji_picker(self) -> QWidget:
+        """Return the emoji picker on the smileys."""
+        button = EmojiButton()
+        button.open_picker()
+        picker = button.picker
+        if picker is None:
+            raise RuntimeError("The emoji picker did not open")
+        picker.hide()
+        self._owner = button  # Deleting it would delete the picker
+        return picker
+
+    def _emoji_editor(self) -> EditorWindow:
+        """Return an editor with emojis of several sizes, one selected."""
+        window = self._editor(ToolId.EMOJI, select=False)
+        marks = [
+            EmojiMark(rect=Rect(40, 40, 32, 32), emoji="👍"),
+            EmojiMark(rect=Rect(90, 30, 64, 64), emoji="🔥", angle=25),
+            EmojiMark(rect=Rect(200, 60, 160, 160), emoji="🎉", angle=-20),
+        ]
+        window.session.history.execute(AddAnnotations(marks, "Add"))
+        window.session.selection.set([marks[-1].id])
+        return window
 
     @staticmethod
     def _tray_menu() -> QWidget:

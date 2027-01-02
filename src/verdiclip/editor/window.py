@@ -58,7 +58,11 @@ from PySide6.QtWidgets import (
 from verdiclip import APP_NAME, DOCS_URL
 from verdiclip.app_filters import app_filters_paused
 from verdiclip.design import set_role
-from verdiclip.document.annotations import CounterMarker, LabeledBox, TextNote
+from verdiclip.document.annotations import (
+    CounterMarker,
+    LabeledBox,
+    TextNote,
+)
 from verdiclip.document.rich_text import TextAttr, TextFormat
 from verdiclip.document.style import Style
 from verdiclip.document.transform import (
@@ -122,7 +126,7 @@ ROOMY_WIDTH: Final = 1040
 TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
-    (ToolId.TEXT, ToolId.COUNTER),
+    (ToolId.TEXT, ToolId.COUNTER, ToolId.EMOJI),
     (ToolId.HIGHLIGHT, ToolId.BRUSH_HIGHLIGHT, ToolId.OBFUSCATE),
 )
 # The one button beside the options; the menu holds every command
@@ -761,6 +765,12 @@ class EditorWindow(QMainWindow):
         self._hint.setText(self._tools[tool].hint)
         self._sync_style_bar()
 
+    def _choose_tool(self, tool: ToolId) -> None:
+        """Switch to ``tool`` as the user does, who next picks the emoji to place."""
+        self.activate_tool(tool)
+        if tool is ToolId.EMOJI:
+            self._style_bar.emoji.open_picker()
+
     def edit_text(
         self, note: TextNote | None, at: Point, box: Rect | None = None
     ) -> None:
@@ -858,6 +868,7 @@ class EditorWindow(QMainWindow):
         self._tab_bar.tabCloseRequested.connect(self.close_tab)
         self._tab_bar.context_requested.connect(self._tab_context)
         self._style_bar.style_changed.connect(self._on_style_changed)
+        self._style_bar.emoji_chosen.connect(self._on_emoji_chosen)
         self._style_bar.format_toggled.connect(self._on_format_toggled)
         self._style_bar.auto_fit_toggled.connect(self._on_auto_fit_toggled)
         least = LARGE_MINIMUM_SIZE if self._large_controls else MINIMUM_SIZE
@@ -1002,7 +1013,7 @@ class EditorWindow(QMainWindow):
                 f"tool_{tool_id.value}",
                 tool_type.label,
                 tool_type.shortcut,
-                lambda t=tool_id: self.activate_tool(t),
+                lambda t=tool_id: self._choose_tool(t),
             )
             action.setCheckable(True)
             action.setToolTip(
@@ -1505,6 +1516,11 @@ class EditorWindow(QMainWindow):
         if self.copy_image() and page in self.pages:
             self.close_tab(self.pages.index(page))
 
+    def _on_emoji_chosen(self, emoji: str) -> None:
+        """Place ``emoji`` next, and swap it in where an emoji is selected."""
+        self._session.choose_emoji(emoji)
+        self._sync_style_bar()
+
     def _on_auto_fit_toggled(self, on: bool) -> None:  # noqa: FBT001 — Qt signal payload
         """Size selected text to its text, or keep its box, after finishing typing."""
         self._canvas.editors.commit()
@@ -1695,6 +1711,10 @@ class EditorWindow(QMainWindow):
         self, labels: FieldLabels, style: Style, fit: TextFit = TextFit.NONE
     ) -> None:
         """Fill the style bar."""
+        if labels.emoji:
+            self._style_bar.emoji.show_emoji(
+                self._session.emoji_to_place, self._session.emojis.recent
+            )
         self._style_bar.show_for(labels, style, fit)
 
     def _show_typing_format(self) -> None:

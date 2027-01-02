@@ -10,6 +10,7 @@ from typing import cast
 
 from verdiclip.document.annotations import (
     Annotation,
+    EmojiMark,
     JsonValue,
     LabeledBox,
     TextNote,
@@ -27,6 +28,7 @@ from verdiclip.document.history import History
 from verdiclip.document.rich_text import RichText, TextAttr
 from verdiclip.document.style import HIGHLIGHT_YELLOW, TRANSPARENT, WHITE, Style
 from verdiclip.document.transform import ImageTransform
+from verdiclip.editor.emoji import DEFAULT_EMOJI, RecentEmojis, emoji_catalog
 from verdiclip.exceptions import CodecError
 from verdiclip.geometry import Point
 from verdiclip.settings import EditorSettings
@@ -54,6 +56,7 @@ class ToolId(StrEnum):
     BRUSH_HIGHLIGHT = "brush_highlight"
     OBFUSCATE = "obfuscate"
     FREEHAND = "freehand"
+    EMOJI = "emoji"
 
 
 class Selection:
@@ -154,19 +157,22 @@ class ToolStyles:
 class EditorSession:
     """Everything an editor window edits, independent of widgets."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - keyword-only options with defaults
         self,
         document: Document,
         settings: EditorSettings,
         *,
         remembered: Mapping[ToolId, Style] | None = None,
         on_style_change: StyleListener | None = None,
+        emojis: RecentEmojis | None = None,
         delivered: bool = True,
     ) -> None:
         self._document = document
         self._history = History(document, delivered=delivered)
         self._selection = Selection()
         self._styles = ToolStyles(settings, remembered, on_style_change)
+        self._emojis = emojis if emojis is not None else RecentEmojis()
+        self._emoji: str | None = None  # Until first needed
         self._codec = AnnotationCodec()
         document.subscribe(self._prune_selection)
 
@@ -189,6 +195,11 @@ class EditorSession:
     def styles(self) -> ToolStyles:
         """Return per-tool styles."""
         return self._styles
+
+    @property
+    def emojis(self) -> RecentEmojis:
+        """Return the emojis used lately, newest first."""
+        return self._emojis
 
     def selected(self) -> list[Annotation]:
         """Return selected annotations in stacking order."""
@@ -236,6 +247,28 @@ class EditorSession:
         if fit is not None:
             after = [fit(a) for a in after]
         return self._replace_changed(before, after, "Change style")
+
+    @property
+    def emoji_to_place(self) -> str:
+        """Return what the style bar shows: the selected emoji, or else the last chosen.
+
+        Like a tool's style, a choice made in another editor since doesn't count.
+        """
+        first = next(iter(self.selected()), None)
+        if isinstance(first, EmojiMark):
+            return first.emoji
+        if self._emoji is None:
+            offered = (e for e in self._emojis.recent if emoji_catalog().offers(e))
+            self._emoji = next(offered, DEFAULT_EMOJI)
+        return self._emoji
+
+    def choose_emoji(self, emoji: str) -> bool:
+        """Place ``emoji`` from now on, and show it in the selected emoji marks."""
+        self._emoji = emoji
+        self._emojis.use(emoji)
+        before = [a for a in self.selected() if isinstance(a, EmojiMark)]
+        after = [a.with_emoji(emoji) for a in before]
+        return self._replace_changed(before, after, "Change emoji")
 
     def format_selected(
         self, attr: TextAttr, *, on: bool, fit: Fitter | None = None
