@@ -32,6 +32,7 @@ from verdiclip.geometry import Point
 from verdiclip.settings import EditorSettings
 
 PASTE_OFFSET = 10.0
+BRUSH_WIDTH = 20.0  # Covers a line of ordinary text in one stroke
 
 type SelectionListener = Callable[[], None]
 type StyleListener = Callable[["ToolId", Style], None]
@@ -50,6 +51,7 @@ class ToolId(StrEnum):
     TEXT = "text"
     COUNTER = "counter"
     HIGHLIGHT = "highlight"
+    BRUSH_HIGHLIGHT = "brush_highlight"
     OBFUSCATE = "obfuscate"
     FREEHAND = "freehand"
 
@@ -129,6 +131,9 @@ class ToolStyles:
         )
         self._styles[ToolId.TEXT] = replace(base, fill=WHITE)
         self._styles[ToolId.HIGHLIGHT] = replace(base, fill=HIGHLIGHT_YELLOW)
+        self._styles[ToolId.BRUSH_HIGHLIGHT] = replace(
+            base, fill=HIGHLIGHT_YELLOW, width=BRUSH_WIDTH
+        )
         self._styles[ToolId.OBFUSCATE] = replace(base, width=12)
         self._styles.update(remembered or {})
         self._on_change = on_change

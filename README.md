@@ -127,7 +127,7 @@ Every capture opens in the editor. To start from an empty editor window instead,
 | Rectangle | `R` | Highlight | `H` |
 | Ellipse | `E` | Obfuscate | `O` |
 | Line | `L` | Freehand | `F` |
-| Arrow | `A` | | |
+| Arrow | `A` | Brush highlight | `B` |
 
 | Action | Shortcut |
 | --- | --- |

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from verdiclip.document.annotations import (
+    BrushHighlight,
     CounterMarker,
     LabeledBox,
     LineShape,
@@ -16,6 +17,7 @@ from verdiclip.document.style import RED, Style
 from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import (
     ArrowTool,
+    BrushHighlightTool,
     CounterTool,
     CropTool,
     CursorKind,
@@ -78,6 +80,7 @@ class TestDrawingTool:
             HighlightTool,
             ObfuscateTool,
             FreehandTool,
+            BrushHighlightTool,
         ],
         ids=[
             "rectangle",
@@ -87,6 +90,7 @@ class TestDrawingTool:
             "highlight",
             "obfuscate",
             "freehand",
+            "brush-highlight",
         ],
     )
     def test_create(self, session: EditorSession, tool_type: type[DrawingTool]) -> None:
@@ -179,8 +183,8 @@ class TestDrawingTool:
 
     @pytest.mark.parametrize(
         "tool_type",
-        [LineTool, ArrowTool, FreehandTool],
-        ids=["line", "arrow", "freehand"],
+        [LineTool, ArrowTool, FreehandTool, BrushHighlightTool],
+        ids=["line", "arrow", "freehand", "brush-highlight"],
     )
     def test_cancel_and_idle(
         self, session: EditorSession, tool_type: type[DrawingTool]
@@ -659,6 +663,47 @@ class TestFreehandTool:
 
         assert annotation is not None
         assert annotation.geometry_json() == {"points": [[10, 100]]}
+
+
+class TestBrushHighlightTool:
+    """Marker strokes, free and straight."""
+
+    def test_stroke_follows_the_pointer(self, session: EditorSession) -> None:
+        """The highlight passes through every point of the drag."""
+        tool = BrushHighlightTool(session, FakeToolHost())
+
+        tool.press(Pointer(Point(10, 100)))
+        tool.move(Pointer(Point(40, 110)))
+        tool.release(Pointer(Point(80, 100)))
+
+        (mark,) = session.document.annotations
+        assert mark.geometry_json() == {"points": [[10, 100], [40, 110], [80, 100]]}
+        assert mark.style == session.styles.get(ToolId.BRUSH_HIGHLIGHT)
+
+    def test_shift_draws_a_straight_line(self, session: EditorSession) -> None:
+        """Shift ignores the wobble on the way and snaps the end level."""
+        tool = BrushHighlightTool(session, FakeToolHost())
+
+        tool.press(Pointer(Point(10, 100)))
+        tool.move(Pointer(Point(40, 130)))
+        tool.release(Pointer(Point(110, 104), shift=True))
+
+        (mark,) = session.document.annotations
+        assert isinstance(mark, BrushHighlight)
+        start, end = mark.points
+        assert start == Point(10, 100)
+        assert end.y == pytest.approx(100)
+        assert end.x > 100
+
+    def test_shift_click_leaves_a_dot(self, session: EditorSession) -> None:
+        """Without motion there is one point, which paints, not an unseen line."""
+        tool = BrushHighlightTool(session, FakeToolHost())
+
+        tool.press(Pointer(Point(10, 100), shift=True))
+        tool.release(Pointer(Point(10, 100), shift=True))
+
+        (mark,) = session.document.annotations
+        assert mark.geometry_json() == {"points": [[10, 100]]}
 
 
 class TestTool:

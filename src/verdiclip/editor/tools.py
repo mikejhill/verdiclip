@@ -12,6 +12,7 @@ from verdiclip.document.annotations import (
     Annotation,
     ArrowShape,
     BoxAnnotation,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     FreehandShape,
@@ -645,7 +646,35 @@ class FreehandTool(DrawingTool):
             self._points.append(pointer.pos)
         if not self._points:
             return None
-        return FreehandShape(points=tuple(self._points), style=self.style)
+        return self.make(tuple(self._points))
+
+    def make(self, points: tuple[Point, ...]) -> Annotation:
+        """Return the stroke through ``points``."""
+        return FreehandShape(points=points, style=self.style)
+
+
+class BrushHighlightTool(FreehandTool):
+    """Highlight with a marker stroke; Shift keeps it straight."""
+
+    tool_id = ToolId.BRUSH_HIGHLIGHT
+    label = "Brush highlight"
+    shortcut = "B"
+    hint = "Drag to highlight with a brush; Shift for a straight line"
+
+    @override
+    def build(self, origin: Point, pointer: Pointer) -> Annotation | None:
+        """Extend the stroke, or return a straight, snapped one for Shift."""
+        stroke = super().build(origin, pointer)
+        if stroke is None or not pointer.shift:
+            return stroke
+        end = pointer.pos.snapped_to_45(origin)
+        # A line of no length would paint nothing; a click leaves a dot
+        return self.make((origin,) if end == origin else (origin, end))
+
+    @override
+    def make(self, points: tuple[Point, ...]) -> Annotation:
+        """Return the highlight through ``points``."""
+        return BrushHighlight(points=points, style=self.style)
 
 
 class TextTool(Tool):
@@ -855,6 +884,7 @@ TOOL_TYPES: Final[tuple[type[Tool], ...]] = (
     TextTool,
     CounterTool,
     HighlightTool,
+    BrushHighlightTool,
     ObfuscateTool,
     FreehandTool,
 )
