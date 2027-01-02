@@ -107,7 +107,7 @@ class ShellIntegration:
 class AppController(QObject):
     """Owns the long-lived services and every open editor."""
 
-    def __init__(  # noqa: PLR0915 — wires every service once
+    def __init__(
         self,
         store: SettingsStore,
         screens: ScreenSource,
