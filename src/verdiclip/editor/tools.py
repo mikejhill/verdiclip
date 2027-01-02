@@ -688,7 +688,7 @@ class EmojiTool(DrawingTool):
         """Return the size of the newest emoji in the image, or the usual one."""
         for mark in reversed(self._session.document.annotations):
             if isinstance(mark, EmojiMark):
-                return mark.rect.width
+                return min(mark.rect.width, mark.rect.height)  # As drawn
         return EMOJI_SIZE
 
 

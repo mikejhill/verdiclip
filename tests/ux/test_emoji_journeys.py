@@ -14,6 +14,7 @@ from verdiclip.editor.emoji_picker import COLUMNS, EmojiPicker
 from verdiclip.editor.rotation_grip import GRIP_GAP_PX
 from verdiclip.editor.session import ToolId
 from verdiclip.editor.style_bar import StyleBar
+from verdiclip.geometry import Rect
 from verdiclip.render.emoji import EmojiArt
 
 pytestmark = pytest.mark.ux
@@ -94,6 +95,15 @@ class TestPlacing:
         assert abs(first.rect.width - 100) <= 2
         assert first.rect.width == first.rect.height
         assert second.rect.width == first.rect.width
+
+    def test_click_repeats_the_size_seen_in_an_oblong_box(self, user: User) -> None:
+        """UX-TL-20: scripts can give an emoji a box wider than it is drawn."""
+        oblong = EmojiMark(rect=Rect(10, 10, 200, 40), emoji="🔥")
+        user.window.session.document.insert([(0, oblong)])
+        user.window.activate_tool(ToolId.EMOJI)
+        user.click((200, 200))
+
+        assert marks(user)[1].rect.width == 40
 
     def test_corner_resizes_in_proportion_as_one_step(self, user: User) -> None:
         """UX-SEL-04: the opposite corner stays, and undo restores the size."""
