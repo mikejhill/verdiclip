@@ -32,6 +32,9 @@ _WAITING_PICTURES: Final = 4
 # How far sound is written behind the picture, so late packets still fit in
 _SOUND_DELAY: Final = 0.3
 _PAUSED_POLL: Final = 0.02
+# While Windows shows no screen, the last picture is written again this often,
+# so the sound that goes with it doesn't pile up in memory
+_HOLD: Final = 0.5
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +208,7 @@ class Recorder(QObject):
         """Write pictures and sound until the end; after an error, only drain."""
         last: _Picture | None = None
         broken = False
-        while (picture := self._pictures.get()) is not None:
+        while (picture := self._next_picture(last)) is not None:
             if broken:
                 continue
             try:
@@ -226,6 +229,16 @@ class Recorder(QObject):
             session.encoder.close()
         except AppError as err:
             self._give_up(err)
+
+    def _next_picture(self, last: _Picture | None) -> _Picture | None:
+        """Wait for a picture, or hold ``last``; None at the end."""
+        while True:
+            try:
+                return self._pictures.get(timeout=_HOLD)
+            except queue.Empty:
+                now = self._clock.elapsed
+                if last is not None and now > last.seconds:  # Not paused
+                    return _Picture(last.frame, now)
 
     def _give_up(self, err: AppError) -> None:
         """Stop because the file can't be written, such as on a full disk."""

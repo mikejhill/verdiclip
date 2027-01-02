@@ -100,6 +100,35 @@ def test_a_locked_screen_holds_the_last_picture(qtbot: QtBot, tmp_path: Path) ->
     assert video.codecs == ("h264",)
 
 
+def test_sound_keeps_being_written_while_the_screen_is_locked(
+    qtbot: QtBot, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A long lock doesn't pile up sound in memory."""
+    written: list[int] = []
+    write = VideoEncoder.write_sound
+    monkeypatch.setattr(
+        VideoEncoder,
+        "write_sound",
+        lambda self, samples: (written.append(len(samples)), write(self, samples))[1],
+    )
+    devices = FakeDevices()
+    recorder = Recorder(_plan(tmp_path, SoundSource.MICROPHONE), devices)
+    _start(qtbot, recorder)
+    qtbot.wait(200)
+    devices.locked = True
+    qtbot.wait(100)
+    before = len(written)
+
+    qtbot.wait(1300)
+    while_locked = written[before:]
+    result = _finish(qtbot, recorder)
+
+    assert len(while_locked) >= 2
+    assert all(while_locked)
+    video = Video.read(result.path)
+    assert video.sound_seconds == pytest.approx(result.seconds, abs=0.15)
+
+
 @pytest.mark.parametrize(
     ("devices", "reason"),
     [
