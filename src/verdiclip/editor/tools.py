@@ -679,7 +679,7 @@ class EmojiTool(DrawingTool):
             side = self._last_size
             rect = Rect(origin.x - side / 2, origin.y - side / 2, side, side)
         return EmojiMark(
-            rect=rect, emoji=self._session.emojis.current, style=self.style
+            rect=rect, emoji=self._session.emoji_to_place, style=self.style
         )
 
     @property

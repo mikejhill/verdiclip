@@ -416,3 +416,10 @@ class TestEmojiMark:
         moved = mark.mapped(Affine(4, 0, 0, 0, 1, 0))
 
         assert moved.rect == Rect(60, 0, 40, 40)
+
+    @pytest.mark.parametrize(
+        "emoji", ["👍🏽", "👩🏽‍💻", "7️⃣", "🇨🇦", "🏴󠁧󠁢󠁳󠁣󠁴󠁿", "\u2139\ufe0f", "❤️‍🔥"]
+    )
+    def test_accepts_every_kind_of_emoji(self, emoji: str) -> None:
+        """Skin tones, joined ones, keycaps, and flags are each one emoji."""
+        assert EmojiMark(rect=Rect(0, 0, 9, 9), emoji=emoji).emoji == emoji

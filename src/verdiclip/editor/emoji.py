@@ -8,6 +8,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from enum import IntEnum
 from functools import cache
+from itertools import islice
 from pathlib import Path
 from typing import Final, Self
 
@@ -19,6 +20,7 @@ logger = logging.getLogger(__name__)
 CATALOG: Final = Path(__file__).parents[1] / "assets" / "emoji" / "emoji.tsv"
 DEFAULT_EMOJI: Final = "👍"
 MAX_RECENT: Final = 27
+MAX_FOUND: Final = 180  # As many as anyone looks through
 
 
 class EmojiGroup(IntEnum):
@@ -51,21 +53,27 @@ class Emoji:
 
 
 class EmojiCatalog:
-    """Every emoji the picker offers, in the usual order."""
+    """Every emoji the picker offers, in the usual order.
 
-    def __init__(self, emojis: Iterable[Emoji]) -> None:
+    Asking the font about all of them takes over half a second on Windows, so
+    each is asked about when it is first about to be shown.
+    """
+
+    def __init__(
+        self, emojis: Iterable[Emoji], drawable: Callable[[str], bool]
+    ) -> None:
         self._emojis = tuple(emojis)
+        self._drawable = cache(drawable)
         self._names = {e.text: e.name for e in self._emojis}
 
     @classmethod
     def load(cls, drawable: Callable[[str], bool]) -> Self:
-        """Read the bundled catalog, without the emojis that aren't ``drawable``."""
+        """Read the bundled catalog, to offer only ``drawable`` emojis from."""
         emojis: list[Emoji] = []
         for line in CATALOG.read_text(encoding="utf-8").splitlines():
             group, text, name, keywords = line.split("\t")
-            if drawable(text):
-                emojis.append(Emoji(text, name, EmojiGroup(int(group)), keywords))
-        return cls(emojis)
+            emojis.append(Emoji(text, name, EmojiGroup(int(group)), keywords))
+        return cls(emojis, drawable)
 
     def name(self, text: str) -> str:
         """Return the name of ``text``, or nothing if it isn't in the catalog."""
@@ -73,7 +81,9 @@ class EmojiCatalog:
 
     def group(self, group: EmojiGroup) -> list[str]:
         """Return the emojis of ``group``."""
-        return [e.text for e in self._emojis if e.group is group]
+        return [
+            e.text for e in self._emojis if e.group is group and self._drawable(e.text)
+        ]
 
     def search(self, query: str) -> list[str]:
         """Return the emojis that match every word of ``query``, best first.
@@ -86,7 +96,8 @@ class EmojiCatalog:
         name = " ".join(words)
         found = [e for e in self._emojis if e.matches(words)]
         found.sort(key=lambda e: (e.name != name, any(w not in e.name for w in words)))
-        return [e.text for e in found]
+        shown = (e.text for e in found if self._drawable(e.text))
+        return list(islice(shown, MAX_FOUND))
 
 
 class RecentEmojis:
@@ -146,5 +157,5 @@ class RecentEmojis:
 
 @cache
 def emoji_catalog() -> EmojiCatalog:
-    """Return the emojis this system can draw, read the first time it is asked."""
+    """Return the emojis, read the first time they are asked for."""
     return EmojiCatalog.load(EmojiArt.can_draw)

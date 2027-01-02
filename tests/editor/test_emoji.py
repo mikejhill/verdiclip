@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from verdiclip.document.annotations import EmojiMark
 from verdiclip.editor.emoji import (
     DEFAULT_EMOJI,
+    MAX_FOUND,
     MAX_RECENT,
     EmojiCatalog,
     EmojiGroup,
@@ -36,7 +38,8 @@ class TestCatalog:
         catalog = EmojiCatalog.load(lambda text: text == "🔥")
 
         assert [e for g in EmojiGroup for e in catalog.group(g)] == ["🔥"]
-        assert catalog.name("😀") == ""
+        assert catalog.search("fire")[0] == "🔥"
+        assert catalog.search("grinning") == []
 
     @pytest.mark.parametrize(
         ("query", "first"),
@@ -60,6 +63,30 @@ class TestCatalog:
         assert set(catalog.search("cat face")) < set(catalog.search("cat"))
         assert catalog.search("cat zzz") == []
         assert catalog.search("  ") == []
+
+    def test_every_emoji_can_be_placed(self, catalog: EmojiCatalog) -> None:
+        """The check for one emoji lets each of them through."""
+        offered = [e for g in EmojiGroup for e in catalog.group(g)]
+
+        assert len(offered) > 1500
+        assert [e for e in offered if not EmojiMark.accepts(e)] == []
+
+    def test_asks_the_font_only_about_what_it_shows(self) -> None:
+        """Asking about every emoji would hold up the first editor."""
+        asked: list[str] = []
+
+        def drawable(text: str) -> bool:
+            asked.append(text)
+            return True
+
+        catalog = EmojiCatalog.load(drawable)
+        assert catalog.name("🔥") == "fire"
+        assert asked == []
+
+        first = catalog.group(EmojiGroup.FLAGS)
+        catalog.group(EmojiGroup.FLAGS)
+        assert asked == first
+        assert len(catalog.search("a")) == MAX_FOUND
 
 
 class TestRecent:

@@ -242,6 +242,12 @@ class EditorSession:
             after = [fit(a) for a in after]
         return self._replace_changed(before, after, "Change style")
 
+    @property
+    def emoji_to_place(self) -> str:
+        """Return what the style bar shows: the selected emoji, or else the newest."""
+        first = next(iter(self.selected()), None)
+        return first.emoji if isinstance(first, EmojiMark) else self._emojis.current
+
     def choose_emoji(self, emoji: str) -> bool:
         """Place ``emoji`` from now on, and show it in the selected emoji marks."""
         self._emojis.use(emoji)

@@ -218,6 +218,19 @@ class TestChanging:
         user.shortcut("Ctrl+Z")
         assert marks(user)[0].emoji == "🔥"
 
+    def test_places_the_emoji_the_bar_shows(self, user: User) -> None:
+        """UX-TL-19: with an older emoji pasted and selected, a click repeats it."""
+        user.key(Qt.Key.Key_S)
+        choose(user, "fire")
+        user.click((60, 60))
+        user.shortcut("Ctrl+C")
+        user.window.session.emojis.use("😀")
+        user.shortcut("Ctrl+V")
+        assert "fire" in bar(user).emoji.accessibleName()
+        user.click((250, 200))
+
+        assert {m.emoji for m in marks(user)} == {"🔥"}
+
     def test_rotating_the_image_keeps_it_whole(self, user: User) -> None:
         """An emoji follows its place when the image turns or is resized."""
         user.key(Qt.Key.Key_S)

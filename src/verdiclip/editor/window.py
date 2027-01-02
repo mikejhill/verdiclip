@@ -60,7 +60,6 @@ from verdiclip.app_filters import app_filters_paused
 from verdiclip.design import set_role
 from verdiclip.document.annotations import (
     CounterMarker,
-    EmojiMark,
     LabeledBox,
     TextNote,
 )
@@ -1695,9 +1694,6 @@ class EditorWindow(QMainWindow):
     def _sync_style_bar(self) -> None:
         """Show the selection's style, or the active tool's defaults."""
         selected = self._session.selected()
-        emojis = self._session.emojis
-        marks = [a.emoji for a in selected if isinstance(a, EmojiMark)]
-        self._style_bar.emoji.show_emoji((*marks, emojis.current)[0], emojis.recent)
         if selected:
             first = selected[0]
             fit = TextFit.NONE
@@ -1715,6 +1711,10 @@ class EditorWindow(QMainWindow):
         self, labels: FieldLabels, style: Style, fit: TextFit = TextFit.NONE
     ) -> None:
         """Fill the style bar."""
+        if labels.emoji:
+            self._style_bar.emoji.show_emoji(
+                self._session.emoji_to_place, self._session.emojis.recent
+            )
         self._style_bar.show_for(labels, style, fit)
 
     def _show_typing_format(self) -> None:

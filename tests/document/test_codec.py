@@ -186,7 +186,9 @@ class TestAnnotationCodec:
         with pytest.raises(CodecError, match=r"Invalid style|must be"):
             codec.decode(data)
 
-    @pytest.mark.parametrize("text", ["", "hello", "👍 👍", "👍" * 33])
+    @pytest.mark.parametrize(
+        "text", ["", "hello", "日本", "👍👍", "👍 👍", "\u200d", "👍\u200d", "7"]
+    )
     def test_invalid_emoji(self, text: str) -> None:
         """Words are for text boxes."""
         codec = AnnotationCodec()
