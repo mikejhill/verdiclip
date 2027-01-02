@@ -33,3 +33,7 @@ class PlatformError(AppError):
 
 class UpdateError(AppError):
     """A newer release could not be found or installed."""
+
+
+class RecordingError(AppError):
+    """A screen recording could not be made or finished."""

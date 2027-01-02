@@ -21,6 +21,7 @@ classifiers = [
     "Topic :: Multimedia :: Graphics :: Capture :: Screen Capture",
 ]
 dependencies = [
+    "av>=19.0.2",
     "mss>=10.2.0",
     "pyside6-essentials>=6.11.2",
 ]

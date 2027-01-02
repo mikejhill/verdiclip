@@ -19,6 +19,7 @@ Fast, faithful screenshots for Windows: grab a precise piece of the screen, mark
 
 - **Capture** a region, a window, a monitor, or a whole scrolling page, from one key (`PrtSc`) or the tray. The screen freezes first, so you get exactly what you saw.
 - **Annotate** with arrows, boxes with labels, numbered steps, highlights, pixelation, text and freehand; crop, rotate, flip and resize without losing your marks. Everything is undoable.
+- **Record** the screen as a video, with or without system audio and microphone.
 - **Deliver** to the clipboard, a file, or the printer, in any combination, automatically or from the editor.
 - **Work in tabs**: each capture opens as a tab; drag tabs between windows.
 - **Script it**: `verdiclip ctl` captures, edits, saves and closes images in the running app, and an installable skill teaches AI coding agents to use it.
@@ -60,6 +61,7 @@ Tray → **Check for updates** opens a status window immediately. It stays visib
 | Capture the monitor under the pointer | `Ctrl+PrtSc` |
 | Repeat the last capture | `Shift+PrtSc` |
 | Capture a scrolling area | `Ctrl+Alt+PrtSc` |
+| Record the screen; press again to start, and again to stop | `Ctrl+Shift+PrtSc` |
 
 ![The capture overlay: the frozen screen is dimmed, the window under the cursor is outlined with its title, and a magnifier shows the exact pixels](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/capture.png)
 
@@ -108,6 +110,14 @@ Capture a whole web page, document or list, not just what fits on screen:
 VerdiClip scrolls the panel page by page to the bottom, joins the pages, and scrolls it back to where it was. Press `Esc` to stop early and keep what was captured so far. The image goes to your usual editor, clipboard and file settings.
 
 It works with panels that support Windows UI Automation scrolling, which covers browsers, Office, Explorer, Settings and most modern apps. Sticky headers and footers appear once. A capture stops at 100 pages, 60 megapixels or 45 seconds and keeps what it has. If some pages could not be matched exactly, the image is still delivered and VerdiClip tells you to check it. Keep other windows off the panel while it runs. If nothing at the point scrolls, VerdiClip says why; **Copy last scrolling error** in the tray keeps the reason.
+
+### Screen recording
+
+1. Press `Ctrl+Shift+PrtSc` (or tray → **Record screen**), then drag an area, click a window, or click bare desktop for the whole monitor.
+2. On the bar that appears, turn **System audio** and **Microphone** on or off, then press **Record** (`Enter`).
+3. **Pause** and **Stop** on the bar, or press `Ctrl+Shift+PrtSc` again to stop.
+
+The video is saved in `Videos\Screen recordings` as MP4, WebM or MKV, at 15, 30 or 60 frames per second (**Settings → Recording**). The bar and the outline around the area don't show in the video. A window is recorded where it is when you start, so anything you move over it shows too. If the PC crashes while recording, the file still plays up to the last few seconds.
 
 ## Annotate
 
@@ -167,6 +177,7 @@ Open from the tray menu or with `Ctrl+,` in any editor.
 - **Modifiers** — for each combination of `Ctrl`, `Alt` and `Shift` in [Universal capture](#universal-capture): what a click captures and where the image is sent (**Default** means the after-capture actions on the Capture tab); **Restore defaults** resets them.
 - **Capture** — the magnifier while selecting; after capturing, any combination of: open in the editor, copy to the clipboard, save to the output folder; open new screenshots in the editor as tabs or windows; whether a tray notification says where each capture was saved or copied (errors and warnings always show).
 - **Output** — folder (default `Pictures\Screenshots`), file-name pattern (`{date}`, `{time}`, `{title}`, `{counter}`; hover the field for what each one becomes; default `{date}_{time}_{title}`, where `{title}` is the captured window's title (spaces become `_` when the pattern has none), or *Screenshot* / *Screen* for region and full-screen captures; `{date}` and `{time}` are the capture time, even when you save later) with a live preview, format, JPEG quality (JPEG only), and what saved files record about the capture (see [Metadata in saved files](#metadata-in-saved-files)).
+- **Recording** — the sound to start with, the mouse pointer, frame rate, folder and format of [screen recordings](#screen-recording).
 - **Editor** — the starting color, width, and font for new annotations; whether the same file can be open in more than one tab; whether closing an unsaved image asks first; **Large touch controls** (Automatic makes them large in windows opened by a touch capture).
 
 ![Settings → General: Appearance, Windows (start at sign-in, Start menu, Open with, default image app), Updates, and Command line (the ctl switch and the AI agent skill installer)](https://raw.githubusercontent.com/mikejhill/verdiclip/main/docs/images/settings-general.png)

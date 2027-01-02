@@ -25,12 +25,14 @@ from verdiclip.settings import (
     HotkeySettings,
     ImageFormat,
     OutputSettings,
+    RecordingSettings,
     Settings,
     SettingsCodec,
     SettingsStore,
     StartupSettings,
     Theme,
     UpdateSettings,
+    VideoFormat,
 )
 
 
@@ -76,6 +78,8 @@ class TestSettingsStore:
             ("output", "jpeg_quality", True),
             ("output", "jpeg_quality", 0),
             ("output", "jpeg_quality", 101),
+            ("recording", "video_format", "avi"),
+            ("recording", "frames_per_second", 31),
             ("editor", "stroke_color", "bad"),
             ("editor", "stroke_width", True),
             ("editor", "font_size", True),
@@ -95,6 +99,8 @@ class TestSettingsStore:
             "bool-quality",
             "low-quality",
             "high-quality",
+            "video-format",
+            "frame-rate",
             "color",
             "bool-width",
             "bool-font",
@@ -141,6 +147,14 @@ class TestSettingsStore:
                 metadata_computer_name=True,
                 metadata_author="Ada",
                 metadata_copyright="© Ada",
+            ),
+            recording=RecordingSettings(
+                directory=tmp_path / "videos",
+                video_format=VideoFormat.WEBM,
+                frames_per_second=60,
+                system_audio=False,
+                microphone=True,
+                show_pointer=False,
             ),
             editor=EditorSettings(
                 stroke_color=Color(1, 2, 3, 4),

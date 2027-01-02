@@ -40,6 +40,7 @@ class TrayCommands:
     update: Callable[[], None] | None = None  # None: no update entry
     capture_scrolling: Callable[[], None] | None = None
     copy_scroll_error: Callable[[], None] | None = None
+    record: Callable[[], None] | None = None  # Start, or stop a running recording
 
 
 class TrayIcon(QSystemTrayIcon):
@@ -64,6 +65,7 @@ class TrayIcon(QSystemTrayIcon):
         self._update_checking = False
         self._scroll_active = False
         self._has_scroll_error = False
+        self._recording = False
         self._click = QTimer(self)
         self._click.setSingleShot(True)
         self._click.timeout.connect(self._on_click)
@@ -109,6 +111,18 @@ class TrayIcon(QSystemTrayIcon):
         )
         self.rebuild_menu(self._hotkey_labels)
 
+    def set_recording(self, *, on: bool) -> None:
+        """Offer to stop the recording that is running (UX-REC-05)."""
+        if on == self._recording:
+            return
+        self._recording = on
+        self.setToolTip(
+            "Recording the screen…"
+            if on
+            else f"{APP_NAME} {VERSION} — click to capture"
+        )
+        self.rebuild_menu(self._hotkey_labels)
+
     def set_scroll_error_available(self) -> None:
         """Keep the latest failure copyable after the capture popup is hidden."""
         self._has_scroll_error = True
@@ -138,6 +152,17 @@ class TrayIcon(QSystemTrayIcon):
             if c.capture_scrolling is not None
             else []
         )
+        recording = (
+            [
+                (
+                    "recording",
+                    "Stop recording" if self._recording else "Record screen",
+                    c.record,
+                )
+            ]
+            if c.record is not None
+            else []
+        )
         entries: list[tuple[str, str, Callable[[], object]] | None] = [
             ("region", "Universal capture", c.capture_region),
             ("window", "Capture active window", c.capture_window),
@@ -155,6 +180,7 @@ class TrayIcon(QSystemTrayIcon):
                 if c.copy_scroll_error is not None and self._has_scroll_error
                 else []
             ),
+            *recording,
             None,
             ("new_window", "New editor window", c.new_window),
             ("open", "Open image…", c.open_image),

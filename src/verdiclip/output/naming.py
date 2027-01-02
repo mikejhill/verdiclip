@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import ClassVar, Final
 
-from verdiclip.settings import DEFAULT_FILENAME_PATTERN, ImageFormat
+from verdiclip.settings import DEFAULT_FILENAME_PATTERN, ImageFormat, VideoFormat
 
 _INVALID_CHARS: Final = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _WHITESPACE: Final = re.compile(r"\s+")
@@ -33,7 +33,7 @@ class FilenamePattern:
     def resolve(
         self,
         directory: Path,
-        image_format: ImageFormat,
+        file_format: ImageFormat | VideoFormat,
         *,
         moment: datetime,
         title: str = "",
@@ -44,7 +44,7 @@ class FilenamePattern:
         it, a `` (2)`` style suffix is added on collision, or ``_2`` when the
         pattern has no spaces.
         """
-        suffix = f".{image_format.value}"
+        suffix = f".{file_format.value}"
         uses_counter = "{counter}" in self._pattern
         for attempt in range(1, 10_000):
             stem = self._expand(moment, title, attempt if uses_counter else 1)

@@ -46,17 +46,20 @@ from verdiclip.output.naming import FilenamePattern
 from verdiclip.platform.hotkeys import Hotkey
 from verdiclip.platform.keyboard_hook import KeyCapture
 from verdiclip.settings import (
+    FRAME_RATES,
     AppearanceSettings,
     CaptureDestination,
     CaptureSettings,
     ImageFormat,
     IntegrationSettings,
     OutputSettings,
+    RecordingSettings,
     Settings,
     StartupSettings,
     Theme,
     TouchControls,
     UpdateSettings,
+    VideoFormat,
 )
 from verdiclip.shell.hotkey_field import HotkeyField
 from verdiclip.shell.sidebar_tabs import SidebarTabs
@@ -68,6 +71,7 @@ HOTKEY_FIELDS: Final = (
     ("fullscreen", "Full screen"),
     ("repeat", "Repeat last capture"),
     ("scrolling", "Scrolling area"),
+    ("recording", "Record screen"),
 )
 THEME_LABELS: Final = {
     Theme.SYSTEM: "Match Windows",
@@ -78,6 +82,11 @@ TOUCH_LABELS: Final = {
     TouchControls.AUTOMATIC: "Automatic",
     TouchControls.ALWAYS: "Always",
     TouchControls.NEVER: "Never",
+}
+VIDEO_FORMAT_LABELS: Final = {
+    VideoFormat.MP4: "MP4 (H.264)",
+    VideoFormat.WEBM: "WebM (VP9)",
+    VideoFormat.MKV: "MKV (H.264)",
 }
 ROW_SPACING: Final = 8
 PAGE_WIDTH: Final = 540
@@ -98,6 +107,10 @@ HOTKEY_TIPS: Final = {
     "scrolling": (
         "Click a scrollable pane. VerdiClip scrolls it to the end and joins "
         "the pages into one tall image."
+    ),
+    "recording": (
+        "Choose an area, window or monitor to record as a video. Press again "
+        "to start, and again to stop."
     ),
 }
 FILENAME_TIP: Final = (
@@ -212,6 +225,7 @@ class SettingsDialog(QDialog):
         self._format = QComboBox()
         self._quality = QSpinBox()
         self._init_metadata_controls()
+        self._init_recording_controls()
         self._stroke = ColorButton(allow_none=False)
         self._width = QDoubleSpinBox()
         self._font = QFontComboBox()
@@ -272,6 +286,16 @@ class SettingsDialog(QDialog):
         self._metadata_copyright.setAccessibleName("Copyright")
         self._metadata_extras = QWidget()
 
+    def _init_recording_controls(self) -> None:
+        """Create the Recording tab's controls."""
+        self._record_system = QCheckBox("Record system audio")
+        self._record_microphone = QCheckBox("Record the microphone")
+        self._record_pointer = QCheckBox("Show the mouse pointer")
+        self._record_folder = QLineEdit()
+        self._record_folder.setAccessibleName("Recordings folder")
+        self._record_format = QComboBox()
+        self._record_rate = QComboBox()
+
     def result_settings(self) -> Settings:
         """Return the settings as currently entered."""
         return Settings(
@@ -311,6 +335,17 @@ class SettingsDialog(QDialog):
                 metadata_computer_name=self._metadata_computer.isChecked(),
                 metadata_author=self._metadata_author.text().strip(),
                 metadata_copyright=self._metadata_copyright.text().strip(),
+            ),
+            recording=RecordingSettings(
+                directory=Path(
+                    self._record_folder.text().strip()
+                    or str(self._initial.recording.directory)
+                ),
+                video_format=VideoFormat(self._record_format.currentData()),
+                frames_per_second=self._record_rate.currentData(),
+                system_audio=self._record_system.isChecked(),
+                microphone=self._record_microphone.isChecked(),
+                show_pointer=self._record_pointer.isChecked(),
             ),
             editor=replace(
                 self._initial.editor,
@@ -407,6 +442,7 @@ class SettingsDialog(QDialog):
             ("Modifiers", "modifiers", self._modifiers_tab),
             ("Capture", "region", self._capture_tab),
             ("Output", "output", self._output_tab),
+            ("Recording", "recording", self._recording_tab),
             ("Editor", "editor", self._editor_tab),
         ):
             tabs.add_page(self._page(title, build()), title, glyph)
@@ -693,12 +729,7 @@ class SettingsDialog(QDialog):
 
     def _output_tab(self) -> QWidget:
         """Return the Output tab."""
-        browse = QPushButton("Browse…")
-        browse.clicked.connect(self._browse)
-        folder_row = QHBoxLayout()
-        folder_row.setSpacing(ROW_SPACING)
-        folder_row.addWidget(self._folder, 1)
-        folder_row.addWidget(browse)
+        folder_row = self._folder_row(self._folder, "Output folder")
         for fmt in ImageFormat:
             self._format.addItem(fmt.value.upper(), fmt.value)
         self._quality.setRange(1, 100)
@@ -722,6 +753,50 @@ class SettingsDialog(QDialog):
         form.addRow("Format", self._format)
         form.addRow("JPEG quality", self._quality)
         return self._stack(files, self._metadata_group())
+
+    def _folder_row(self, field: QLineEdit, title: str) -> QHBoxLayout:
+        """Return ``field`` with a button that picks a folder for it."""
+        browse = QPushButton("Browse…")
+        browse.clicked.connect(lambda: self._browse(field, title))
+        row = QHBoxLayout()
+        row.setSpacing(ROW_SPACING)
+        row.addWidget(field, 1)
+        row.addWidget(browse)
+        return row
+
+    def _recording_tab(self) -> QWidget:
+        """Return the Recording tab."""
+        self._record_system.setToolTip(
+            "Everything the speakers or headphones play. You can also change "
+            "this on the bar that shows before each recording."
+        )
+        self._record_microphone.setToolTip(
+            "The Windows default microphone. You can also change this on the "
+            "bar that shows before each recording."
+        )
+        for fmt, label in VIDEO_FORMAT_LABELS.items():
+            self._record_format.addItem(label, fmt.value)
+        self._record_format.setToolTip(
+            "MP4 plays nearly everywhere. WebM suits web pages. MKV is for "
+            "video editors that prefer it."
+        )
+        for rate in FRAME_RATES:
+            self._record_rate.addItem(f"{rate} frames per second", rate)
+        self._record_rate.setToolTip("Higher looks smoother and makes larger files.")
+        self._record_folder.setToolTip(
+            "Where recordings are saved. Created if missing. Files are named as "
+            "set on the Output tab."
+        )
+        sound, sound_form = self._card("Sound")
+        sound_form.addRow(self._record_system)
+        sound_form.addRow(self._record_microphone)
+        picture, picture_form = self._card("Picture")
+        picture_form.addRow(self._record_pointer)
+        picture_form.addRow("Frame rate", self._record_rate)
+        files, form = self._card("Files")
+        form.addRow("Folder", self._folder_row(self._record_folder, "Recordings"))
+        form.addRow("Format", self._record_format)
+        return self._stack(sound, picture, files)
 
     def _metadata_group(self) -> QGroupBox:
         """Return the group that chooses what saved files record."""
@@ -842,6 +917,17 @@ class SettingsDialog(QDialog):
         self._metadata_author.setText(settings.output.metadata_author)
         self._metadata_copyright.setText(settings.output.metadata_copyright)
         self._metadata_extras.setEnabled(settings.output.embed_metadata)
+        recording = settings.recording
+        self._record_system.setChecked(recording.system_audio)
+        self._record_microphone.setChecked(recording.microphone)
+        self._record_pointer.setChecked(recording.show_pointer)
+        self._record_folder.setText(str(recording.directory))
+        self._record_format.setCurrentIndex(
+            self._record_format.findData(recording.video_format.value)
+        )
+        self._record_rate.setCurrentIndex(
+            self._record_rate.findData(recording.frames_per_second)
+        )
         self._stroke.set_color(settings.editor.stroke_color)
         self._width.setValue(settings.editor.stroke_width)
         self._font.setCurrentFont(QFont(settings.editor.font_family))
@@ -962,13 +1048,11 @@ class SettingsDialog(QDialog):
         set_role(self._pattern_preview, "muted")
         return True
 
-    def _browse(self) -> None:
-        """Choose the output folder."""
-        chosen = QFileDialog.getExistingDirectory(
-            self, "Output folder", self._folder.text()
-        )
+    def _browse(self, field: QLineEdit, title: str) -> None:
+        """Choose a folder for ``field``."""
+        chosen = QFileDialog.getExistingDirectory(self, title, field.text())
         if chosen:
-            self._folder.setText(chosen)
+            field.setText(chosen)
 
     @staticmethod
     def _canonical_hotkey(text: str) -> str:

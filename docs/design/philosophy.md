@@ -120,8 +120,14 @@ hotkeys; settings dialog; Explorer Open with / default image app; self-update
 from PyPI; standalone CLI `capture` / `open`; `verdiclip ctl` automation of the
 running app, with an installable skill for AI coding agents.
 
+**Added since, on a user need:** screen recordings with system audio and
+microphone (`recording/`). FFmpeg, through [PyAV](https://pyav.basswood-io.com),
+writes the files; it is loaded only when a recording starts, so screenshots and
+the idle tray don't pay for it. VerdiClip's own GDI and WASAPI adapters supply
+the picture and sound.
+
 **Out (until a user need proves otherwise):** image effects (shadows, torn
-edges), uploads to cloud services, OCR, video, plugins.
+edges), uploads to cloud services, OCR, plugins.
 
 ## 5. Architecture
 
@@ -177,6 +183,15 @@ src/verdiclip/
 │   ├── scroll_helper.py One killable child process per scrolling capture
 │   ├── scrolling.py     ScrollCapture: scroll top to bottom, settle, collect frames
 │   └── stitch.py        Join frames by row-hash voting; sticky header/footer kept once
+├── recording/         Screen recordings
+│   ├── session.py       RecordingSession: chosen area → bar → recorder → saved file
+│   ├── bar.py           Floating controls and the outline around the area
+│   ├── recorder.py      Recorder: one thread grabs and listens, one encodes
+│   ├── clock.py         Recorded time, without pauses
+│   ├── mixer.py         Puts each device's sound on that time and mixes it
+│   ├── encoder.py       VideoEncoder: MP4, WebM and MKV files (the only FFmpeg user)
+│   ├── devices.py       The real screen and sound devices
+│   └── models.py        RecordingPlan, RecordingResult, device protocols
 ├── touch/             Fingers, shared by the overlay and the editor
 │   ├── contact.py       Tap, hold and target sizes; spots Windows' repeated mouse events
 │   └── action_bar.py    On-screen buttons in place of Enter, Esc and modifiers
@@ -200,6 +215,8 @@ src/verdiclip/
 │   ├── hotkeys.py       HotkeyService (RegisterHotKey + native event filter)
 │   ├── keyboard_hook.py Low-level hook for recording hotkeys
 │   ├── windows.py       WindowLocator (z-ordered top-level windows, DWM bounds)
+│   ├── screen_grabber.py Copies an area of the screen, pointer included (GDI)
+│   ├── sound.py         Speakers' output and microphone (WASAPI)
 │   ├── scrolling.py     UI Automation ScrollPattern target (helper process only)
 │   ├── associations.py  Explorer Open with registration
 │   ├── shortcuts.py     Named, iconed .lnk files (IShellLinkW via COM)

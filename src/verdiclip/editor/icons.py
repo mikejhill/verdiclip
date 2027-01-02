@@ -375,8 +375,65 @@ class IconFactory:
             "modifiers": self._draw_pointer_click,
             "editor": self._draw_pencil,
             "output": self._draw_folder,
+            "recording": self._draw_record,
+            "record": self._draw_record,
+            "stop": self._draw_stop,
+            "pause": self._draw_pause,
+            "play": self._draw_play,
+            "close": self._draw_cross,
+            "speaker": lambda q: self._draw_speaker(q, on=True),
+            "speaker_off": lambda q: self._draw_speaker(q, on=False),
+            "microphone": lambda q: self._draw_microphone(q, on=True),
+            "microphone_off": lambda q: self._draw_microphone(q, on=False),
         }
         drawers[name](p)
+
+    def _draw_record(self, p: QPainter) -> None:
+        """A ring around a solid dot."""
+        p.drawEllipse(QPointF(24, 24), 17, 17)
+        p.setBrush(self._ink)
+        p.drawEllipse(QPointF(24, 24), 7, 7)
+
+    def _draw_stop(self, p: QPainter) -> None:
+        """A solid square."""
+        p.setBrush(self._ink)
+        p.drawRoundedRect(QRectF(12, 12, 24, 24), 3, 3)
+
+    def _draw_pause(self, p: QPainter) -> None:
+        """Two solid bars."""
+        p.setBrush(self._ink)
+        for x in (12, 29):
+            p.drawRoundedRect(QRectF(x, 10, 7, 28), 2, 2)
+
+    def _draw_play(self, p: QPainter) -> None:
+        """A solid triangle."""
+        p.setBrush(self._ink)
+        p.drawPolygon(QPolygonF([QPointF(14, 9), QPointF(39, 24), QPointF(14, 39)]))
+
+    @staticmethod
+    def _draw_cross(p: QPainter) -> None:
+        """Two crossed lines."""
+        p.drawLine(QPointF(12, 12), QPointF(36, 36))
+        p.drawLine(QPointF(36, 12), QPointF(12, 36))
+
+    def _draw_speaker(self, p: QPainter, *, on: bool) -> None:
+        """A loudspeaker with sound waves, or a cross when off."""
+        cone = [(6, 18), (14, 18), (24, 9), (24, 39), (14, 30), (6, 30)]
+        p.drawPolygon(QPolygonF([QPointF(x, y) for x, y in cone]))
+        if on:
+            p.drawArc(QRectF(20, 17, 14, 14), -60 * 16, 120 * 16)
+            p.drawArc(QRectF(17, 10, 24, 28), -60 * 16, 120 * 16)
+            return
+        p.drawLine(QPointF(31, 19), QPointF(41, 29))
+        p.drawLine(QPointF(41, 19), QPointF(31, 29))
+
+    def _draw_microphone(self, p: QPainter, *, on: bool) -> None:
+        """A microphone on its stand, struck through when off."""
+        p.drawRoundedRect(QRectF(18, 5, 12, 24), 6, 6)
+        p.drawArc(QRectF(11, 13, 26, 24), 180 * 16, 180 * 16)
+        p.drawLine(QPointF(24, 37), QPointF(24, 43))
+        if not on:
+            p.drawLine(QPointF(8, 8), QPointF(40, 40))
 
     @staticmethod
     def _draw_chevrons(p: QPainter, *, down: bool) -> None:
