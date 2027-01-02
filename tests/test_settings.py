@@ -424,13 +424,15 @@ class TestUniversalCaptureSettings:
     ("stored", "delayed"),
     [
         ({"region": "ctrl+shift+print_screen"}, ""),
+        ({"region": "Shift + Ctrl + PrtSc"}, ""),
+        ({"region": "no such key"}, "ctrl+shift+print_screen"),
         ({"region": "f9"}, "ctrl+shift+print_screen"),
         (
             {"region": "ctrl+shift+print_screen", "delayed": "f9"},
             "f9",
         ),
     ],
-    ids=["keys-in-use", "keys-free", "already-set"],
+    ids=["keys-in-use", "other-spelling", "invalid", "keys-free", "already-set"],
 )
 def test_new_delayed_hotkey_never_takes_an_existing_binding(
     stored: dict[str, JsonValue], delayed: str

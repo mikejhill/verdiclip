@@ -361,12 +361,12 @@ class AppController(QObject):
         if self._closing:
             return
         self._dismiss_scroll_status()
+        self._countdown.cancel()
         if self._scrolling.busy:
             self._scrolling.cancel()  # Also lets the user stop a ctl capture
             return
         if self._ctl_owns_capture(for_ctl=for_ctl):
             return
-        self._countdown.cancel()
         self._pending_capture = None
         self._capture_handoff.stop()
         self._capture.cancel()

@@ -15,10 +15,13 @@ from tests.ux.test_app_journeys import (
     make_app as make_app,  # noqa: PLC0414 - pytest fixture
 )
 from tests.ux.test_capture_journeys import FakeDesktop
+from tests.ux.test_ctl_journeys import prepare
 
 from verdiclip.automation.capturing import CaptureSpec
 from verdiclip.automation.protocol import AutomationError, ErrorCode
 from verdiclip.capture.grabber import FrozenScreen
+from verdiclip.capture.scrolling import CANCELLED, ScrollResult
+from verdiclip.geometry import Point
 from verdiclip.settings import CaptureSettings, Settings
 from verdiclip.shell.settings_dialog import SettingsDialog
 
@@ -186,3 +189,24 @@ def test_delay_is_set_in_settings(
     texts = [a.text() for a in app.controller.tray.delay_menu.actions()]
     assert "8 seconds\tCtrl+Shift+PrtSc" in texts
     assert replace(app.store.load().capture, delay_seconds=5) == CaptureSettings()
+
+
+def test_scrolling_hotkey_ends_the_countdown_while_an_old_capture_stops(
+    make_app: AppFactory,
+) -> None:
+    """A scrolling helper that is slow to stop doesn't let the delay fire."""
+    app = make_app()
+    helper = prepare(app)
+    scrolling = app.controller._scrolling
+    scrolling.start_at(Point(30, 40), "Panel")
+    scrolling._launch.timeout.emit()
+    app.controller.capture_delayed(3)
+    assert scrolling.busy
+    assert app.controller.countdown.active
+
+    app.controller.capture_scrolling()
+
+    assert not app.controller.countdown.active
+    helper.finished.emit(ScrollResult(None, CANCELLED, 0))
+    assert not scrolling.busy
+    assert not app.controller.capture.is_selecting

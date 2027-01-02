@@ -18,7 +18,8 @@ from verdiclip.capture.gestures import (
 )
 from verdiclip.document.annotations import JsonObject, JsonValue
 from verdiclip.document.style import RED, Color
-from verdiclip.exceptions import SettingsError
+from verdiclip.exceptions import HotkeyError, SettingsError
+from verdiclip.platform.hotkeys import Hotkey
 
 logger = logging.getLogger(__name__)
 
@@ -287,6 +288,14 @@ _LEGACY_AFTER_CAPTURE: dict[str, dict[str, JsonValue]] = {
 }
 
 
+def _binds(text: JsonValue, keys: str) -> bool:
+    """Return whether stored hotkey ``text`` is ``keys``, however it is written."""
+    try:
+        return isinstance(text, str) and Hotkey.parse(text) == Hotkey.parse(keys)
+    except HotkeyError:
+        return False
+
+
 class SettingsCodec:
     """Convert ``Settings`` to and from JSON-compatible dictionaries."""
 
@@ -342,7 +351,7 @@ class SettingsCodec:
         if (
             isinstance(hotkeys, dict)
             and "delayed" not in hotkeys
-            and HotkeySettings().delayed in hotkeys.values()
+            and any(_binds(text, HotkeySettings().delayed) for text in hotkeys.values())
         ):
             hotkeys["delayed"] = ""  # The user's own binding keeps the keys
         capture = raw.get("capture")
