@@ -55,8 +55,9 @@ Consequences:
 
 - From anywhere, at most two presses of `Esc` reach rest: one to finish typing
   or abandon the gesture, one to leave the tool or selection.
-- Choosing a tool (shortcut or toolbar) never changes the selection. Only
-  clicking, `Esc`, `Ctrl+A`, and creating or deleting items do.
+- Changing the tool (shortcut or toolbar), including to Select, finishes typing
+  and clears the selection, so the style bar shows the new tool's options at
+  once. Choosing the tool that is already active keeps the selection.
 - Focus in the style bar is returned to the canvas by the first `Esc`, before
   any level is left. An open `»` panel likewise takes one `Esc` to close.
 - Focus on a tab or a toolbar button is not a level: `Esc` there acts as it does
@@ -177,7 +178,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-TL-10 | Freehand drag | A smooth stroke following the cursor. |
 | UX-TL-11 | Crop drag | A crop frame appears with the outside dimmed; the frame is clamped to the image. `Enter` or double-click applies; `Esc` cancels. Crop is non-destructive: undo restores the full image and every annotation at its exact original position. |
 | UX-TL-12 | Drag shorter than 3 px with a shape tool | Nothing is created. |
-| UX-TL-13 | Draw a rectangle or ellipse; or double-click inside one (even a hollow one); or press `Enter`/`F2` with one selected | An editor opens inside the shape (automatically right after drawing, with a "Type a label" hint); typed text is centered, wraps to the shape's width, and uses its line color and font. `Esc` or clicking elsewhere commits; clearing the text removes the label. One undo step. |
+| UX-TL-13 | Draw a rectangle or ellipse; or double-click inside one (even a hollow one); or press `Enter`/`F2` with one selected | An editor opens inside the shape (automatically right after drawing, with no placeholder hint); typed text is centered, wraps to the shape's width, and uses its line color and font. `Esc` or clicking elsewhere commits; clearing the text removes the label. One undo step. |
 | UX-TL-14 | Text: drag | A fixed-size text box of the dragged size, clamped to the image, opens for typing with no placeholder hint; text wraps inside it. `Esc` or clicking elsewhere finishes typing and keeps the box, even when empty. Dragging a handle of selected text also fixes its size. With fixed text selected, the style bar offers horizontal (left, center, right) and vertical (top, middle, bottom) alignment, and **Auto-fit** sizes the box back to its text. |
 | UX-TL-15 | Text outline and shadows | Text boxes take an outline color (none by default) and width. Text boxes and rectangles have a **Shadow** toggle that draws a soft drop shadow below and to the right; text with no background or outline shadows its letters. |
 | UX-TL-16 | While typing text or a box label, select words and press `Ctrl+B` / `Ctrl+I` / `Ctrl+U`, or the style bar's **B** / **I** / **U** | Only the selected words become bold / italic / underlined (pressing again removes it); with nothing selected the key switches the format for what is typed next. The bar's buttons show the format of the selection or caret while typing. With an annotation selected and no editor open, the buttons format all of its text and clear that format's per-word overrides (other per-word formats stay). Formatting survives editing, copy/paste, undo, and export. |
@@ -199,7 +200,7 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-SEL-15 | Type in a turned text box, label, or counter | It shows level while typing and turns back when the text is done. Text that grows keeps its top-left corner where it was. |
 | UX-SEL-05 | Arrow keys with a selection | Nudge 1 px (10 px with `Ctrl`). Consecutive nudges of the same selection coalesce into one undo step. |
 | UX-SEL-06 | `Delete` / `Backspace` with a selection (not editing text) | Selected annotations are removed (undoable). |
-| UX-SEL-12 | Choose a tool, or select something | The style bar shows only the options that apply, as icons without text labels; each says what it sets in a tooltip. With the Select tool and nothing selected it shows no options, only the image commands. Color menus list colors by name. |
+| UX-SEL-12 | Choose a tool, or select something | The style bar shows only the options that apply, as icons without text labels; each says what it sets in a tooltip. Changing the tool deselects, so its options show at once, never those of the item selected before. With the Select tool and nothing selected it shows no options, only the image commands. Color menus list colors by name. |
 | UX-SEL-07 | Change stroke/fill/width/font with a selection | The selected annotations change (one undo step) and the value becomes the default for new annotations. With no selection, only the default changes. |
 | UX-SEL-08 | `Ctrl+C` then `Ctrl+V` with a selection | Copies of the annotations appear offset by 10 px and become the selection. Works between editor windows. |
 | UX-SEL-09 | `Esc` | Steps down the [Keyboard model](#keyboard-model): finish typing → abandon the gesture or crop frame → leave a drawing tool for Select and clear the selection together → in Select, clear the selection. An open `»` panel closes first, and focus in the style bar is returned to the canvas first. With focus anywhere else, such as on a tab, the same press returns focus and steps down. |

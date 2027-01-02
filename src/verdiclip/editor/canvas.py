@@ -269,11 +269,19 @@ class CanvasView(QAbstractScrollArea):
     # Tool
 
     def set_tool(self, tool: Tool) -> None:
-        """Make ``tool`` active."""
-        if self._tool is not None:
-            self._tool.deactivate()
+        """Make ``tool`` active, deselecting if that changes the tool.
+
+        The style bar shows the selection's options before the tool's, so a
+        selection kept here would hide the options of the tool just chosen.
+        """
+        previous = self._tool
+        if previous is not None:
+            previous.deactivate()
+        # Finishing typed text selects it, so this comes before deselecting
         self._editors.commit()
         self._tool = tool
+        if previous is not None and previous is not tool:
+            self._session.selection.clear()
         self.viewport().setCursor(cursor_for(tool.cursor(Pointer(Point(-1e9, -1e9)))))
         self.refresh()
 
