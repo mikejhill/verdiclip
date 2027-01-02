@@ -557,7 +557,7 @@ class TestLayoutAndHelp:
     def test_tabs_follow_a_capture_from_start_to_editor(
         self, dialog: SettingsDialog
     ) -> None:
-        """General first, then hotkeys, modifiers, capture, output and editor."""
+        """General first, then starting a capture, its files, and the editor."""
         tabs = dialog.findChild(QTabWidget)
         assert tabs is not None
         assert [tabs.tabText(i) for i in range(tabs.count())] == [
@@ -566,6 +566,7 @@ class TestLayoutAndHelp:
             "Modifiers",
             "Capture",
             "Output",
+            "Recording",
             "Editor",
         ]
 
@@ -582,7 +583,8 @@ class TestLayoutAndHelp:
             return [g.title() for g in page.findChildren(QGroupBox)]
 
         assert groups(0) == ["Appearance", "Windows", "Updates", "Command line"]
-        assert groups(5) == ["New annotations", "Touch", "Opening", "Closing"]
+        assert groups(5) == ["Sound", "Picture", "Files"]
+        assert groups(6) == ["New annotations", "Touch", "Opening", "Closing"]
 
     def test_default_output_says_what_it_means(self, dialog: SettingsDialog) -> None:
         """The Default output points at the after-capture actions."""

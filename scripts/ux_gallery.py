@@ -54,6 +54,7 @@ from verdiclip.editor.window import EditorWindow
 from verdiclip.geometry import Point, Rect
 from verdiclip.output.delivery import ImageDelivery
 from verdiclip.platform.associations import EXTENSIONS
+from verdiclip.recording.bar import BarState, RecordingBar
 from verdiclip.settings import Settings, Theme
 from verdiclip.shell.default_app_dialog import DefaultAppDialog
 from verdiclip.shell.settings_dialog import SettingsDialog
@@ -123,6 +124,7 @@ class Gallery:
             "settings-modifiers": lambda: self._settings_tab("Modifiers"),
             "settings-general": lambda: self._settings_tab("General"),
             "settings-output": lambda: self._settings_tab("Output"),
+            "settings-recording": lambda: self._settings_tab("Recording"),
             "settings-editor": lambda: self._settings_tab("Editor"),
             "editor-empty": self._empty_editor,
             "editor-touch": lambda: self._editor(ToolId.TEXT, select=False, touch=True),
@@ -136,8 +138,18 @@ class Gallery:
                 EXTENSIONS, lambda: {e: e == ".png" for e in EXTENSIONS}
             ),
             "capture-overlay": self._overlay,
+            "recording-bar": lambda: self._recording_bar(BarState.READY),
+            "recording-bar-running": lambda: self._recording_bar(BarState.RECORDING),
             "scroll-chooser": lambda: self._overlay(PointOverlay),
         }
+
+    @staticmethod
+    def _recording_bar(state: BarState) -> RecordingBar:
+        """Return the recording controls in ``state``."""
+        bar = RecordingBar(system_audio=True, microphone=False)
+        bar.set_state(state)
+        bar.show_time(83)
+        return bar
 
     def _editor(
         self, tool: ToolId, *, select: bool, touch: bool = False

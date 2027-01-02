@@ -41,6 +41,7 @@ class TrayCommands:
     update: Callable[[], None] | None = None  # None: no update entry
     capture_scrolling: Callable[[], None] | None = None
     copy_scroll_error: Callable[[], None] | None = None
+    record: Callable[[], None] | None = None  # Start, or stop a running recording
     capture_delayed: Callable[[int], None] | None = None  # Seconds to wait
     cancel_delayed: Callable[[], None] | None = None
 
@@ -70,6 +71,7 @@ class TrayIcon(QSystemTrayIcon):
         self._delay = DELAYS[0]
         self._delay_menu = QMenu("Capture after a delay", self._menu)
         self._has_scroll_error = False
+        self._recording = False
         self._click = QTimer(self)
         self._click.setSingleShot(True)
         self._click.timeout.connect(self._on_click)
@@ -109,6 +111,14 @@ class TrayIcon(QSystemTrayIcon):
         self._show_state()
         self.rebuild_menu(self._hotkey_labels)
 
+    def set_recording(self, *, on: bool) -> None:
+        """Offer to stop the recording that is running (UX-REC-05)."""
+        if on == self._recording:
+            return
+        self._recording = on
+        self._show_state()
+        self.rebuild_menu(self._hotkey_labels)
+
     def set_counting_down(self, active: bool) -> None:  # noqa: FBT001 - Qt signal slot
         """Offer to cancel while a delayed capture waits (UX-CAP-23)."""
         self._counting_down = active
@@ -122,7 +132,9 @@ class TrayIcon(QSystemTrayIcon):
 
     def _show_state(self) -> None:
         """Say in the tooltip what is running."""
-        if self._counting_down:
+        if self._recording:
+            text = "Recording the screen…"
+        elif self._counting_down:
             text = "Delayed capture is counting down"
         elif self._scroll_active:
             text = (
@@ -163,6 +175,17 @@ class TrayIcon(QSystemTrayIcon):
             if c.capture_scrolling is not None
             else []
         )
+        recording = (
+            [
+                (
+                    "recording",
+                    "Stop recording" if self._recording else "Record screen",
+                    c.record,
+                )
+            ]
+            if c.record is not None
+            else []
+        )
         entries: list[tuple[str, str, Callable[[], object]] | None] = [
             ("region", "Universal capture", c.capture_region),
             ("window", "Capture active window", c.capture_window),
@@ -180,6 +203,7 @@ class TrayIcon(QSystemTrayIcon):
                 if c.copy_scroll_error is not None and self._has_scroll_error
                 else []
             ),
+            *recording,
             None,
             ("new_window", "New editor window", c.new_window),
             ("open", "Open image…", c.open_image),

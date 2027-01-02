@@ -6,13 +6,13 @@ import logging
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol, override, runtime_checkable
+from typing import Final, Protocol, override, runtime_checkable
 
 from PySide6.QtCore import QEvent, QObject, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QImage
 from PySide6.QtWidgets import QApplication, QWidget
 
-from verdiclip.capture.gestures import ClickGestures, ClickOutput
+from verdiclip.capture.gestures import ClickAction, ClickGestures, ClickOutput
 from verdiclip.capture.grabber import FrozenScreen, ScreenSource
 from verdiclip.capture.modality import ModalityGuard
 from verdiclip.capture.models import Capture, CaptureMode, ScreenGeometry
@@ -26,6 +26,11 @@ from verdiclip.exceptions import AppError, CaptureError
 from verdiclip.geometry import Point, Rect
 
 logger = logging.getLogger(__name__)
+
+# Choosing an area to record: modifier keys change nothing
+_PLAIN_CLICKS: Final = ClickGestures(
+    **{name: ClickAction() for name in ClickGestures.combos()}
+)
 
 
 class WindowSource(Protocol):
@@ -96,6 +101,9 @@ class CaptureService(QObject):
     """Produce ``Capture`` objects for every capture mode, including repeat."""
 
     captured = Signal(object)  # Capture
+    area_chosen = Signal(
+        object, str
+    )  # Rect (physical) to record, and the window's title if it is one
     cancelled = Signal()
     failed = Signal(str)
     # Point (physical), window title, whether to start from the top, ClickOutput
@@ -127,6 +135,7 @@ class CaptureService(QObject):
         self._prepared: _PreparedCapture | None = None
         self._starting = False
         self._cancelled_start = False
+        self._only_area = False  # Choosing what to record, not capturing
         self._handoff = QTimer(self)
         self._handoff.setSingleShot(True)
         self._handoff.timeout.connect(self._start_pending)
@@ -171,6 +180,15 @@ class CaptureService(QObject):
         """
         self._request(self._prepare_region, freeze_first=freeze_first)
 
+    def choose_area(self, *, freeze_first: bool = False) -> None:
+        """Let the user pick an area, window, or monitor without capturing it.
+
+        ``area_chosen`` follows; the area does not become the one to repeat.
+        """
+        if not self.is_selecting:
+            self._only_area = True
+        self._request(self._prepare_region, freeze_first=freeze_first)
+
     def _prepare_region(self) -> _PreparedCapture:
         """Snapshot pixels and copy window targets without changing input owners."""
         frozen = self._screens.freeze()
@@ -199,7 +217,7 @@ class CaptureService(QObject):
                 prepared.windows,
                 show_magnifier=self._show_magnifier,
                 shared=shared,
-                gestures=self._gestures,
+                gestures=_PLAIN_CLICKS if self._only_area else self._gestures,
             )
             overlay.region_chosen.connect(self._on_region)
             overlay.window_chosen.connect(self._on_window)
@@ -344,9 +362,15 @@ class CaptureService(QObject):
         window_title: str = "",
     ) -> None:
         """Crop the frozen screen and emit the capture."""
-        frozen = self._frozen
+        frozen, only_area = self._frozen, self._only_area
         self._close_overlays()
         if frozen is None:
+            return
+        if only_area:
+            self.area_chosen.emit(
+                area.rounded().intersected(frozen.bounds),
+                title if mode is CaptureMode.WINDOW else "",
+            )
             return
         try:
             image = frozen.crop(area)
@@ -540,6 +564,7 @@ class CaptureService(QObject):
             overlay.dismiss()
         self._frozen = None
         self._region_windows = ()
+        self._only_area = False
 
     def _activate_under_cursor(self) -> None:
         """Give keyboard focus to the overlay under the mouse."""

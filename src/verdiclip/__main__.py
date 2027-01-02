@@ -37,6 +37,7 @@ from verdiclip.platform.shortcuts import (
 )
 from verdiclip.platform.startup import StartupRegistration, WinRegRunKey
 from verdiclip.platform.windows import WindowLocator
+from verdiclip.recording.devices import DesktopDevices
 from verdiclip.settings import SettingsStore
 from verdiclip.shell.controller import AppController, ShellIntegration
 from verdiclip.shell.instance import NEW_WINDOW_ARGUMENT, SingleInstance
@@ -140,6 +141,7 @@ class Application:
                         ReleaseFeed(),
                         UpdateLauncher(store.path.parent / "update"),
                     ),
+                    DesktopDevices(),
                 ),
             )
             lifetime.callback(controller.shutdown)

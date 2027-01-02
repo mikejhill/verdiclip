@@ -82,6 +82,7 @@ from verdiclip.platform.hotkeys import Hotkey, HotkeyService
 from verdiclip.platform.launcher import LaunchCommand
 from verdiclip.platform.shortcuts import Shortcut, ShortcutRegistration
 from verdiclip.platform.startup import StartupRegistration
+from verdiclip.recording.models import RecordingDevices
 from verdiclip.settings import (
     CaptureSettings,
     IntegrationSettings,
@@ -260,11 +261,16 @@ def make_app(
         screens: ScreenSource | None = None,
         *,
         windows: WindowSource | None = None,
+        recording: RecordingDevices | None = None,
     ) -> App:
         store = SettingsStore(tmp_path / "settings.json")
         base = settings or Settings()
         store.save(
-            replace(base, output=replace(base.output, directory=tmp_path / "out"))
+            replace(
+                base,
+                output=replace(base.output, directory=tmp_path / "out"),
+                recording=replace(base.recording, directory=tmp_path / "videos"),
+            )
         )
         os_hotkeys = FakeHotkeys(taken=taken or set())
         hotkeys = HotkeyService(os_hotkeys)
@@ -289,6 +295,7 @@ def make_app(
                 FileAssociations(associations),
                 ShortcutRegistration(folders.programs, links),
                 updater=updater,
+                recording=recording,
             ),
         )
         controller.start()
@@ -1012,8 +1019,8 @@ class TestHotkeysAndSettings:
         app.controller.tray.action("settings").trigger()
         qtbot.wait(0)
 
-        assert registered == 6
-        assert seen == [0, 6]
+        assert registered == 7
+        assert seen == [0, 7]
         assert recorded == ["PrtSc"]
         assert not app.controller.editors
         assert not app.controller.capture.is_selecting

@@ -45,6 +45,11 @@ def default_output_directory() -> Path:
     return Path.home() / "Pictures" / "Screenshots"
 
 
+def default_recording_directory() -> Path:
+    """Return the default folder for recordings, ``~/Videos/Screen recordings``."""
+    return Path.home() / "Videos" / "Screen recordings"
+
+
 class Theme(StrEnum):
     """Window color scheme."""
 
@@ -70,6 +75,14 @@ class ImageFormat(StrEnum):
     GIF = "gif"
     TIFF = "tiff"
     WEBP = "webp"
+
+
+class VideoFormat(StrEnum):
+    """Video file formats VerdiClip can record."""
+
+    MP4 = "mp4"
+    WEBM = "webm"
+    MKV = "mkv"
 
 
 class CaptureDestination(StrEnum):
@@ -115,6 +128,7 @@ class HotkeySettings:
     fullscreen: str = "ctrl+print_screen"
     repeat: str = "shift+print_screen"
     scrolling: str = "ctrl+alt+print_screen"
+    recording: str = "ctrl+alt+shift+print_screen"
     delayed: str = "ctrl+shift+print_screen"
 
 
@@ -139,6 +153,27 @@ class OutputSettings:
         """Validate the JPEG quality range."""
         if not 1 <= self.jpeg_quality <= 100:  # noqa: PLR2004 — quality range
             msg = f"JPEG quality must be 1-100, got {self.jpeg_quality}"
+            raise ValueError(msg)
+
+
+FRAME_RATES: Final = (15, 30, 60)
+
+
+@dataclass(frozen=True, slots=True)
+class RecordingSettings:
+    """What screen recordings hold, and where they are saved."""
+
+    directory: Path = field(default_factory=default_recording_directory)
+    video_format: VideoFormat = VideoFormat.MP4
+    frames_per_second: int = 30
+    system_audio: bool = True
+    microphone: bool = False
+    show_pointer: bool = True
+
+    def __post_init__(self) -> None:
+        """Reject frame rates Settings doesn't offer."""
+        if self.frames_per_second not in FRAME_RATES:
+            msg = f"Frame rate must be one of {FRAME_RATES}"
             raise ValueError(msg)
 
 
@@ -208,6 +243,7 @@ class Settings:
     hotkeys: HotkeySettings = field(default_factory=HotkeySettings)
     universal_capture: ClickGestures = field(default_factory=ClickGestures)
     output: OutputSettings = field(default_factory=OutputSettings)
+    recording: RecordingSettings = field(default_factory=RecordingSettings)
     editor: EditorSettings = field(default_factory=EditorSettings)
     appearance: AppearanceSettings = field(default_factory=AppearanceSettings)
     startup: StartupSettings = field(default_factory=StartupSettings)
@@ -269,6 +305,7 @@ type SettingsSection = (
     | HotkeySettings
     | ClickGestures
     | OutputSettings
+    | RecordingSettings
     | EditorSettings
     | AppearanceSettings
     | StartupSettings
@@ -348,12 +385,16 @@ class SettingsCodec:
             ):
                 output["directory"] = str(default_output_directory())
         hotkeys = raw.get("hotkeys")
-        if (
-            isinstance(hotkeys, dict)
-            and "delayed" not in hotkeys
-            and any(_binds(text, HotkeySettings().delayed) for text in hotkeys.values())
-        ):
-            hotkeys["delayed"] = ""  # The user's own binding keeps the keys
+        if isinstance(hotkeys, dict):
+            added = {
+                "delayed": HotkeySettings().delayed,
+                "recording": HotkeySettings().recording,
+            }
+            for name, keys in added.items():
+                if name not in hotkeys and any(
+                    _binds(text, keys) for text in hotkeys.values()
+                ):
+                    hotkeys[name] = ""  # The user's own binding keeps the keys
         capture = raw.get("capture")
         if not isinstance(capture, dict):
             return

@@ -25,12 +25,14 @@ from verdiclip.settings import (
     HotkeySettings,
     ImageFormat,
     OutputSettings,
+    RecordingSettings,
     Settings,
     SettingsCodec,
     SettingsStore,
     StartupSettings,
     Theme,
     UpdateSettings,
+    VideoFormat,
 )
 
 
@@ -78,6 +80,8 @@ class TestSettingsStore:
             ("output", "jpeg_quality", True),
             ("output", "jpeg_quality", 0),
             ("output", "jpeg_quality", 101),
+            ("recording", "video_format", "avi"),
+            ("recording", "frames_per_second", 31),
             ("editor", "stroke_color", "bad"),
             ("editor", "stroke_width", True),
             ("editor", "font_size", True),
@@ -99,6 +103,8 @@ class TestSettingsStore:
             "bool-quality",
             "low-quality",
             "high-quality",
+            "video-format",
+            "frame-rate",
             "color",
             "bool-width",
             "bool-font",
@@ -145,6 +151,14 @@ class TestSettingsStore:
                 metadata_computer_name=True,
                 metadata_author="Ada",
                 metadata_copyright="© Ada",
+            ),
+            recording=RecordingSettings(
+                directory=tmp_path / "videos",
+                video_format=VideoFormat.WEBM,
+                frames_per_second=60,
+                system_audio=False,
+                microphone=True,
+                show_pointer=False,
             ),
             editor=EditorSettings(
                 stroke_color=Color(1, 2, 3, 4),
@@ -442,3 +456,13 @@ def test_new_delayed_hotkey_never_takes_an_existing_binding(
 
     assert settings.hotkeys.delayed == delayed
     assert settings.hotkeys.region == stored["region"]
+
+
+def test_new_recording_hotkey_never_takes_an_existing_binding() -> None:
+    """UX-REC-01: files from before recording keep their own keys."""
+    keys = HotkeySettings().recording
+
+    settings = SettingsCodec.decode({"hotkeys": {"repeat": keys}})
+
+    assert settings.hotkeys.recording == ""
+    assert settings.hotkeys.repeat == keys
