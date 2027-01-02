@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.24.0](https://github.com/mikejhill/verdiclip/compare/v1.23.0...v1.24.0) (2027-01-02)
+
+
+### Features
+
+* **editor:** add emojis to images ([#337](https://github.com/mikejhill/verdiclip/issues/337)) ([7216ec5](https://github.com/mikejhill/verdiclip/commit/7216ec5f08745aafa71e220751a67e8b93e45e79))
+
 ## [1.23.0](https://github.com/mikejhill/verdiclip/compare/v1.22.2...v1.23.0) (2027-01-02)
 
 
