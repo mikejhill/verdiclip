@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.22.2](https://github.com/mikejhill/verdiclip/compare/v1.22.1...v1.22.2) (2027-01-02)
+
+
+### Bug Fixes
+
+* **editor:** deselect when the tool changes and drop the box label hint ([#333](https://github.com/mikejhill/verdiclip/issues/333)) ([7db685c](https://github.com/mikejhill/verdiclip/commit/7db685c135fa62d5a26abd89b1541064725efc4e))
+
 ## [1.22.1](https://github.com/mikejhill/verdiclip/compare/v1.22.0...v1.22.1) (2027-01-01)
 
 
