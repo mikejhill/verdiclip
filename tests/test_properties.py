@@ -20,6 +20,7 @@ from hypothesis import strategies as st
 from verdiclip.document.annotations import (
     Annotation,
     ArrowShape,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     FreehandShape,
@@ -237,6 +238,12 @@ annotations = st.one_of(
     st.builds(ArrowShape, id=ids, style=styles, start=real_points, end=real_points),
     st.builds(
         FreehandShape,
+        id=ids,
+        style=styles,
+        points=st.lists(real_points, min_size=1, max_size=10).map(tuple),
+    ),
+    st.builds(
+        BrushHighlight,
         id=ids,
         style=styles,
         points=st.lists(real_points, min_size=1, max_size=10).map(tuple),

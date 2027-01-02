@@ -150,6 +150,10 @@ FIELD_LAYOUT: Final[dict[str, FieldLabels]] = {
         font=True,
     ),
     ToolId.HIGHLIGHT: FieldLabels(fill=FieldName("marker", "Highlight color")),
+    ToolId.BRUSH_HIGHLIGHT: FieldLabels(
+        fill=FieldName("marker", "Highlight color"),
+        width=FieldName("width", "Brush width in pixels"),
+    ),
     ToolId.OBFUSCATE: FieldLabels(width=FieldName("pixels", "Pixel size")),
 }
 

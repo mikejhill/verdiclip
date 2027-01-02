@@ -13,6 +13,7 @@ from verdiclip.document.annotations import (
     Annotation,
     ArrowShape,
     BoxAnnotation,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     FreehandShape,
@@ -117,6 +118,30 @@ class TestRenderer:
         assert white.blue() < white.green() < 255
         assert max(dark.red(), dark.green(), dark.blue()) <= 30
         assert dark.blue() < dark.red()
+
+    def test_brush_highlight(self, qapp: QApplication, document: Document) -> None:
+        """The stroke tints like the box highlight, evenly where it crosses itself."""
+        assert qapp is not None
+        points = (Point(20, 25), Point(200, 25), Point(200, 120), Point(100, 10))
+        style = Style(stroke=RED, fill=HIGHLIGHT_YELLOW, width=12)
+        document.insert([(0, BrushHighlight(points=points, style=style))])
+
+        image = Renderer().flatten(document)
+
+        box = Document(document.image)
+        box.insert([(0, HighlightShape(rect=Rect(0, 0, 400, 300), style=style))])
+        solid = Renderer().flatten(box)
+        tinted = {
+            image.pixelColor(x, y).rgba()
+            for x in range(25, 190)
+            for y in range(5, 36)
+            if document.image.pixelColor(x, y) == QColor("white")
+        }
+        # One full tint, plus partly covered pixels along the edges, never darker
+        full = solid.pixelColor(50, 25)
+        assert image.pixelColor(50, 25) == full
+        assert min(QColor.fromRgba(c).blue() for c in tinted) == full.blue()
+        assert image.pixelColor(20, 140) == QColor("white")
 
     def test_obfuscation(self, qapp: QApplication) -> None:
         """A boundary inside one pixelation block becomes an averaged uniform color."""

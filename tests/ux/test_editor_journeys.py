@@ -10,6 +10,7 @@ import pytest
 from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
 from PySide6.QtGui import (
     QAction,
+    QColor,
     QDragEnterEvent,
     QDropEvent,
     QGuiApplication,
@@ -154,17 +155,16 @@ class TestEscape:
         assert len(user.window.session.selection) == 0
         assert user.window.action("tool_select").isChecked()
 
-    def test_choosing_a_tool_keeps_the_selection(self, user: User) -> None:
-        """Keyboard model: picking a tool never changes the selection."""
+    def test_changing_to_select_clears_the_selection(self, user: User) -> None:
+        """Keyboard model: V after drawing deselects, like any change of tool."""
         user.key(Qt.Key.Key_R)
         user.drag((20, 20), (120, 120))
         user.key(Qt.Key.Key_Escape)  # Skip the label; the box stays selected
 
         user.key(Qt.Key.Key_V)
-        in_select = len(user.window.session.selection)
-        user.key(Qt.Key.Key_E)
 
-        assert (in_select, len(user.window.session.selection)) == (1, 1)
+        assert user.window.action("tool_select").isChecked()
+        assert len(user.window.session.selection) == 0
 
     def test_escape_finishes_text_without_losing_it(self, user: User) -> None:
         """UX-TL-05: Esc while typing commits the text."""
@@ -269,6 +269,33 @@ class TestCrop:
 
         cropped = user.window.flattened()
         assert (cropped.width(), cropped.height()) == (200, 150)
+
+
+class TestBrushHighlight:
+    """Highlighting by hand keeps what is beneath readable."""
+
+    def test_brush_over_the_image_then_move_the_stroke(self, user: User) -> None:
+        """B and a drag tint white yellow and keep black black; the stroke moves.
+
+        UX-TL-18.
+        """
+        user.key(Qt.Key.Key_B)
+        user.drag((240, 225), (380, 225))  # Across the black square
+        user.snap("brush highlight")
+
+        marked = user.window.flattened()
+        tint = Pixels.at(marked, 270, 225)
+        assert tint.red() == 255
+        assert tint.blue() < 200
+        assert Pixels.at(marked, 325, 225) == QColor("black")
+        assert Pixels.is_white(Pixels.at(marked, 270, 245))
+
+        user.key(Qt.Key.Key_V)
+        user.drag((270, 225), (270, 125))
+
+        moved = user.window.flattened()
+        assert Pixels.is_white(Pixels.at(moved, 270, 225))
+        assert Pixels.at(moved, 270, 125) == tint
 
 
 class TestObfuscate:
@@ -631,6 +658,7 @@ class TestDiscoverability:
             (Qt.Key.Key_T, "text"),
             (Qt.Key.Key_N, "counter"),
             (Qt.Key.Key_H, "highlight"),
+            (Qt.Key.Key_B, "brush_highlight"),
             (Qt.Key.Key_O, "obfuscate"),
             (Qt.Key.Key_F, "freehand"),
         ],
@@ -949,8 +977,72 @@ class TestBoxLabels:
         assert all(Pixels.is_white(c) for c in outside)
 
 
+class TestChangingTool:
+    """Changing the tool deselects, so the style bar is the new tool's."""
+
+    @staticmethod
+    def _shown_fields(user: User) -> set[str]:
+        """Return the tooltips of the style bar's visible controls."""
+        bar = user.window.findChild(StyleBar)
+        assert bar is not None
+        return {
+            w.toolTip()
+            for w in bar.findChildren(QWidget)
+            if w.toolTip() and w.isVisibleTo(bar)
+        }
+
+    def test_changing_tool_shows_the_new_tools_options(self, user: User) -> None:
+        """UX-SEL-12: with text selected, O shows Obfuscate's options at once."""
+        user.key(Qt.Key.Key_O)
+        expected = self._shown_fields(user)
+        user.key(Qt.Key.Key_T)
+        user.click((60, 150))
+        user.type_text("Hi")
+        user.key(Qt.Key.Key_Escape)
+        assert len(user.window.session.selection) == 1
+        assert self._shown_fields(user) != expected
+
+        user.key(Qt.Key.Key_O)
+
+        assert len(user.window.session.selection) == 0
+        assert self._shown_fields(user) == expected
+
+    def test_toolbar_click_while_typing_keeps_text_and_deselects(
+        self, user: User
+    ) -> None:
+        """UX-SEL-12: picking a tool mid-typing commits the text, then deselects."""
+        user.key(Qt.Key.Key_T)
+        user.click((60, 150))
+        user.type_text("Hi")
+
+        user.window.action("tool_arrow").trigger()
+
+        assert not user.window.canvas.editors.is_open
+        assert len(user.window.session.document.annotations) == 1
+        assert len(user.window.session.selection) == 0
+
+    def test_choosing_the_active_tool_keeps_the_selection(self, user: User) -> None:
+        """Pressing the active tool's key again changes nothing."""
+        user.key(Qt.Key.Key_A)
+        user.drag((100, 250), (250, 120))
+
+        user.key(Qt.Key.Key_A)
+
+        assert len(user.window.session.selection) == 1
+
+
 class TestLabelFirstBoxes:
     """Drawing a box goes straight to typing its label."""
+
+    def test_new_box_shows_no_hint(self, user: User) -> None:
+        """UX-TL-13: the open label editor is empty, without a placeholder."""
+        user.key(Qt.Key.Key_R)
+        user.drag((100, 100), (300, 200))
+
+        editor = user.window.canvas.editors.widget
+
+        assert isinstance(editor, QTextEdit)
+        assert editor.placeholderText() == ""
 
     def test_draw_then_type_labels_the_new_box(self, user: User) -> None:
         """UX-TL-13: after drawing a rectangle, typing goes straight into it."""

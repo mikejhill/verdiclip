@@ -10,6 +10,7 @@ from verdiclip.document.annotations import (
     AnnotationKind,
     ArrowShape,
     BoxAnnotation,
+    BrushHighlight,
     CounterMarker,
     EllipseShape,
     FreehandShape,
@@ -163,9 +164,11 @@ class AnnotationCodec:
             return line_type(
                 id=ident, style=style, start=r.point("start"), end=r.point("end")
             )
-        if kind is AnnotationKind.FREEHAND:
+        if kind in (AnnotationKind.FREEHAND, AnnotationKind.BRUSH_HIGHLIGHT):
+            brush = kind is AnnotationKind.BRUSH_HIGHLIGHT
+            stroke_type = BrushHighlight if brush else FreehandShape
             points = tuple(r.point_list("points"))
-            return FreehandShape(id=ident, style=style, points=points)
+            return stroke_type(id=ident, style=style, points=points)
         if kind is AnnotationKind.TEXT:
             return TextNote(
                 id=ident,

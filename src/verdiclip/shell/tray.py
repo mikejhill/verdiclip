@@ -15,6 +15,7 @@ from verdiclip.editor.icons import IconFactory
 
 # Entries whose icon goes by another name
 ICONS: Final = {"copy_scroll_error": "copy_image"}
+DELAYS: Final = (3, 5, 10)  # Seconds the tray menu always offers
 CHECK_UPDATES_LABEL: Final = "Check for updates"
 UNIVERSAL_TIP: Final = (
     "Drag for an area, click for a window. Hold Ctrl, Alt or Shift as you "
@@ -41,6 +42,8 @@ class TrayCommands:
     capture_scrolling: Callable[[], None] | None = None
     copy_scroll_error: Callable[[], None] | None = None
     record: Callable[[], None] | None = None  # Start, or stop a running recording
+    capture_delayed: Callable[[int], None] | None = None  # Seconds to wait
+    cancel_delayed: Callable[[], None] | None = None
 
 
 class TrayIcon(QSystemTrayIcon):
@@ -63,13 +66,16 @@ class TrayIcon(QSystemTrayIcon):
         self._hotkey_labels: Mapping[str, str] = {}
         self._update_label = CHECK_UPDATES_LABEL
         self._update_checking = False
-        self._scroll_active = False
+        self._scroll_active = self._scroll_cancelling = False
+        self._counting_down = False
+        self._delay = DELAYS[0]
+        self._delay_menu = QMenu("Capture after a delay", self._menu)
         self._has_scroll_error = False
         self._recording = False
         self._click = QTimer(self)
         self._click.setSingleShot(True)
         self._click.timeout.connect(self._on_click)
-        self.setToolTip(f"{APP_NAME} {VERSION} — click to capture")
+        self._show_state()
         self.setContextMenu(self._menu)
         self.activated.connect(self._on_activated)
         self.rebuild_menu({})
@@ -101,14 +107,8 @@ class TrayIcon(QSystemTrayIcon):
 
     def set_scrolling_state(self, active: bool, cancelling: bool) -> None:  # noqa: FBT001 - Qt signal slot
         """Keep cancellation discoverable until the helper retires (UX-CAP-21)."""
-        self._scroll_active = active
-        self.setToolTip(
-            "Stopping scrolling capture…"
-            if active and cancelling
-            else "Scrolling capture… Esc stops"
-            if active
-            else f"{APP_NAME} {VERSION} — click to capture"
-        )
+        self._scroll_active, self._scroll_cancelling = active, cancelling
+        self._show_state()
         self.rebuild_menu(self._hotkey_labels)
 
     def set_recording(self, *, on: bool) -> None:
@@ -116,12 +116,35 @@ class TrayIcon(QSystemTrayIcon):
         if on == self._recording:
             return
         self._recording = on
-        self.setToolTip(
-            "Recording the screen…"
-            if on
-            else f"{APP_NAME} {VERSION} — click to capture"
-        )
+        self._show_state()
         self.rebuild_menu(self._hotkey_labels)
+
+    def set_counting_down(self, active: bool) -> None:  # noqa: FBT001 - Qt signal slot
+        """Offer to cancel while a delayed capture waits (UX-CAP-23)."""
+        self._counting_down = active
+        self._show_state()
+        self.rebuild_menu(self._hotkey_labels)
+
+    def set_delay(self, seconds: int) -> None:
+        """Offer the delay its hotkey uses, next to the usual ones."""
+        self._delay = seconds
+        self.rebuild_menu(self._hotkey_labels)
+
+    def _show_state(self) -> None:
+        """Say in the tooltip what is running."""
+        if self._recording:
+            text = "Recording the screen…"
+        elif self._counting_down:
+            text = "Delayed capture is counting down"
+        elif self._scroll_active:
+            text = (
+                "Stopping scrolling capture…"
+                if self._scroll_cancelling
+                else "Scrolling capture… Esc stops"
+            )
+        else:
+            text = f"{APP_NAME} {VERSION} — click to capture"
+        self.setToolTip(text)
 
     def set_scroll_error_available(self) -> None:
         """Keep the latest failure copyable after the capture popup is hidden."""
@@ -200,11 +223,40 @@ class TrayIcon(QSystemTrayIcon):
             action = self._menu.addAction(f"{text}\t{label}" if label else text)
             action.triggered.connect(lambda _=False, cb=callback: cb())
             self._actions[name] = action
+            if name == "repeat":
+                self._add_delayed()
             if name == "region":
                 action.setToolTip(UNIVERSAL_TIP)
             if name == "update":
                 action.setEnabled(not self._update_checking)
         self.refresh_icons()
+
+    def _add_delayed(self) -> None:
+        """Add the delays as a submenu, or Cancel while one counts down."""
+        start, cancel = self._commands.capture_delayed, self._commands.cancel_delayed
+        if start is None or cancel is None:
+            return
+        hotkey = self._hotkey_labels.get("delayed", "")
+        suffix = f"\t{hotkey}" if hotkey else ""
+        if self._counting_down:
+            action = self._menu.addAction(f"Cancel delayed capture{suffix}")
+            action.triggered.connect(lambda _=False: cancel())
+            self._actions["delayed"] = action
+            return
+        self._delay_menu.clear()
+        for seconds in sorted({*DELAYS, self._delay}):
+            unit = "second" if seconds == 1 else "seconds"
+            label = f"{seconds} {unit}"
+            action = self._delay_menu.addAction(
+                label + suffix if seconds == self._delay else label
+            )
+            action.triggered.connect(lambda _=False, s=seconds: start(s))
+        self._actions["delayed"] = self._menu.addMenu(self._delay_menu)
+
+    @property
+    def delay_menu(self) -> QMenu:
+        """Return the submenu of delays."""
+        return self._delay_menu
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         """Universal capture on click; the folder on double-click (UX-TRY-02)."""

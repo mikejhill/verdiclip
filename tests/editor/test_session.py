@@ -50,6 +50,8 @@ class TestToolStyles:
         assert counter.stroke == WHITE
         assert counter.fill == RED
         assert styles.get(ToolId.HIGHLIGHT).fill == HIGHLIGHT_YELLOW
+        brush = styles.get(ToolId.BRUSH_HIGHLIGHT)
+        assert (brush.fill, brush.width) == (HIGHLIGHT_YELLOW, 20)
         assert styles.get(ToolId.OBFUSCATE).width == 12
         assert styles.get(ToolId.TEXT).fill == WHITE
         changed = Style(width=8)

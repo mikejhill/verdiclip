@@ -123,7 +123,7 @@ TOOL_GROUPS: Final = (
     (ToolId.SELECT, ToolId.CROP),
     (ToolId.RECTANGLE, ToolId.ELLIPSE, ToolId.LINE, ToolId.ARROW, ToolId.FREEHAND),
     (ToolId.TEXT, ToolId.COUNTER),
-    (ToolId.HIGHLIGHT, ToolId.OBFUSCATE),
+    (ToolId.HIGHLIGHT, ToolId.BRUSH_HIGHLIGHT, ToolId.OBFUSCATE),
 )
 # The one button beside the options; the menu holds every command
 PRIMARY_ACTION: Final = "copy_image"
