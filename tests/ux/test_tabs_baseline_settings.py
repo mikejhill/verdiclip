@@ -21,6 +21,7 @@ def test_legacy_scrolling_limits_are_ignored_without_losing_supported_choices() 
         "fullscreen",
         "repeat",
         "scrolling",
+        "delayed",
     }
     encoded = SettingsCodec.encode(settings)
     assert "scrolling" not in encoded

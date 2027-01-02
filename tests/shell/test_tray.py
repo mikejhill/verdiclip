@@ -46,6 +46,8 @@ def _commands(calls: Calls, *, optional: bool = True) -> TrayCommands:
         update=calls("update") if optional else None,
         capture_scrolling=calls("scrolling") if optional else None,
         copy_scroll_error=calls("copy_scroll_error") if optional else None,
+        capture_delayed=(lambda s: calls(f"delayed {s}")()) if optional else None,
+        cancel_delayed=calls("cancel_delayed") if optional else None,
     )
 
 
@@ -79,6 +81,7 @@ class TestMenu:
             "Capture active window",
             "Capture full screen",
             "Repeat last capture",
+            "Capture after a delay",
             "Capture scrolling area",
             "---",
             "New editor window",
@@ -101,6 +104,7 @@ class TestMenu:
         texts = _texts(tray)
         assert CHECK_UPDATES_LABEL not in texts
         assert "Capture scrolling area" not in texts
+        assert "Capture after a delay" not in texts
         assert "Copy last scrolling error" not in texts
         with pytest.raises(KeyError):
             tray.action("update")
@@ -220,6 +224,48 @@ class TestScrollingState:
         )
         tray.action("copy_scroll_error").trigger()
         assert calls.names == ["copy_scroll_error"]
+
+
+class TestDelayedCapture:
+    """UX-CAP-23: the delays, and cancelling a countdown."""
+
+    @staticmethod
+    def delays(tray: TrayIcon) -> list[str]:
+        """Return the submenu's entries."""
+        return [action.text() for action in tray.delay_menu.actions()]
+
+    def test_each_delay_starts_its_own_countdown(
+        self, tray: TrayIcon, calls: Calls
+    ) -> None:
+        """The submenu passes on the seconds it names."""
+        assert self.delays(tray) == ["3 seconds", "5 seconds", "10 seconds"]
+        for action in tray.delay_menu.actions():
+            action.trigger()
+        assert calls.names == ["delayed 3", "delayed 5", "delayed 10"]
+
+    def test_hotkey_shows_on_the_delay_it_uses(self, tray: TrayIcon) -> None:
+        """The delay from Settings joins the list and carries the hotkey."""
+        tray.set_delay(1)
+        tray.rebuild_menu({"delayed": "Ctrl+Shift+PrtSc"})
+        assert self.delays(tray) == [
+            "1 second\tCtrl+Shift+PrtSc",
+            "3 seconds",
+            "5 seconds",
+            "10 seconds",
+        ]
+
+    def test_countdown_can_be_cancelled(self, tray: TrayIcon, calls: Calls) -> None:
+        """Meanwhile the submenu is a Cancel entry and the tooltip says why."""
+        tray.rebuild_menu({"delayed": "Ctrl+Shift+PrtSc"})
+        tray.set_counting_down(True)
+        assert tray.toolTip() == "Delayed capture is counting down"
+        entry = tray.action("delayed")
+        assert entry.text() == "Cancel delayed capture\tCtrl+Shift+PrtSc"
+        entry.trigger()
+        assert calls.names == ["cancel_delayed"]
+        tray.set_counting_down(False)
+        assert tray.toolTip() == IDLE_TIP
+        assert tray.action("delayed").text() == "Capture after a delay"
 
 
 class TestClicks:

@@ -169,6 +169,7 @@ src/verdiclip/
 │   ├── grabber.py       Frozen desktop snapshot (mss, physical pixels)
 │   ├── overlay.py       Universal capture overlay, one per monitor: drag region or click window
 │   ├── touch.py         What a finger has selected, before it is confirmed
+│   ├── countdown.py     Delayed capture: the wait and its on-screen badge
 │   ├── stop_button.py   Floating stop for scrolling captures started by touch
 │   ├── gestures.py      What each modifier combination does when universal capture finishes
 │   ├── modality.py      Keeps app dialogs from blocking the overlay

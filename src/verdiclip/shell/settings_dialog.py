@@ -46,6 +46,7 @@ from verdiclip.output.naming import FilenamePattern
 from verdiclip.platform.hotkeys import Hotkey
 from verdiclip.platform.keyboard_hook import KeyCapture
 from verdiclip.settings import (
+    MAX_DELAY_SECONDS,
     AppearanceSettings,
     CaptureDestination,
     CaptureSettings,
@@ -68,6 +69,7 @@ HOTKEY_FIELDS: Final = (
     ("fullscreen", "Full screen"),
     ("repeat", "Repeat last capture"),
     ("scrolling", "Scrolling area"),
+    ("delayed", "Delayed capture"),
 )
 THEME_LABELS: Final = {
     Theme.SYSTEM: "Match Windows",
@@ -98,6 +100,10 @@ HOTKEY_TIPS: Final = {
     "scrolling": (
         "Click a scrollable pane. VerdiClip scrolls it to the end and joins "
         "the pages into one tall image."
+    ),
+    "delayed": (
+        "Waits, then starts Universal capture, so you can open a menu or tooltip "
+        "first. Press again to cancel. Set the delay on the Capture tab."
     ),
 }
 FILENAME_TIP: Final = (
@@ -192,6 +198,7 @@ class SettingsDialog(QDialog):
         self._touch_controls = self._touch_box()
         self._magnifier = QCheckBox("Show a magnifier")
         self._notify = QCheckBox("Show a notification after saving or copying")
+        self._delay = self._delay_box()
         self._destination = QComboBox()
         self._destination.setAccessibleName("Open in the editor as")
         self._destination.addItem("New tab", CaptureDestination.TABS.value)
@@ -282,6 +289,7 @@ class SettingsDialog(QDialog):
                 show_magnifier=self._magnifier.isChecked(),
                 destination=CaptureDestination(self._destination.currentData()),
                 notify_on_delivery=self._notify.isChecked(),
+                delay_seconds=self._delay.value(),
             ),
             universal_capture=ClickGestures(
                 **{
@@ -523,11 +531,13 @@ class SettingsDialog(QDialog):
         )
         selecting, selecting_form = self._card("While selecting")
         selecting_form.addRow(self._magnifier)
+        delayed, delayed_form = self._card("Delayed capture")
+        delayed_form.addRow("Wait for", self._delay)
         after, after_form = self._card("After capturing")
         after_form.addRow(actions)
         after_form.addRow("Open in the editor as", self._destination)
         after_form.addRow(self._notify)
-        return self._stack(selecting, after)
+        return self._stack(selecting, delayed, after)
 
     @staticmethod
     def _stack(*cards: QWidget) -> QWidget:
@@ -774,6 +784,19 @@ class SettingsDialog(QDialog):
         self._quality.setEnabled(self._format.currentData() == ImageFormat.JPG.value)
 
     @staticmethod
+    def _delay_box() -> QSpinBox:
+        """Return the field for how long a delayed capture waits."""
+        box = QSpinBox()
+        box.setAccessibleName("Delayed capture waits for")
+        box.setRange(1, MAX_DELAY_SECONDS)
+        box.setSuffix(" s")
+        box.setToolTip(
+            "How long the Delayed capture hotkey waits. The tray menu also "
+            "offers 3, 5 and 10 seconds."
+        )
+        return box
+
+    @staticmethod
     def _touch_box() -> QComboBox:
         """Return the chooser for controls sized for a finger."""
         box = QComboBox()
@@ -822,6 +845,7 @@ class SettingsDialog(QDialog):
         )
         self._magnifier.setChecked(settings.capture.show_magnifier)
         self._notify.setChecked(settings.capture.notify_on_delivery)
+        self._delay.setValue(settings.capture.delay_seconds)
         self._destination.setCurrentIndex(
             self._destination.findData(settings.capture.destination.value)
         )
@@ -866,7 +890,9 @@ class SettingsDialog(QDialog):
         changes += [box.toggled for box in self.findChildren(QCheckBox)]
         changes += [box.currentIndexChanged for box in self.findChildren(QComboBox)]
         changes += [edit.textChanged for edit in self.findChildren(QLineEdit)]
-        changes += [box.valueChanged for box in (self._quality, self._font_size)]
+        changes += [
+            box.valueChanged for box in (self._quality, self._font_size, self._delay)
+        ]
         changes.append(self._width.valueChanged)
         for signal in changes:
             signal.connect(self._update_apply)
