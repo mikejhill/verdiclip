@@ -43,15 +43,18 @@ from verdiclip.document.annotations import (
     LabeledBox,
     ObfuscateShape,
     TextNote,
+    Turnable,
 )
 from verdiclip.editor.chrome import ChromeStyle
+from verdiclip.editor.icons import cached_pixmap
 from verdiclip.editor.inline_editors import InlineEditors
+from verdiclip.editor.rotation_grip import GripPlace
 from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.editor.tools import CursorKind, Pointer, Tool
 from verdiclip.editor.touch import CanvasTouch
 from verdiclip.geometry import Point, Rect
 from verdiclip.platform.touch_keyboard import touch_keyboard
-from verdiclip.render.renderer import Renderer
+from verdiclip.render.renderer import QtConvert, Renderer
 from verdiclip.touch.action_bar import ActionBar, BarAction
 from verdiclip.touch.contact import TOUCH_HANDLE_PX, TOUCH_SETTLE_MS, from_finger
 
@@ -87,6 +90,7 @@ def nearest(value: float) -> int:
 
 HIT_TOLERANCE_PX: Final = 5.0
 HANDLE_SIZE_PX: Final = 8.0
+GRIP_SIZE_PX: Final = 18.0
 KEYBOARD_POLL_MS: Final = 200
 KEYBOARD_GAP: Final = 12
 TOUCH_TOLERANCE_PX: Final = 10.0  # Handles reach twice this: a 40 px target
@@ -109,6 +113,49 @@ CURSORS: Final[dict[CursorKind, Qt.CursorShape]] = {
     CursorKind.RESIZE_FDIAG: Qt.CursorShape.SizeFDiagCursor,
     CursorKind.RESIZE_BDIAG: Qt.CursorShape.SizeBDiagCursor,
 }
+
+
+class TurnArrow:
+    """The arrow bent round in a circle on the rotation grip and its cursor."""
+
+    SIZE: Final = 24
+
+    @staticmethod
+    def draw(painter: QPainter, center: QPointF, radius: float, pen: QPen) -> None:
+        """Draw most of a circle, clockwise, ending in an arrowhead."""
+        circle = QRectF(
+            center.x() - radius, center.y() - radius, 2 * radius, 2 * radius
+        )
+        painter.setPen(pen)
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        path = QPainterPath()
+        path.arcMoveTo(circle, 40)
+        path.arcTo(circle, 40, 280)  # Qt counts angles counterclockwise
+        painter.drawPath(path)
+        tip = path.pointAtPercent(0)
+        barb = radius * 0.9
+        painter.drawPolyline([tip + QPointF(0, -barb), tip, tip + QPointF(-barb, 0)])
+
+    @staticmethod
+    def cursor() -> QCursor:
+        """Return the pointer shown over the grip, outlined to show on any image."""
+
+        def draw(painter: QPainter) -> None:
+            middle = QPointF(TurnArrow.SIZE / 2, TurnArrow.SIZE / 2)
+            for color, width in (
+                (Qt.GlobalColor.white, 4.5),
+                (Qt.GlobalColor.black, 2),
+            ):
+                TurnArrow.draw(painter, middle, 7, QPen(QColor(color), width))
+
+        return QCursor(cached_pixmap("cursor-turn", TurnArrow.SIZE, draw))
+
+
+def cursor_for(kind: CursorKind) -> QCursor:
+    """Return the Qt cursor for what a tool asks for."""
+    if kind is CursorKind.ROTATE:
+        return TurnArrow.cursor()
+    return QCursor(CURSORS[kind])
 
 
 class CanvasView(QAbstractScrollArea):
@@ -235,7 +282,7 @@ class CanvasView(QAbstractScrollArea):
         self._tool = tool
         if previous is not None and previous is not tool:
             self._session.selection.clear()
-        self.viewport().setCursor(CURSORS[tool.cursor(Pointer(Point(-1e9, -1e9)))])
+        self.viewport().setCursor(cursor_for(tool.cursor(Pointer(Point(-1e9, -1e9)))))
         self.refresh()
 
     # Coordinates
@@ -476,7 +523,11 @@ class CanvasView(QAbstractScrollArea):
         for annotation in annotations:
             if annotation.id != editing:
                 shown.append(annotation)
-            elif isinstance(annotation, LabeledBox):
+                continue
+            if isinstance(annotation, Turnable):
+                # Typing is level, so its box is too until the text is done
+                annotation = annotation.with_angle(0)  # noqa: PLW2901
+            if isinstance(annotation, LabeledBox):
                 shown.append(annotation.with_text(""))
             elif isinstance(annotation, TextNote) and not annotation.auto_fit:
                 shown.append(annotation.with_text("", annotation.rect))
@@ -492,13 +543,13 @@ class CanvasView(QAbstractScrollArea):
         for annotation in preview:
             if isinstance(annotation, ObfuscateShape):
                 self._paint_outline(painter, annotation)
-        selected = self._session.selected()
+        selected = [self._leveled(a) for a in self._session.selected()]
         for annotation in selected:
             # A lone line or arrow is clearer with just its endpoint handles
             if len(selected) == 1 and HandleRole.START in annotation.handles():
                 continue
             self._paint_outline(painter, annotation)
-        if len(selected) == 1:
+        if len(selected) == 1 and not self._turned_while_typing(selected[0].id):
             self._paint_handles(painter, selected[0])
 
     def _paint_frame(self, painter: QPainter, frame: Rect) -> None:
@@ -544,7 +595,35 @@ class CanvasView(QAbstractScrollArea):
 
     def _paint_outline(self, painter: QPainter, annotation: Annotation) -> None:
         """Paint a dashed selection outline around ``annotation``."""
-        self._dash(painter, self.rect_to_view(annotation.bounds).adjusted(-2, -2, 2, 2))
+        if not isinstance(annotation, Turnable) or annotation.angle == 0:
+            area = self.rect_to_view(annotation.bounds)
+            self._dash(painter, area.adjusted(-2, -2, 2, 2))
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        center = QtConvert.to_point(self.to_view(annotation.frame.center))
+        Renderer.turn(painter, center, annotation.angle)
+        area = self.rect_to_view(annotation.upright_bounds)
+        self._dash(painter, area.adjusted(-2, -2, 2, 2))
+        painter.restore()
+
+    def _leveled(self, annotation: Annotation) -> Annotation:
+        """Return ``annotation``, level while its text is being typed."""
+        if self._turned_while_typing(annotation.id) and isinstance(
+            annotation, Turnable
+        ):
+            return annotation.with_angle(0)
+        return annotation
+
+    def _turned_while_typing(self, annotation_id: str) -> bool:
+        """Return True for a turned annotation whose text is being typed.
+
+        It shows level then, so its handles aren't where they will be.
+        """
+        if self._editors.editing_id != annotation_id:
+            return False
+        found = self._session.document.find(annotation_id)
+        return isinstance(found, Turnable) and found.angle != 0
 
     @staticmethod
     def _dash(painter: QPainter, rect: QRectF) -> None:
@@ -563,10 +642,34 @@ class CanvasView(QAbstractScrollArea):
         painter.setBrush(QBrush(Qt.GlobalColor.white))
         size = TOUCH_HANDLE_PX if self._touched else HANDLE_SIZE_PX
         half = size / 2
+        self._paint_grip(painter, annotation)
         for pos in annotation.handles().values():
             center = self.to_view(pos)
             painter.drawEllipse(center, half, half)
         painter.restore()
+
+    def _paint_grip(self, painter: QPainter, annotation: Annotation) -> None:
+        """Paint the grip that turns ``annotation``, on a stem from its outline."""
+        handles = self._tool.handles if self._tool is not None else None
+        if handles is None or not isinstance(annotation, Turnable):
+            return
+        scale = 1 / self._zoom
+        place = handles.turning or GripPlace.choose(annotation, scale, self._view())
+        edge, grip = (self.to_view(p) for p in place.points(annotation, scale))
+        painter.drawLine(edge, grip)
+        size = max(GRIP_SIZE_PX, TOUCH_HANDLE_PX if self._touched else 0)
+        painter.drawEllipse(grip, size / 2, size / 2)
+        painter.save()
+        TurnArrow.draw(painter, grip, size / 4, QPen(MARK, 1.5))
+        painter.restore()
+
+    def _view(self) -> Rect:
+        """Return the part of the image plane the viewport shows."""
+        size = self.viewport().size()
+        return Rect.from_points(
+            self.to_image(QPointF(0, 0)),
+            self.to_image(QPointF(size.width(), size.height())),
+        )
 
     @staticmethod
     def _checker_brush() -> QBrush:
@@ -589,6 +692,8 @@ class CanvasView(QAbstractScrollArea):
             shift=bool(mods & Qt.KeyboardModifier.ShiftModifier),
             ctrl=bool(mods & Qt.KeyboardModifier.ControlModifier),
             tolerance=self.tolerance,
+            scale=1 / self._zoom,
+            view=self._view(),
         )
 
     @override
@@ -635,9 +740,9 @@ class CanvasView(QAbstractScrollArea):
             self.refresh()
         else:
             cursor = (
-                Qt.CursorShape.OpenHandCursor
+                QCursor(Qt.CursorShape.OpenHandCursor)
                 if self._space_held
-                else CURSORS[self._tool.cursor(pointer)]
+                else cursor_for(self._tool.cursor(pointer))
             )
             self.viewport().setCursor(cursor)
 
@@ -747,7 +852,13 @@ class CanvasView(QAbstractScrollArea):
         """Build a Pointer from a finger's position."""
         at = self.to_image(pos)
         self.cursor_moved.emit(at)
-        return Pointer(pos=at, tolerance=self._reach(touch=True), touch=True)
+        return Pointer(
+            pos=at,
+            tolerance=self._reach(touch=True),
+            touch=True,
+            scale=1 / self._zoom,
+            view=self._view(),
+        )
 
     @property
     def finger_draws(self) -> bool:

@@ -206,7 +206,10 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 | UX-SEL-01 | Click an annotation with Select | It is selected and shows handles; the style bar shows its style. |
 | UX-SEL-02 | Drag on empty canvas with Select | A rubber band selects every annotation it intersects. `Shift+click` toggles membership. `Ctrl+A` selects all. |
 | UX-SEL-03 | Drag a selected annotation | All selected annotations move together; one undo step. |
-| UX-SEL-04 | Drag a handle | Rect-like shapes resize from that edge/corner; line/arrow endpoints move independently; counters keep a 1:1 aspect. Hovering a handle shows the matching resize cursor. |
+| UX-SEL-04 | Drag a handle | Rect-like shapes resize from that edge/corner; line/arrow endpoints move independently; counters keep a 1:1 aspect. Hovering a handle shows the matching resize cursor, also on a turned annotation, which resizes along its own sides. |
+| UX-SEL-13 | Drag a handle, `Shift` held | The annotation keeps its current proportions. A corner drag leaves the opposite corner in place; an edge drag leaves the middle of the opposite edge in place. |
+| UX-SEL-14 | Drag the round grip beside a single selected annotation | It turns freely about its center, following the pointer; `Shift` snaps to 15° steps, and a finger settles on quarter turns. One undo step. The grip stands above the annotation, or on the first side where it can be seen; one that fills the view has its grip inside. Lines and arrows have no grip: their ends turn them. Text, labels, and numbers turn too, shadows still fall down and to the right, and obfuscation still pixelates whatever is beneath. Turning survives copy/paste, undo, and export. |
+| UX-SEL-15 | Type in a turned text box, label, or counter | It shows level while typing and turns back when the text is done. Text that grows keeps its top-left corner where it was. |
 | UX-SEL-05 | Arrow keys with a selection | Nudge 1 px (10 px with `Ctrl`). Consecutive nudges of the same selection coalesce into one undo step. |
 | UX-SEL-06 | `Delete` / `Backspace` with a selection (not editing text) | Selected annotations are removed (undoable). |
 | UX-SEL-12 | Choose a tool, or select something | The style bar shows only the options that apply, as icons without text labels; each says what it sets in a tooltip. Changing the tool deselects, so its options show at once, never those of the item selected before. With the Select tool and nothing selected it shows no options, only the image commands. Color menus list colors by name. |
@@ -220,8 +223,8 @@ so it can be adjusted immediately; the tool stays active for the next mark.
 
 | ID | Given / When | Then |
 | --- | --- | --- |
-| UX-IMG-01 | `Ctrl+R` / `Ctrl+Shift+R`, or Image → Rotate right / left | The image turns a quarter turn; every annotation and the crop turn with it, text stays upright, the selection is kept, and an open label editor is committed first. The canvas shows the new pixels immediately and the status bar shows the new size. One undo step restores the exact previous state. |
-| UX-IMG-02 | `Ctrl+Shift+H` / `Ctrl+Shift+V`, Image → Flip, or the toolbar's Image button | The image mirrors with annotations (arrowheads stay at their ends). The toolbar Image button opens a menu listing rotate, flip, and resize with their shortcuts in one click. |
+| UX-IMG-01 | `Ctrl+R` / `Ctrl+Shift+R`, or Image → Rotate right / left | The image turns a quarter turn; every annotation and the crop turn with it, level text stays level and turned text keeps its angle, the selection is kept, and an open label editor is committed first. The canvas shows the new pixels immediately and the status bar shows the new size. One undo step restores the exact previous state. |
+| UX-IMG-02 | `Ctrl+Shift+H` / `Ctrl+Shift+V`, Image → Flip, or the toolbar's Image button | The image mirrors with annotations (arrowheads stay at their ends; a turned annotation leans the other way, its text still readable). The toolbar Image button opens a menu listing rotate, flip, and resize with their shortcuts in one click. |
 | UX-IMG-03 | `Ctrl+Alt+I` or Image → Resize… | A dialog opens at the visible (cropped) size with the width selected. Width, height, and percent stay in step while "Keep aspect ratio" is ticked (the default); unticking lets the sides differ, and ticking again re-links the height. OK scales the visible area to exactly that size, scaling stroke widths, fonts, and counters with it; Cancel, or OK with the size unchanged, does nothing. |
 
 ## Delivery

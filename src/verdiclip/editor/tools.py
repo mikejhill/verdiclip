@@ -24,9 +24,11 @@ from verdiclip.document.annotations import (
     ObfuscateShape,
     RectangleShape,
     TextNote,
+    Turnable,
 )
 from verdiclip.document.commands import AddAnnotations, ReplaceAnnotations, SetCrop
 from verdiclip.document.style import Style
+from verdiclip.editor.rotation_grip import GripPlace, Turn
 from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.geometry import Point, Rect
 
@@ -58,6 +60,7 @@ class CursorKind(StrEnum):
     RESIZE_V = "resize_v"
     RESIZE_FDIAG = "resize_fdiag"
     RESIZE_BDIAG = "resize_bdiag"
+    ROTATE = "rotate"
 
 
 HANDLE_CURSORS: Final[dict[HandleRole, CursorKind]] = {
@@ -71,14 +74,33 @@ HANDLE_CURSORS: Final[dict[HandleRole, CursorKind]] = {
     HandleRole.RIGHT: CursorKind.RESIZE_H,
     HandleRole.START: CursorKind.CROSS,
     HandleRole.END: CursorKind.CROSS,
+    HandleRole.ROTATE: CursorKind.ROTATE,
 }
+# The resize cursors in the order they come as a handle turns clockwise
+RESIZE_CURSORS: Final = (
+    CursorKind.RESIZE_H,
+    CursorKind.RESIZE_FDIAG,
+    CursorKind.RESIZE_V,
+    CursorKind.RESIZE_BDIAG,
+)
+
+
+def handle_cursor(target: Annotation, role: HandleRole) -> CursorKind:
+    """Return the cursor for a handle, pointing the way it moves on screen."""
+    cursor = HANDLE_CURSORS[role]
+    if cursor not in RESIZE_CURSORS or not isinstance(target, Turnable):
+        return cursor
+    eighths = RESIZE_CURSORS.index(cursor) + round(target.angle / 45)
+    return RESIZE_CURSORS[eighths % len(RESIZE_CURSORS)]
 
 
 @dataclass(frozen=True, slots=True)
 class Pointer:
     """A pointer event in image coordinates.
 
-    ``tolerance`` is the hit radius in image pixels (screen pixels / zoom).
+    ``tolerance`` is the hit radius in image pixels (screen pixels / zoom),
+    ``scale`` the image pixels per screen pixel, and ``view`` the part of the
+    image plane on screen (None if unknown).
     """
 
     pos: Point
@@ -86,6 +108,8 @@ class Pointer:
     ctrl: bool = False
     tolerance: float = 4.0
     touch: bool = False
+    scale: float = 1.0
+    view: Rect | None = None
 
 
 class ToolHost(Protocol):
@@ -110,7 +134,7 @@ class ToolHost(Protocol):
 
 
 class HandleDrag:
-    """Shared gesture: drag one handle of the single selected annotation."""
+    """Shared gesture: resize or turn the single selected annotation."""
 
     def __init__(self, session: EditorSession) -> None:
         self._session = session
@@ -118,6 +142,12 @@ class HandleDrag:
         self._role: HandleRole | None = None
         self._offset = Point(0, 0)
         self._key = ""
+        self._turn: Turn | None = None
+
+    @property
+    def turning(self) -> GripPlace | None:
+        """Return where the grip being dragged stands, if one is."""
+        return self._turn.place if self._turn is not None else None
 
     @property
     def active(self) -> bool:
@@ -130,6 +160,10 @@ class HandleDrag:
         if len(selected) != 1:
             return None
         handles = selected[0].handles()
+        if isinstance(selected[0], Turnable):
+            place = GripPlace.choose(selected[0], pointer.scale, pointer.view)
+            _, grip = place.points(selected[0], pointer.scale)
+            handles[HandleRole.ROTATE] = grip
         if not handles or (pointer.touch and self._in_middle(selected[0], pointer)):
             return None
         role = min(handles, key=lambda r: handles[r].distance_to(pointer.pos))
@@ -144,10 +178,12 @@ class HandleDrag:
         A finger's reach around the handles would otherwise cover a small shape,
         leaving nowhere to move it by.
         """
-        area = target.bounds
+        area, pos = target.bounds, pointer.pos
+        if isinstance(target, Turnable):
+            area, pos = target.upright_bounds, target.to_upright(pos)
         return (
-            abs(pointer.pos.x - area.center.x) <= area.width / 6
-            and abs(pointer.pos.y - area.center.y) <= area.height / 6
+            abs(pos.x - area.center.x) <= area.width / 6
+            and abs(pos.y - area.center.y) <= area.height / 6
         )
 
     def begin(self, pointer: Pointer) -> bool:
@@ -156,6 +192,11 @@ class HandleDrag:
         if hit is None:
             return False
         self._target, self._role = hit
+        if self._role is HandleRole.ROTATE and isinstance(self._target, Turnable):
+            place = GripPlace.choose(self._target, pointer.scale, pointer.view)
+            self._turn = Turn(self._target, pointer.pos, place)
+            self._key = GestureKeys.next("turn")
+            return True
         # A finger covers the handle, so it is held where it was touched
         grabbed = self._target.handles()[self._role]
         self._offset = grabbed - pointer.pos if pointer.touch else Point(0, 0)
@@ -163,25 +204,33 @@ class HandleDrag:
         return True
 
     def update(self, pointer: Pointer) -> None:
-        """Move the handle to the pointer."""
+        """Move the handle to the pointer, or turn the annotation toward it."""
         if self._target is None or self._role is None:
             return
         current = self._session.document.find(self._target.id)
         if current is None:
             self.end()
             return
-        moved = self._target.with_handle_moved(
-            self._role, pointer.pos + self._offset, constrain=pointer.shift
-        )
+        if self._turn is not None:
+            name = "Rotate"
+            moved: Annotation = self._turn.to(
+                pointer.pos, snap=pointer.shift, touch=pointer.touch
+            )
+        else:
+            name = "Resize"
+            moved = self._target.with_handle_moved(
+                self._role, pointer.pos + self._offset, constrain=pointer.shift
+            )
         if moved != current:
             self._session.history.execute(
-                ReplaceAnnotations([current], [moved], "Resize", merge_key=self._key)
+                ReplaceAnnotations([current], [moved], name, merge_key=self._key)
             )
 
     def end(self) -> None:
         """Finish the gesture."""
         self._target = None
         self._role = None
+        self._turn = None
 
 
 class Tool(ABC):
@@ -197,6 +246,11 @@ class Tool(ABC):
     def __init__(self, session: EditorSession, host: ToolHost) -> None:
         self._session = session
         self._host = host
+
+    @property
+    def handles(self) -> HandleDrag | None:
+        """Return what drags the selection's handles, if this tool lets you."""
+        return None
 
     @property
     def style(self) -> Style:
@@ -246,7 +300,8 @@ class Tool(ABC):
                 (
                     a
                     for a in reversed(doc.visible_annotations)
-                    if isinstance(a, LabeledBox) and a.rect.contains(pointer.pos)
+                    if isinstance(a, LabeledBox)
+                    and a.rect.contains(a.to_upright(pointer.pos))
                 ),
                 None,
             )
@@ -300,7 +355,10 @@ class SelectTool(Tool):
     tool_id = ToolId.SELECT
     label = "Select"
     shortcut = "V"
-    hint = "Click to select, drag to move, Shift+click to add, drag to box-select"
+    hint = (
+        "Click to select, drag to move, Shift+click to add, drag to box-select;"
+        " Shift keeps proportions while resizing"
+    )
 
     def __init__(self, session: EditorSession, host: ToolHost) -> None:
         super().__init__(session, host)
@@ -311,6 +369,12 @@ class SelectTool(Tool):
         self._band_origin: Point | None = None
         self._band: Rect | None = None
         self._band_additive = False
+
+    @property
+    @override
+    def handles(self) -> HandleDrag:
+        """Return the gesture for the selection's handles."""
+        return self._handles
 
     @property
     @override
@@ -374,7 +438,7 @@ class SelectTool(Tool):
         """Show resize cursors over handles and a move cursor over annotations."""
         handle = self._handles.handle_at(pointer)
         if handle is not None:
-            return HANDLE_CURSORS[handle[1]]
+            return handle_cursor(*handle)
         hit = self._session.document.annotation_at(pointer.pos, pointer.tolerance)
         return CursorKind.MOVE if hit is not None else CursorKind.ARROW
 
@@ -435,6 +499,12 @@ class DrawingTool(Tool):
 
     @property
     @override
+    def handles(self) -> HandleDrag:
+        """Return the gesture for the selection's handles."""
+        return self._handles
+
+    @property
+    @override
     def preview(self) -> tuple[Annotation, ...]:
         """Return the annotation being drawn."""
         return (self._preview,) if self._preview is not None else ()
@@ -489,7 +559,7 @@ class DrawingTool(Tool):
     def cursor(self, pointer: Pointer) -> CursorKind:
         """Show resize cursors over handles of the selection, else a crosshair."""
         handle = self._handles.handle_at(pointer)
-        return HANDLE_CURSORS[handle[1]] if handle is not None else CursorKind.CROSS
+        return handle_cursor(*handle) if handle is not None else CursorKind.CROSS
 
     @override
     def cancel(self) -> bool:
@@ -696,6 +766,12 @@ class TextTool(Tool):
 
     @property
     @override
+    def handles(self) -> HandleDrag:
+        """Return the gesture for the selection's handles."""
+        return self._handles
+
+    @property
+    @override
     def frame(self) -> Rect | None:
         """Return the box being dragged out."""
         return self._frame
@@ -741,7 +817,7 @@ class TextTool(Tool):
     def cursor(self, pointer: Pointer) -> CursorKind:
         """Show resize cursors over handles of the selection, else a text cursor."""
         handle = self._handles.handle_at(pointer)
-        return HANDLE_CURSORS[handle[1]] if handle is not None else CursorKind.IBEAM
+        return handle_cursor(*handle) if handle is not None else CursorKind.IBEAM
 
     @override
     def cancel(self) -> bool:

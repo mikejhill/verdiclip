@@ -23,6 +23,7 @@ type JsonValue = (
 type JsonObject = dict[str, JsonValue]
 
 MIN_COUNTER_RADIUS: Final = 8
+HALF_TURN: Final = 180.0
 # The least size a counter is drawn at, whose number is still readable
 MIN_DRAWN_COUNTER_RADIUS: Final = 6.0
 
@@ -55,6 +56,7 @@ class HandleRole(StrEnum):
     LEFT = "left"
     START = "start"
     END = "end"
+    ROTATE = "rotate"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -160,11 +162,32 @@ class Geometry:
             top = point.y
         if role in (HandleRole.BOTTOM_LEFT, HandleRole.BOTTOM, HandleRole.BOTTOM_RIGHT):
             bottom = point.y
-        resized = Rect.from_points(Point(left, top), Point(right, bottom))
-        if constrain and role in Geometry.CORNERS:
-            anchor = Geometry.opposite_corner(rect, role)
-            return Geometry.square_from(anchor, point)
-        return resized
+        if constrain and not rect.is_empty:
+            return Geometry._in_proportion(rect, role, point)
+        return Rect.from_points(Point(left, top), Point(right, bottom))
+
+    @staticmethod
+    def _in_proportion(rect: Rect, role: HandleRole, point: Point) -> Rect:
+        """Return ``rect`` scaled by dragging ``role`` to ``point``.
+
+        The opposite corner stays, or for an edge the middle of the opposite one.
+        """
+        handles = Geometry.box_handles(rect)
+        anchor = handles[Geometry.OPPOSITE[role]]
+        grabbed = handles[role]
+        across = (point.x - anchor.x) / (grabbed.x - anchor.x or math.inf)
+        down = (point.y - anchor.y) / (grabbed.y - anchor.y or math.inf)
+        scale = max(abs(across), abs(down))
+        width, height = rect.width * scale, rect.height * scale
+        # Dragging past the anchor puts the box on its other side
+        toward = Point(
+            math.copysign(1, across) * (grabbed.x - anchor.x) / rect.width,
+            math.copysign(1, down) * (grabbed.y - anchor.y) / rect.height,
+        )
+        center = Point(
+            anchor.x + toward.x * width / 2, anchor.y + toward.y * height / 2
+        )
+        return Rect(center.x - width / 2, center.y - height / 2, width, height)
 
     CORNERS: ClassVar[frozenset[HandleRole]] = frozenset(
         {
@@ -175,16 +198,16 @@ class Geometry:
         }
     )
 
-    @staticmethod
-    def opposite_corner(rect: Rect, role: HandleRole) -> Point:
-        """Return the corner diagonally opposite ``role``."""
-        opposite = {
-            HandleRole.TOP_LEFT: rect.bottom_right,
-            HandleRole.TOP_RIGHT: Point(rect.left, rect.bottom),
-            HandleRole.BOTTOM_LEFT: Point(rect.right, rect.top),
-            HandleRole.BOTTOM_RIGHT: rect.top_left,
-        }
-        return opposite[role]
+    OPPOSITE: ClassVar[dict[HandleRole, HandleRole]] = {
+        HandleRole.TOP_LEFT: HandleRole.BOTTOM_RIGHT,
+        HandleRole.TOP: HandleRole.BOTTOM,
+        HandleRole.TOP_RIGHT: HandleRole.BOTTOM_LEFT,
+        HandleRole.RIGHT: HandleRole.LEFT,
+        HandleRole.BOTTOM_RIGHT: HandleRole.TOP_LEFT,
+        HandleRole.BOTTOM: HandleRole.TOP,
+        HandleRole.BOTTOM_LEFT: HandleRole.TOP_RIGHT,
+        HandleRole.LEFT: HandleRole.RIGHT,
+    }
 
     @staticmethod
     def square_from(anchor: Point, point: Point) -> Rect:
@@ -194,24 +217,169 @@ class Geometry:
         y = anchor.y - size if point.y < anchor.y else anchor.y
         return Rect(x, y, size, size)
 
+    @staticmethod
+    def map_turned(rect: Rect, angle: float, transform: Affine) -> tuple[Rect, float]:
+        """Return the box and angle of ``rect``, turned by ``angle``, once mapped.
+
+        A quarter turn swaps the sides and keeps the angle, so a label inside
+        reads the same way up. Stretching a turned box would skew it; it stays a
+        box with the sides' new lengths and the top edge's new direction.
+        """
+        if angle == 0:
+            return transform.map_rect(rect), 0.0
+        top, side = math.radians(angle), math.radians(angle + 90)
+        along = transform.map_vector(Point(math.cos(top), math.sin(top)))
+        down = transform.map_vector(Point(math.cos(side), math.sin(side)))
+        width = rect.width * math.hypot(along.x, along.y)
+        height = rect.height * math.hypot(down.x, down.y)
+        direction = math.degrees(math.atan2(along.y, along.x))
+        if abs(transform.b) > abs(transform.a):
+            width, height = height, width
+            direction += 90
+        kept = transform.keep_angle(angle)
+        # Of the two ways a box can face along one direction, the nearer one
+        turned = kept + math.remainder(direction - kept, 180)
+        center = transform.map(rect.center)
+        return (
+            Rect(center.x - width / 2, center.y - height / 2, width, height),
+            Turnable.normalized(turned),
+        )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Turnable(Annotation):
+    """An annotation that can be turned to any angle.
+
+    Its geometry is kept upright; ``angle`` turns it, in degrees clockwise,
+    about the center of ``frame``. Subclasses describe only the upright shape,
+    and the renderer turns the painter before drawing it.
+    """
+
+    angle: float = 0.0
+
+    @property
+    @abstractmethod
+    def frame(self) -> Rect:
+        """Return the upright box whose center the annotation turns about."""
+
+    @property
+    @abstractmethod
+    def upright_bounds(self) -> Rect:
+        """Return the bounds before turning: the stroke included, not a shadow."""
+
+    @abstractmethod
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
+        """Return True if ``point`` is on the annotation before turning."""
+
+    @abstractmethod
+    def upright_handles(self) -> dict[HandleRole, Point]:
+        """Return the handle positions before turning."""
+
+    @abstractmethod
+    def resized_upright(
+        self, role: HandleRole, point: Point, *, constrain: bool
+    ) -> Self:
+        """Return a copy with ``role`` dragged to ``point``, both before turning.
+
+        ``constrain`` keeps the proportions.
+        """
+
+    @staticmethod
+    def normalized(angle: float) -> float:
+        """Return ``angle`` within half a turn either way, to a tenth of a degree.
+
+        Raises:
+            ValueError: If ``angle`` is not a finite number.
+        """
+        if not math.isfinite(angle):
+            msg = f"An angle must be finite, got {angle}"
+            raise ValueError(msg)
+        turned = round(math.remainder(angle, 360), 1)
+        return HALF_TURN if turned == -HALF_TURN else turned + 0.0  # Never -0.0
+
+    def with_angle(self, angle: float) -> Self:
+        """Return a copy turned to ``angle`` degrees clockwise from upright."""
+        return replace(self, angle=self.normalized(angle))
+
+    def turned(self, point: Point) -> Point:
+        """Return where ``point`` of the upright shape is once turned."""
+        if self.angle == 0:
+            return point
+        return point.turned_about(self.frame.center, self.angle)
+
+    def to_upright(self, point: Point) -> Point:
+        """Return the point of the upright shape that is shown at ``point``."""
+        if self.angle == 0:
+            return point
+        return point.turned_about(self.frame.center, -self.angle)
+
+    @override
+    @property
+    def bounds(self) -> Rect:
+        """Return the turned shape's bounds."""
+        return self.turned_bounds()
+
+    def turned_bounds(self) -> Rect:
+        """Return the bounds of ``upright_bounds`` once turned."""
+        area = self.upright_bounds
+        if self.angle == 0:
+            return area
+        return Rect.bounding([self.turned(p) for p in area.corners])
+
+    @override
+    def hit_test(self, point: Point, tolerance: float) -> bool:
+        """Return True if ``point`` is on the turned shape."""
+        return self.hits_upright(self.to_upright(point), tolerance)
+
+    @override
+    def handles(self) -> dict[HandleRole, Point]:
+        """Return the handle positions on the turned shape."""
+        return {r: self.turned(p) for r, p in self.upright_handles().items()}
+
+    @override
+    def with_handle_moved(
+        self, role: HandleRole, point: Point, *, constrain: bool
+    ) -> Self:
+        """Return a copy resized along its own sides."""
+        resized = self.resized_upright(
+            role, self.to_upright(point), constrain=constrain
+        )
+        return resized.settled(self)
+
+    def settled(self, before: Turnable) -> Self:
+        """Return this changed copy of ``before`` without the jump in place.
+
+        A new size moves the center everything turns about. Shifting the shape
+        to match keeps each part that did not change where it was shown.
+        """
+        center = self.frame.center
+        drift = before.turned(center) - center
+        return self if drift == Point(0, 0) else self.translated(drift)
+
 
 # Box-shaped annotations
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class BoxAnnotation(Annotation):
-    """An annotation defined by an axis-aligned rectangle."""
+class BoxAnnotation(Turnable):
+    """An annotation defined by a rectangle."""
 
     rect: Rect
 
     @override
     @property
-    def bounds(self) -> Rect:
+    def frame(self) -> Rect:
+        """Return the rectangle."""
+        return self.rect
+
+    @override
+    @property
+    def upright_bounds(self) -> Rect:
         """Return the rectangle grown by half the stroke."""
         return self.rect.adjusted(self.style.width / 2)
 
     @override
-    def hit_test(self, point: Point, tolerance: float) -> bool:
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
         """Return True inside the area (box annotations are solid targets)."""
         return self.rect.adjusted(tolerance).contains(point)
 
@@ -222,16 +390,17 @@ class BoxAnnotation(Annotation):
 
     @override
     def mapped(self, transform: Affine) -> Self:
-        """Return a copy with the rectangle mapped."""
-        return replace(self, rect=transform.map_rect(self.rect))
+        """Return a copy with the rectangle and its angle mapped."""
+        rect, angle = Geometry.map_turned(self.rect, self.angle, transform)
+        return replace(self, rect=rect, angle=angle)
 
     @override
-    def handles(self) -> dict[HandleRole, Point]:
+    def upright_handles(self) -> dict[HandleRole, Point]:
         """Return the eight box handles."""
         return Geometry.box_handles(self.rect)
 
     @override
-    def with_handle_moved(
+    def resized_upright(
         self, role: HandleRole, point: Point, *, constrain: bool
     ) -> Self:
         """Return a copy resized from ``role``."""
@@ -298,11 +467,11 @@ class RectangleShape(LabeledBox):
     @override
     @property
     def bounds(self) -> Rect:
-        """Return the rectangle grown by half the stroke and its shadow."""
-        return self.style.shadowed(self.rect.adjusted(self.style.width / 2))
+        """Return the turned rectangle's bounds grown by its shadow."""
+        return self.style.shadowed(self.turned_bounds())
 
     @override
-    def hit_test(self, point: Point, tolerance: float) -> bool:
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
         """Return True on the outline, or anywhere inside when solid."""
         grow = self.style.width / 2 + tolerance
         if not self.rect.adjusted(grow).contains(point):
@@ -319,7 +488,7 @@ class EllipseShape(LabeledBox):
     kind: ClassVar[AnnotationKind] = AnnotationKind.ELLIPSE
 
     @override
-    def hit_test(self, point: Point, tolerance: float) -> bool:
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
         """Return True on the outline, or anywhere inside when solid."""
         grow = self.style.width / 2 + tolerance
         outer = self._normalized_distance(point, grow)
@@ -347,7 +516,7 @@ class HighlightShape(BoxAnnotation):
 
     @override
     @property
-    def bounds(self) -> Rect:
+    def upright_bounds(self) -> Rect:
         """Return the rectangle (highlights have no stroke)."""
         return self.rect
 
@@ -360,7 +529,7 @@ class ObfuscateShape(BoxAnnotation):
 
     @override
     @property
-    def bounds(self) -> Rect:
+    def upright_bounds(self) -> Rect:
         """Return the rectangle (obfuscation has no stroke)."""
         return self.rect
 
@@ -464,7 +633,7 @@ class ArrowShape(LineShape):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class FreehandShape(Annotation):
+class FreehandShape(Turnable):
     """A smooth pen stroke through a sequence of points."""
 
     kind: ClassVar[AnnotationKind] = AnnotationKind.FREEHAND
@@ -478,12 +647,18 @@ class FreehandShape(Annotation):
 
     @override
     @property
-    def bounds(self) -> Rect:
-        """Return the point bounds grown by the stroke."""
-        return Rect.bounding(list(self.points)).adjusted(self.style.width)
+    def frame(self) -> Rect:
+        """Return the box around the points."""
+        return Rect.bounding(list(self.points))
 
     @override
-    def hit_test(self, point: Point, tolerance: float) -> bool:
+    @property
+    def upright_bounds(self) -> Rect:
+        """Return the point bounds grown by the stroke."""
+        return self.frame.adjusted(self.style.width)
+
+    @override
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
         """Return True within reach of any segment."""
         reach = self.style.width / 2 + tolerance
         if len(self.points) == 1:
@@ -500,16 +675,21 @@ class FreehandShape(Annotation):
 
     @override
     def mapped(self, transform: Affine) -> Self:
-        """Return a copy with every point mapped."""
-        return replace(self, points=tuple(transform.map(p) for p in self.points))
+        """Return a copy with every point mapped from where it is shown."""
+        center = self.frame.center  # Once: it takes a pass over every point
+        points = tuple(
+            transform.map(p.turned_about(center, self.angle) if self.angle else p)
+            for p in self.points
+        )
+        return replace(self, points=points, angle=0.0)
 
     @override
-    def handles(self) -> dict[HandleRole, Point]:
-        """Return no handles; freehand strokes only move."""
+    def upright_handles(self) -> dict[HandleRole, Point]:
+        """Return no handles; freehand strokes only move and turn."""
         return {}
 
     @override
-    def with_handle_moved(
+    def resized_upright(
         self, role: HandleRole, point: Point, *, constrain: bool
     ) -> Self:
         """Return self; freehand strokes have no handles."""
@@ -567,7 +747,7 @@ def _spans_json(spans: tuple[TextSpan, ...]) -> JsonObject:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class TextNote(Annotation):
+class TextNote(Turnable):
     """Text in a box.
 
     When ``auto_fit`` is set the renderer sizes ``rect`` to the text whenever
@@ -592,21 +772,28 @@ class TextNote(Annotation):
 
     @override
     @property
-    def bounds(self) -> Rect:
-        """Return the text box, grown by half its outline and its shadow."""
-        return self.style.shadowed(self.box_bounds)
+    def frame(self) -> Rect:
+        """Return the text box."""
+        return self.rect
 
+    @override
     @property
-    def box_bounds(self) -> Rect:
+    def bounds(self) -> Rect:
+        """Return the turned text box's bounds grown by its shadow."""
+        return self.style.shadowed(self.turned_bounds())
+
+    @override
+    @property
+    def upright_bounds(self) -> Rect:
         """Return the drawn box: the rectangle plus the outer half of the outline."""
         if self.has_outline:
             return self.rect.adjusted(self.style.width / 2)
         return self.rect
 
     @override
-    def hit_test(self, point: Point, tolerance: float) -> bool:
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
         """Return True anywhere in the text box (not its shadow)."""
-        return self.box_bounds.adjusted(tolerance).contains(point)
+        return self.upright_bounds.adjusted(tolerance).contains(point)
 
     @override
     def translated(self, delta: Point) -> Self:
@@ -615,20 +802,23 @@ class TextNote(Annotation):
 
     @override
     def mapped(self, transform: Affine) -> Self:
-        """Return a copy centered on the mapped center; text stays upright."""
+        """Return a copy centered on the mapped center; text keeps its own angle.
+
+        Upright text then stays upright, and a mirror image leans the other way.
+        """
         center = transform.map(self.rect.center)
         width = self.rect.width * transform.scale
         height = self.rect.height * transform.scale
         rect = Rect(center.x - width / 2, center.y - height / 2, width, height)
-        return replace(self, rect=rect)
+        return replace(self, rect=rect, angle=transform.keep_angle(self.angle))
 
     @override
-    def handles(self) -> dict[HandleRole, Point]:
+    def upright_handles(self) -> dict[HandleRole, Point]:
         """Return the eight box handles; resizing fixes the box size."""
         return Geometry.box_handles(self.rect)
 
     @override
-    def with_handle_moved(
+    def resized_upright(
         self, role: HandleRole, point: Point, *, constrain: bool
     ) -> Self:
         """Return a fixed-size copy resized from ``role``."""
@@ -649,7 +839,7 @@ class TextNote(Annotation):
     def fitted(self, width: float, height: float) -> Self:
         """Return an auto-fit copy sized ``width`` x ``height`` at the same corner."""
         rect = Rect(self.rect.x, self.rect.y, width, height)
-        return replace(self, rect=rect, auto_fit=True)
+        return replace(self, rect=rect, auto_fit=True).settled(self)
 
     def with_auto_fit(self, *, on: bool) -> Self:
         """Return a copy that follows its text's size (``on``) or keeps its own."""
@@ -668,7 +858,7 @@ class TextNote(Annotation):
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class CounterMarker(Annotation):
+class CounterMarker(Turnable):
     """A filled circle with a centered label; fill is the circle, stroke the label."""
 
     kind: ClassVar[AnnotationKind] = AnnotationKind.COUNTER
@@ -689,12 +879,18 @@ class CounterMarker(Annotation):
 
     @override
     @property
-    def bounds(self) -> Rect:
+    def frame(self) -> Rect:
+        """Return the square around the circle."""
+        return self.rect
+
+    @override
+    @property
+    def upright_bounds(self) -> Rect:
         """Return the circle's bounding square."""
         return self.rect
 
     @override
-    def hit_test(self, point: Point, tolerance: float) -> bool:
+    def hits_upright(self, point: Point, tolerance: float) -> bool:
         """Return True inside the circle."""
         return point.distance_to(self.center) <= self.drawn_radius + tolerance
 
@@ -710,10 +906,11 @@ class CounterMarker(Annotation):
             self,
             center=transform.map(self.center),
             radius=self.radius * transform.scale,
+            angle=transform.keep_angle(self.angle),
         )
 
     @override
-    def handles(self) -> dict[HandleRole, Point]:
+    def upright_handles(self) -> dict[HandleRole, Point]:
         """Return the four corner handles."""
         return {
             role: pos
@@ -722,7 +919,7 @@ class CounterMarker(Annotation):
         }
 
     @override
-    def with_handle_moved(
+    def resized_upright(
         self, role: HandleRole, point: Point, *, constrain: bool
     ) -> Self:
         """Return a copy resized uniformly, keeping the center fixed."""

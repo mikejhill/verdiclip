@@ -113,6 +113,8 @@ annotation kinds (rects [x, y, w, h], points [x, y], image pixels):
   brush_highlight     points; fill is the color, width the brush
   obfuscate           rect (pixelates beneath: hide secrets)
   freehand            points [[x, y], ...]
+All but line and arrow take optional "angle": degrees clockwise about the
+center of the rect or points, which stay as if level.
 
 style (optional; omitted fields use the user's tool style): stroke, fill,
 outline (#rrggbb or #rrggbbaa; #00000000 is clear), width, font_family,
