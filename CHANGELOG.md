@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.25.0](https://github.com/mikejhill/verdiclip/compare/v1.24.0...v1.25.0) (2027-01-02)
+
+
+### Features
+
+* **recording:** record the screen with system audio and microphone ([2eecd08](https://github.com/mikejhill/verdiclip/commit/2eecd089086ccb0e23c4f4daa083cbc54d8bc097))
+
 ## [1.24.0](https://github.com/mikejhill/verdiclip/compare/v1.23.0...v1.24.0) (2027-01-02)
 
 
