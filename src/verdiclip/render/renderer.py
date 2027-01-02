@@ -31,6 +31,7 @@ from verdiclip.document.annotations import (
     ArrowShape,
     CounterMarker,
     EllipseShape,
+    EmojiMark,
     FreehandShape,
     HighlightShape,
     LabeledBox,
@@ -51,6 +52,7 @@ from verdiclip.document.style import (
     VAlign,
 )
 from verdiclip.geometry import Point, Rect
+from verdiclip.render.emoji import EmojiArt
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +194,7 @@ class Renderer:
 
     def __init__(self) -> None:
         self._pixelated: OrderedDict[tuple[int, ...], QImage] = OrderedDict()
+        self._emojis = EmojiArt()
 
     # Public API
 
@@ -275,7 +278,7 @@ class Renderer:
 
     # Dispatch
 
-    def _dispatch(
+    def _dispatch(  # noqa: C901 — one case per type
         self, painter: QPainter, image: QImage, annotation: Annotation
     ) -> None:
         """Route to the painter for the annotation's type."""
@@ -298,6 +301,10 @@ class Renderer:
                 self._paint_text(painter, annotation)
             case CounterMarker():
                 self._paint_counter(painter, annotation)
+            case EmojiMark():
+                self._emojis.paint(
+                    painter, QtConvert.rect(annotation.rect), annotation.emoji
+                )
             case _:
                 logger.warning("No painter for %s", type(annotation).__name__)
 

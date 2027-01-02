@@ -9,11 +9,13 @@ from enum import StrEnum
 from typing import ClassVar, Final, Protocol, override
 
 from verdiclip.document.annotations import (
+    MIN_EMOJI_SIZE,
     Annotation,
     ArrowShape,
     BoxAnnotation,
     CounterMarker,
     EllipseShape,
+    EmojiMark,
     FreehandShape,
     Geometry,
     HandleRole,
@@ -32,6 +34,7 @@ from verdiclip.editor.session import EditorSession, ToolId
 from verdiclip.geometry import Point, Rect
 
 MIN_DRAG: Final = 3.0
+EMOJI_SIZE: Final = 64.0  # Of a clicked emoji, until one has another size
 MIN_TEXT_BOX: Final = 8.0  # A smaller text drag counts as a click
 HANDLE_REACH: Final = 2.0  # Handles are grabbable at this multiple of the tolerance
 
@@ -660,6 +663,34 @@ class ObfuscateTool(BoxTool):
         return ObfuscateShape(rect=rect, style=self.style)
 
 
+class EmojiTool(DrawingTool):
+    """Place emojis: click for the last size used, drag for another."""
+
+    tool_id = ToolId.EMOJI
+    label = "Emoji"
+    shortcut = "S"
+    hint = "Click to place the emoji, or drag to size it; pick another in the bar"
+
+    @override
+    def build(self, origin: Point, pointer: Pointer) -> Annotation | None:
+        """Return an emoji spanning the drag, or around a click."""
+        rect = Geometry.square_from(origin, pointer.pos)
+        if rect.width < MIN_EMOJI_SIZE:
+            side = self._last_size
+            rect = Rect(origin.x - side / 2, origin.y - side / 2, side, side)
+        return EmojiMark(
+            rect=rect, emoji=self._session.emojis.current, style=self.style
+        )
+
+    @property
+    def _last_size(self) -> float:
+        """Return the size of the newest emoji in the image, or the usual one."""
+        for mark in reversed(self._session.document.annotations):
+            if isinstance(mark, EmojiMark):
+                return mark.rect.width
+        return EMOJI_SIZE
+
+
 class LineTool(DrawingTool):
     """Draw straight lines."""
 
@@ -933,4 +964,5 @@ TOOL_TYPES: Final[tuple[type[Tool], ...]] = (
     HighlightTool,
     ObfuscateTool,
     FreehandTool,
+    EmojiTool,
 )

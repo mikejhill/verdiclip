@@ -112,6 +112,7 @@ annotation kinds (rects [x, y, w, h], points [x, y], image pixels):
   highlight           rect (translucent marker)
   obfuscate           rect (pixelates beneath: hide secrets)
   freehand            points [[x, y], ...]
+  emoji               rect [x, y, width, height], emoji "👍"; never stretched
 All but line and arrow take optional "angle": degrees clockwise about the
 center of the rect or points, which stay as if level.
 

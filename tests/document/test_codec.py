@@ -9,6 +9,7 @@ from verdiclip.document.annotations import (
     ArrowShape,
     CounterMarker,
     EllipseShape,
+    EmojiMark,
     FreehandShape,
     HighlightShape,
     JsonObject,
@@ -38,6 +39,7 @@ class TestAnnotationCodec:
             LineShape(start=Point(1, 2), end=Point(3, 4)),
             ArrowShape(start=Point(1, 2), end=Point(3, 4)),
             FreehandShape(points=(Point(1, 2),)),
+            EmojiMark(rect=Rect(1, 2, 30, 30), emoji="👍"),
             TextNote(rect=Rect(1, 2, 30, 40), text="æ—¥æœ¬èªž\ntext"),
             TextNote(
                 rect=Rect(1, 2, 30, 40),
@@ -72,6 +74,7 @@ class TestAnnotationCodec:
             "line",
             "arrow",
             "freehand",
+            "emoji",
             "text",
             "fixed-text",
             "counter",
@@ -182,6 +185,15 @@ class TestAnnotationCodec:
 
         with pytest.raises(CodecError, match=r"Invalid style|must be"):
             codec.decode(data)
+
+    @pytest.mark.parametrize("text", ["", "hello", "👍 👍", "👍" * 33])
+    def test_invalid_emoji(self, text: str) -> None:
+        """Words are for text boxes."""
+        codec = AnnotationCodec()
+        data = codec.encode(EmojiMark(rect=Rect(0, 0, 9, 9), emoji="👍"))
+
+        with pytest.raises(CodecError, match="emoji"):
+            codec.decode(data | {"emoji": text})
 
     @pytest.mark.parametrize(
         "points",

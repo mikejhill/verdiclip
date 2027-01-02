@@ -12,6 +12,7 @@ from verdiclip.document.annotations import (
     BoxAnnotation,
     CounterMarker,
     EllipseShape,
+    EmojiMark,
     FreehandShape,
     Geometry,
     HandleRole,
@@ -22,7 +23,7 @@ from verdiclip.document.annotations import (
     TextNote,
 )
 from verdiclip.document.style import BLACK, RED, Style
-from verdiclip.geometry import Point, Rect
+from verdiclip.geometry import Affine, Point, Rect
 
 
 @pytest.fixture
@@ -383,3 +384,35 @@ class TestObfuscateShape:
         size = shape.block_size
 
         assert size == expected
+
+
+class TestEmojiMark:
+    """Emojis keep their proportions."""
+
+    @pytest.mark.parametrize(
+        ("role", "point", "expected"),
+        [
+            (HandleRole.BOTTOM_RIGHT, Point(50, 30), Rect(10, 10, 40, 40)),
+            (HandleRole.TOP_LEFT, Point(0, 5), Rect(0, 0, 30, 30)),
+            (HandleRole.BOTTOM_RIGHT, Point(12, 13), Rect(10, 10, 20, 20)),
+        ],
+        ids=["larger", "from-top-left", "too-small"],
+    )
+    @pytest.mark.parametrize("constrain", [True, False])
+    def test_resizes_from_the_opposite_corner(
+        self, role: HandleRole, point: Point, expected: Rect, *, constrain: bool
+    ) -> None:
+        """The opposite corner stays put, and it never gets too small to grab."""
+        mark = EmojiMark(rect=Rect(10, 10, 20, 20), emoji="👍")
+
+        assert mark.with_handle_moved(role, point, constrain=constrain).rect == expected
+        assert set(mark.handles()) == Geometry.CORNERS
+        assert mark.bounds == mark.rect
+
+    def test_uneven_image_resize_does_not_stretch_it(self) -> None:
+        """It follows its center and takes the average scale."""
+        mark = EmojiMark(rect=Rect(10, 10, 20, 20), emoji="👍")
+
+        moved = mark.mapped(Affine(4, 0, 0, 0, 1, 0))
+
+        assert moved.rect == Rect(60, 0, 40, 40)

@@ -18,7 +18,7 @@ Fast, faithful screenshots for Windows: grab a precise piece of the screen, mark
 ## Features
 
 - **Capture** a region, a window, a monitor, or a whole scrolling page, from one key (`PrtSc`) or the tray. The screen freezes first, so you get exactly what you saw.
-- **Annotate** with arrows, boxes with labels, numbered steps, highlights, pixelation, text and freehand; crop, rotate, flip and resize without losing your marks. Everything is undoable.
+- **Annotate** with arrows, boxes with labels, numbered steps, highlights, pixelation, text, emojis and freehand; crop, rotate, flip and resize without losing your marks. Everything is undoable.
 - **Deliver** to the clipboard, a file, or the printer, in any combination, automatically or from the editor.
 - **Work in tabs**: each capture opens as a tab; drag tabs between windows.
 - **Script it**: `verdiclip ctl` captures, edits, saves and closes images in the running app, and an installable skill teaches AI coding agents to use it.
@@ -120,6 +120,7 @@ Every capture opens in the editor. To start from an empty editor window instead,
 | Rectangle | `R` | Highlight | `H` |
 | Ellipse | `E` | Obfuscate | `O` |
 | Line | `L` | Freehand | `F` |
+| Emoji | `S` | | |
 | Arrow | `A` | | |
 
 | Action | Shortcut |

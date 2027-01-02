@@ -33,6 +33,7 @@ from PySide6.QtWidgets import (
 from verdiclip.document.annotations import AnnotationKind
 from verdiclip.document.rich_text import TextAttr, TextFormat
 from verdiclip.document.style import TRANSPARENT, Color, HAlign, Style, VAlign
+from verdiclip.editor.emoji_picker import EmojiButton
 from verdiclip.editor.icons import IconFactory, cached_pixmap
 from verdiclip.editor.overflow import ControlGroup, OverflowRow
 from verdiclip.editor.session import ToolId
@@ -83,6 +84,7 @@ class StyleField(StrEnum):
     WIDTH = "width"
     FONT = "font"
     SHADOW = "shadow"
+    EMOJI = "emoji"
     AUTO_FIT = "auto_fit"
     ALIGN = "align"
 
@@ -104,6 +106,7 @@ class FieldLabels:
     width: FieldName | None = None
     font: bool = False
     shadow: bool = False
+    emoji: bool = False
 
     @property
     def fields(self) -> frozenset[StyleField]:
@@ -115,6 +118,7 @@ class FieldLabels:
             StyleField.WIDTH: bool(self.width),
             StyleField.FONT: self.font,
             StyleField.SHADOW: self.shadow,
+            StyleField.EMOJI: self.emoji,
         }
         return frozenset(f for f, visible in shown.items() if visible)
 
@@ -151,6 +155,7 @@ FIELD_LAYOUT: Final[dict[str, FieldLabels]] = {
     ),
     ToolId.HIGHLIGHT: FieldLabels(fill=FieldName("marker", "Highlight color")),
     ToolId.OBFUSCATE: FieldLabels(width=FieldName("pixels", "Pixel size")),
+    ToolId.EMOJI: FieldLabels(emoji=True),
 }
 
 
@@ -286,6 +291,7 @@ class StyleBar(QToolBar):
     style_changed = Signal(object)  # Callable[[Style], Style]
     format_toggled = Signal(object, bool)  # TextAttr, on
     auto_fit_toggled = Signal(bool)
+    emoji_chosen = Signal(str)
 
     def __init__(
         self,
@@ -303,6 +309,9 @@ class StyleBar(QToolBar):
         self._outline = ColorButton(allow_none=True)
         for button in (self._stroke, self._fill, self._outline):
             button.setIconSize(self.iconSize())
+        self.emoji = EmojiButton(large=bool(target))
+        self.emoji.setIconSize(self.iconSize())
+        self.emoji.emoji_chosen.connect(self.emoji_chosen)
         self._width_glyph = QLabel()  # Says what the number beside it is
         self._width_glyph.setContentsMargins(*GLYPH_MARGINS)
         self._width_name = _LINE_WIDTH
@@ -436,6 +445,7 @@ class StyleBar(QToolBar):
 
     def _build(self) -> None:
         """Add widgets and wire their edits."""
+        self._group(StyleField.EMOJI, self.emoji)
         self._group(StyleField.STROKE, self._stroke)
         self._group(StyleField.FILL, self._fill, line=False)
         self._group(StyleField.OUTLINE, self._outline, line=False)

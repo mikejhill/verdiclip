@@ -305,6 +305,13 @@ class IconFactory:
             self._draw_highlighter(p)
         elif tool is ToolId.OBFUSCATE:
             self._draw_mosaic(p)
+        elif tool is ToolId.EMOJI:
+            p.drawEllipse(QRectF(7, 7, 34, 34))
+            p.drawArc(QRectF(15, 14, 18, 20), 200 * 16, 140 * 16)
+            p.setBrush(self._ink)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.drawEllipse(QRectF(15.5, 17, 5, 5))
+            p.drawEllipse(QRectF(27.5, 17, 5, 5))
         else:
             path = QPainterPath(QPointF(8, 34))
             path.cubicTo(QPointF(16, 6), QPointF(24, 44), QPointF(40, 12))
