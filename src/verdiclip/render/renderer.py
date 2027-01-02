@@ -24,6 +24,7 @@ from PySide6.QtGui import (
     QTextCharFormat,
     QTextLayout,
     QTextOption,
+    QTransform,
 )
 
 from verdiclip.document.annotations import (
@@ -39,6 +40,7 @@ from verdiclip.document.annotations import (
     ObfuscateShape,
     RectangleShape,
     TextNote,
+    Turnable,
 )
 from verdiclip.document.document import Document
 from verdiclip.document.rich_text import RichText, TextSpan, utf16_offsets
@@ -223,9 +225,23 @@ class Renderer:
         """Paint one annotation; ``image`` is the base image for obfuscation."""
         painter.save()
         try:
+            # Obfuscation turns itself: the pixels beneath it stay level
+            if isinstance(annotation, Turnable) and not isinstance(
+                annotation, ObfuscateShape
+            ):
+                self.turn(painter, annotation.frame.center, annotation.angle)
             self._dispatch(painter, image, annotation)
         finally:
             painter.restore()
+
+    @staticmethod
+    def turn(painter: QPainter, center: Point, angle: float) -> None:
+        """Turn what is painted next by ``angle`` degrees about ``center``."""
+        if angle == 0:
+            return
+        painter.translate(QtConvert.point(center))
+        painter.rotate(angle)
+        painter.translate(-QtConvert.point(center))
 
     @staticmethod
     def text_inset(style: Style) -> float:
@@ -307,7 +323,7 @@ class Renderer:
         if shape.style.shadow:
             filled = not shape.style.fill.is_transparent
             path = self._box_path(shape.rect, pen, filled=filled, outlined=True)
-            self._paint_shadow(painter, path)
+            self._paint_shadow(painter, path, shape.angle)
         painter.setPen(pen)
         painter.setBrush(QBrush(QtConvert.color(shape.style.fill)))
         painter.drawRect(QtConvert.rect(shape.rect))
@@ -338,10 +354,17 @@ class Renderer:
         return area if filled else outline
 
     @staticmethod
-    def _paint_shadow(painter: QPainter, path: QPainterPath) -> None:
-        """Paint a soft drop shadow of ``path`` below and to the right."""
+    def _shadow_offset(distance: float, angle: float) -> Point:
+        """Return the shift that lands below and to the right once turned."""
+        return Point(distance, distance).turned_about(Point(0, 0), -angle)
+
+    @staticmethod
+    def _paint_shadow(painter: QPainter, path: QPainterPath, angle: float) -> None:
+        """Paint a soft drop shadow of ``path``, which is turned by ``angle``."""
         painter.save()
-        painter.translate(SHADOW_OFFSET, SHADOW_OFFSET)
+        painter.translate(
+            QtConvert.point(Renderer._shadow_offset(SHADOW_OFFSET, angle))
+        )
         painter.setBrush(Qt.BrushStyle.NoBrush)
         color = QColor(0, 0, 0, _SHADOW_ALPHA)
         for spread in _SHADOW_SPREADS:
@@ -361,12 +384,23 @@ class Renderer:
         self, painter: QPainter, image: QImage, shape: ObfuscateShape
     ) -> None:
         """Paint the image beneath ``shape`` pixelated."""
-        area = shape.rect.rounded().intersected(
+        area = shape.bounds.rounded().intersected(
             Rect(0, 0, image.width(), image.height())
         )
         if area.is_empty:
             return
         pixelated = self._pixelate(image, area, shape.block_size)
+        if shape.angle != 0:
+            # The image shows through nowhere inside: only the edge is softened
+            turned = QPolygonF(
+                [QtConvert.point(shape.turned(p)) for p in shape.rect.corners]
+            )
+            brush = QBrush(pixelated)
+            brush.setTransform(QTransform.fromTranslate(area.x, area.y))
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(brush)
+            painter.drawPolygon(turned)
+            return
         painter.drawImage(QPointF(area.x, area.y), pixelated)
 
     def _paint_line(self, painter: QPainter, shape: LineShape) -> None:
@@ -469,11 +503,12 @@ class Renderer:
             path = self._box_path(
                 note.rect, pen, filled=filled, outlined=note.has_outline
             )
-            self._paint_shadow(painter, path)
+            self._paint_shadow(painter, path, note.angle)
         elif style.shadow:
             # A bare caption casts the shadow of its letters
             shadow = QColor(0, 0, 0, 3 * _SHADOW_ALPHA)
-            self._draw_text(painter, note, shadow, offset=2.0)
+            offset = self._shadow_offset(2.0, note.angle)
+            self._draw_text(painter, note, shadow, offset)
         box = QtConvert.rect(note.rect)
         if filled:
             painter.fillRect(box, QtConvert.color(style.fill))
@@ -484,11 +519,15 @@ class Renderer:
         self._draw_text(painter, note, QtConvert.color(style.stroke))
 
     def _draw_text(
-        self, painter: QPainter, note: TextNote, color: QColor, offset: float = 0.0
+        self,
+        painter: QPainter,
+        note: TextNote,
+        color: QColor,
+        offset: Point = Point(0, 0),  # noqa: B008 — immutable
     ) -> None:
         """Draw a note's text; fixed-size boxes wrap and clip it to the box."""
         inset = self.text_inset(note.style)
-        area = note.rect.adjusted(-inset).translated(Point(offset, offset))
+        area = note.rect.adjusted(-inset).translated(offset)
         painter.save()
         if not note.auto_fit:
             painter.setClipRect(

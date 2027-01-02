@@ -30,6 +30,13 @@ class Point:
         """Return the Euclidean distance to ``other``."""
         return math.hypot(self.x - other.x, self.y - other.y)
 
+    def turned_about(self, center: Point, degrees: float) -> Point:
+        """Return this point turned clockwise on screen about ``center``."""
+        angle = math.radians(degrees)
+        cos, sin = math.cos(angle), math.sin(angle)
+        x, y = self.x - center.x, self.y - center.y
+        return Point(center.x + x * cos - y * sin, center.y + x * sin + y * cos)
+
     def snapped_to_45(self, origin: Point) -> Point:
         """Return this point moved so the line from ``origin`` is a multiple of 45°."""
         delta = self - origin
@@ -108,6 +115,16 @@ class Rect:
         return Point(self.right, self.bottom)
 
     @property
+    def corners(self) -> tuple[Point, Point, Point, Point]:
+        """The corners, clockwise from the top left."""
+        return (
+            self.top_left,
+            Point(self.right, self.top),
+            self.bottom_right,
+            Point(self.left, self.bottom),
+        )
+
+    @property
     def center(self) -> Point:
         """Center point."""
         return Point(self.x + self.width / 2, self.y + self.height / 2)
@@ -183,6 +200,21 @@ class Affine:
         """Return the uniform scale factor (square root of the area ratio)."""
         return math.sqrt(abs(self.a * self.e - self.b * self.d))
 
+    @property
+    def mirrors(self) -> bool:
+        """True if the map turns a shape into its mirror image."""
+        return self.a * self.e - self.b * self.d < 0
+
+    def keep_angle(self, angle: float) -> float:
+        """Return the angle of something that leans but never turns when mapped."""
+        return 0.0 - angle if self.mirrors else angle
+
+    def map_vector(self, vector: Point) -> Point:
+        """Return the direction and length ``vector`` maps to."""
+        return Point(
+            self.a * vector.x + self.b * vector.y, self.d * vector.x + self.e * vector.y
+        )
+
     def map(self, point: Point) -> Point:
         """Return ``point`` mapped."""
         return Point(
@@ -192,10 +224,4 @@ class Affine:
 
     def map_rect(self, rect: Rect) -> Rect:
         """Return the bounds of ``rect`` mapped (exact for axis-aligned maps)."""
-        corners = [
-            rect.top_left,
-            Point(rect.right, rect.top),
-            rect.bottom_right,
-            Point(rect.left, rect.bottom),
-        ]
-        return Rect.bounding([self.map(p) for p in corners])
+        return Rect.bounding([self.map(p) for p in rect.corners])
