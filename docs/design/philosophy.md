@@ -125,7 +125,9 @@ running app, with an installable skill for AI coding agents.
 microphone (`recording/`). FFmpeg, through [PyAV](https://pyav.basswood-io.com),
 writes the files; it is loaded only when a recording starts, so screenshots and
 the idle tray don't pay for it. VerdiClip's own GDI and WASAPI adapters supply
-the picture and sound.
+the picture and sound. Recordings, and other videos, can be trimmed, cut, muted
+and saved in another format (`video/`). Anything beyond that, such as captions,
+transitions or joining clips, is a video editor's job.
 
 **Out (until a user need proves otherwise):** image effects (shadows, torn
 edges), uploads to cloud services, OCR, plugins.
@@ -191,9 +193,17 @@ src/verdiclip/
 │   ├── recorder.py      Recorder: one thread grabs and listens, one encodes
 │   ├── clock.py         Recorded time, without pauses
 │   ├── mixer.py         Puts each device's sound on that time and mixes it
-│   ├── encoder.py       VideoEncoder: MP4, WebM and MKV files (the only FFmpeg user)
+│   ├── encoder.py       VideoEncoder: MP4, WebM and MKV files
 │   ├── devices.py       The real screen and sound devices
 │   └── models.py        RecordingPlan, RecordingResult, device protocols
+├── video/             Playing and editing videos
+│   ├── window.py        VideoWindow: picture, timeline, buttons, undo, saving
+│   ├── timeline.py      Timeline: playhead, selection, cut parts
+│   ├── edits.py         Edits: which spans are kept, and whether there is sound
+│   ├── media.py         Pictures and sound of a file at any moment (reads FFmpeg)
+│   ├── player.py        Player: one thread decodes, in step with the speakers
+│   ├── export.py        Export: writes MP4, WebM, MKV or GIF on its own thread
+│   └── files.py         Which file names are videos
 ├── touch/             Fingers, shared by the overlay and the editor
 │   ├── contact.py       Tap, hold and target sizes; spots Windows' repeated mouse events
 │   └── action_bar.py    On-screen buttons in place of Enter, Esc and modifiers

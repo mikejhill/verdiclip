@@ -298,6 +298,7 @@ class SettingsDialog(QDialog):
         self._record_system = QCheckBox("Record system audio")
         self._record_microphone = QCheckBox("Record the microphone")
         self._record_pointer = QCheckBox("Show the mouse pointer")
+        self._record_open = QCheckBox("Open the recording when it is done")
         self._record_folder = QLineEdit()
         self._record_folder.setAccessibleName("Recordings folder")
         self._record_format = QComboBox()
@@ -354,6 +355,7 @@ class SettingsDialog(QDialog):
                 system_audio=self._record_system.isChecked(),
                 microphone=self._record_microphone.isChecked(),
                 show_pointer=self._record_pointer.isChecked(),
+                open_editor=self._record_open.isChecked(),
             ),
             editor=replace(
                 self._initial.editor,
@@ -806,6 +808,7 @@ class SettingsDialog(QDialog):
         files, form = self._card("Files")
         form.addRow("Folder", self._folder_row(self._record_folder, "Recordings"))
         form.addRow("Format", self._record_format)
+        form.addRow(self._record_open)
         return self._stack(sound, picture, files)
 
     def _metadata_group(self) -> QGroupBox:
@@ -945,6 +948,7 @@ class SettingsDialog(QDialog):
         self._record_system.setChecked(recording.system_audio)
         self._record_microphone.setChecked(recording.microphone)
         self._record_pointer.setChecked(recording.show_pointer)
+        self._record_open.setChecked(recording.open_editor)
         self._record_folder.setText(str(recording.directory))
         self._record_format.setCurrentIndex(
             self._record_format.findData(recording.video_format.value)

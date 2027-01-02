@@ -109,6 +109,7 @@ from verdiclip.update.install import (
     UpdatePlanner,
 )
 from verdiclip.update.service import UpdateLauncher, Updater
+from verdiclip.video.player import PlaybackDevices
 
 pytestmark = pytest.mark.ux
 
@@ -262,6 +263,7 @@ def make_app(
         *,
         windows: WindowSource | None = None,
         recording: RecordingDevices | None = None,
+        playback: PlaybackDevices | None = None,
     ) -> App:
         store = SettingsStore(tmp_path / "settings.json")
         base = settings or Settings()
@@ -296,6 +298,7 @@ def make_app(
                 ShortcutRegistration(folders.programs, links),
                 updater=updater,
                 recording=recording,
+                playback=playback,
             ),
         )
         controller.start()
@@ -1700,7 +1703,9 @@ class TestKeepEmptyWindow:
         editor.action("open").triggered.disconnect()
         editor.action("open").triggered.connect(lambda: opened.append(True))
         button = next(
-            b for b in editor.findChildren(QPushButton) if b.text() == "Open image…"
+            b
+            for b in editor.findChildren(QPushButton)
+            if b.text() == "Open image or video…"
         )
         QTest.mouseClick(button, Qt.MouseButton.LeftButton)
         assert opened == [True]

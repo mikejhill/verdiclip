@@ -11,6 +11,7 @@ from typing import Final
 import av
 from av.audio.stream import AudioStream
 from av.container import OutputContainer
+from av.video.frame import PictureType
 from av.video.reformatter import ColorRange, Colorspace
 from av.video.stream import VideoStream
 
@@ -131,6 +132,7 @@ class VideoEncoder:
         """
         with recording_errors("write the video"):
             picture = frame.reformat(
+                *self._size,
                 format="yuv420p",
                 dst_colorspace=Colorspace.ITU709,
                 dst_color_range=ColorRange.MPEG,
@@ -138,6 +140,8 @@ class VideoEncoder:
             self._last_tick = max(round(seconds * _TICKS), self._last_tick + 1)
             picture.pts = self._last_tick
             picture.time_base = Fraction(1, _TICKS)
+            # A picture from another video says how it was stored there
+            picture.pict_type = PictureType.NONE
             self._file.mux(self._video.encode(picture))
 
     def write_sound(self, samples: bytes) -> None:

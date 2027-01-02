@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from verdiclip.geometry import Rect
 from verdiclip.platform.screen_grabber import GdiScreenGrabber
-from verdiclip.platform.sound import ComThread, SoundListener
+from verdiclip.platform.sound import ComThread, SoundListener, WasapiSpeaker
 from verdiclip.recording.models import ScreenGrabber, SoundSource, SoundStream
 
 
@@ -32,3 +32,11 @@ class DesktopDevices:
             PlatformError: If there is no such device, or Windows denies it.
         """
         return SoundListener(speakers=source is SoundSource.SYSTEM)
+
+    def open_speaker(self) -> WasapiSpeaker:
+        """Return the default speakers, to play a video's sound.
+
+        Raises:
+            PlatformError: If there are none.
+        """
+        return WasapiSpeaker()

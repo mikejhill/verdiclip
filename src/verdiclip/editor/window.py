@@ -110,6 +110,7 @@ from verdiclip.platform.touchpad import (
 )
 from verdiclip.render.renderer import Renderer
 from verdiclip.settings import ImageFormat
+from verdiclip.video.files import OPEN_FILTER
 
 logger = logging.getLogger(__name__)
 
@@ -222,7 +223,6 @@ EMPTY_HINT: Final = (
 )
 EMPTY_TITLE: Final = "No image open"
 EMPTY_TEXT: Final = "Capture a screenshot, open an image (Ctrl+O), or drop one here."
-IMAGE_FILTER: Final = "Images (*.png *.jpg *.jpeg *.bmp *.gif *.tif *.tiff *.webp)"
 
 
 class EditorWindow(QMainWindow):
@@ -904,7 +904,7 @@ class EditorWindow(QMainWindow):
             self.new_window_requested.emit,
         )
         self._add_action(
-            "open", "&Open image…", QKeySequence.StandardKey.Open, self._open
+            "open", "&Open image or video…", QKeySequence.StandardKey.Open, self._open
         )
         self._add_action("save", "&Save", QKeySequence.StandardKey.Save, self.save)
         self._add_action("save_as", "Save &as…", "Ctrl+Shift+S", self.save_as)
@@ -1259,7 +1259,7 @@ class EditorWindow(QMainWindow):
         text.setAlignment(Qt.AlignmentFlag.AlignHCenter)
         text.setAccessibleName(EMPTY_TITLE)
         set_role(text, "muted")
-        button = QPushButton("Open image…")
+        button = QPushButton("Open image or video…")
         button.setDefault(True)
         button.setMinimumHeight(self._sizes.target)
         button.clicked.connect(self._actions["open"].trigger)
@@ -1642,9 +1642,12 @@ class EditorWindow(QMainWindow):
         self._session.select_all()
 
     def _open(self) -> None:
-        """Ask for an image file and request an editor for it."""
+        """Ask for an image or video file and request an editor for it."""
         chosen, _ = QFileDialog.getOpenFileName(
-            self, "Open image", str(self._delivery.settings.directory), IMAGE_FILTER
+            self,
+            "Open image or video",
+            str(self._delivery.settings.directory),
+            OPEN_FILTER,
         )
         if chosen:
             self.open_image_requested.emit(Path(chosen))

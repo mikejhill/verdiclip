@@ -37,3 +37,7 @@ class UpdateError(AppError):
 
 class RecordingError(AppError):
     """A screen recording could not be made or finished."""
+
+
+class VideoError(AppError):
+    """A video can't be read, played, or saved."""

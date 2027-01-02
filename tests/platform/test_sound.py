@@ -16,6 +16,7 @@ from verdiclip.platform.sound import (
     HeardSound,
     SoundListener,
     WasapiDevice,
+    WasapiSpeaker,
 )
 
 
@@ -153,6 +154,7 @@ class FakeCom:
         self.packets = packets or []  # Frames and flags
         self.fail_at: int | None = None
         self.flags = 0
+        self.queued = 0
         self.calls: list[int] = []
         self.releases = 0
         self._name = ctypes.c_wchar_p("speakers")
@@ -163,7 +165,14 @@ class FakeCom:
         self.calls.append(slot)
         if slot == self.fail_at:
             raise _windows_error(-1)
-        if len(args) == 1 and slot == 5:
+        if slot in {4, 6} and len(args) == 1:  # Buffer size, queued samples
+            args[0]._obj.value = 1000 if slot == 4 else self.queued
+        elif slot == 3 and len(args) == 2:
+            args[1]._obj.value = ctypes.addressof(self._data)
+        elif slot == 4 and len(args) == 2:
+            assert isinstance(args[0], int)
+            self.queued += args[0]
+        elif len(args) == 1 and slot == 5:
             self._answer_next(args[0])
         elif slot == 3 and len(args) == 6:
             assert isinstance(args[1], int)
@@ -177,6 +186,10 @@ class FakeCom:
             ):
                 target._obj.value = value
         return 0
+
+    def written(self, size: int) -> bytes:
+        """Return the start of what was played."""
+        return self._data.raw[:size]
 
     def _answer_next(self, target: Any) -> None:  # noqa: ANN401
         found = target._obj
@@ -256,6 +269,32 @@ class TestWasapi:
         before = com.releases
         device.close()
         assert com.releases == before + 2
+
+    def test_plays_sound(self, com: FakeCom) -> None:
+        """Playing starts with the first samples; what is queued isn't heard yet."""
+        speaker = WasapiSpeaker()
+        assert not com.flags & 0x0002_0000  # Not a loopback
+        assert speaker.room() == 1000
+        speaker.write(b"")
+        assert 10 not in com.calls
+        speaker.write(b"\x05\x06\x07\x08" * 30)
+        speaker.write(b"\x05\x06\x07\x08" * 20)
+        assert com.calls.count(10) == 1
+        assert com.written(4) == b"\x05\x06\x07\x08"
+        assert speaker.room() == 950
+        com.queued = 15
+        assert speaker.played() == 35
+        com.fail_at = 11  # Unplugged
+        before = com.releases
+        speaker.close()
+        assert com.releases == before + 2
+
+    def test_no_speakers_is_explained(self, com: FakeCom) -> None:
+        """Nothing stays open when Windows refuses."""
+        com.fail_at = 4
+        with pytest.raises(PlatformError, match="can't be played"):
+            WasapiSpeaker()
+        assert com.releases == 3  # Enumerator, device, client
 
     def test_real_devices_open_or_explain(self) -> None:
         """This PC's devices either work or give a reason (CI has none)."""

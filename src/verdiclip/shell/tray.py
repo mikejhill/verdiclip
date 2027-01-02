@@ -206,7 +206,7 @@ class TrayIcon(QSystemTrayIcon):
             *recording,
             None,
             ("new_window", "New editor window", c.new_window),
-            ("open", "Open image…", c.open_image),
+            ("open", "Open image or video…", c.open_image),
             ("folder", "Open screenshots folder", c.open_folder),
             None,
             ("settings", "Settings…", c.settings),

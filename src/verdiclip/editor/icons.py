@@ -410,6 +410,9 @@ class IconFactory:
             "close": self._draw_cross,
             "speaker": lambda q: self._draw_speaker(q, on=True),
             "speaker_off": lambda q: self._draw_speaker(q, on=False),
+            "cut": self._draw_scissors,
+            "keep_only": self._draw_keep_only,
+            "put_back": self._draw_put_back,
             "microphone": lambda q: self._draw_microphone(q, on=True),
             "microphone_off": lambda q: self._draw_microphone(q, on=False),
         }
@@ -453,6 +456,39 @@ class IconFactory:
             return
         p.drawLine(QPointF(31, 19), QPointF(41, 29))
         p.drawLine(QPointF(41, 19), QPointF(31, 29))
+
+    @staticmethod
+    def _draw_scissors(p: QPainter) -> None:
+        """Open scissors, pointing up."""
+        p.drawEllipse(QPointF(14, 36), 6, 6)
+        p.drawEllipse(QPointF(34, 36), 6, 6)
+        p.drawLine(QPointF(17, 31), QPointF(32, 6))
+        p.drawLine(QPointF(31, 31), QPointF(16, 6))
+
+    def _draw_keep_only(self, p: QPainter) -> None:
+        """A solid part between two brackets."""
+        for edge, inner in ((6, 13), (42, 35)):
+            p.drawPolyline(
+                QPolygonF(
+                    [
+                        QPointF(x, y)
+                        for x, y in ((inner, 9), (edge, 9), (edge, 39), (inner, 39))
+                    ]
+                )
+            )
+        p.setBrush(self._ink)
+        p.drawRoundedRect(QRectF(17, 17, 14, 14), 2, 2)
+
+    @staticmethod
+    def _draw_put_back(p: QPainter) -> None:
+        """An arrow down into a gap."""
+        p.drawLine(QPointF(24, 6), QPointF(24, 30))
+        p.drawPolyline(QPolygonF([QPointF(15, 21), QPointF(24, 30), QPointF(33, 21)]))
+        p.drawPolyline(
+            QPolygonF(
+                [QPointF(x, y) for x, y in ((6, 28), (6, 41), (42, 41), (42, 28))]
+            )
+        )
 
     def _draw_microphone(self, p: QPainter, *, on: bool) -> None:
         """A microphone on its stand, struck through when off."""
