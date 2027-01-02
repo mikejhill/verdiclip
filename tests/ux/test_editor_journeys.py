@@ -280,21 +280,22 @@ class TestBrushHighlight:
         UX-TL-18.
         """
         user.key(Qt.Key.Key_B)
-        user.drag((30, 30), (110, 30))
+        user.drag((240, 225), (380, 225))  # Across the black square
         user.snap("brush highlight")
 
         marked = user.window.flattened()
-        assert Pixels.is_white(Pixels.at(marked, 70, 50))
-        tint = Pixels.at(marked, 70, 30)
+        tint = Pixels.at(marked, 270, 225)
         assert tint.red() == 255
         assert tint.blue() < 200
+        assert Pixels.at(marked, 325, 225) == QColor("black")
+        assert Pixels.is_white(Pixels.at(marked, 270, 245))
 
         user.key(Qt.Key.Key_V)
-        user.drag((70, 30), (70, 80))
+        user.drag((270, 225), (270, 125))
 
         moved = user.window.flattened()
-        assert Pixels.is_white(Pixels.at(moved, 70, 30))
-        assert Pixels.at(moved, 70, 80) == tint
+        assert Pixels.is_white(Pixels.at(moved, 270, 225))
+        assert Pixels.at(moved, 270, 125) == tint
 
 
 class TestObfuscate:
