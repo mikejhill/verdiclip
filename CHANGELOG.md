@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.23.0](https://github.com/mikejhill/verdiclip/compare/v1.22.2...v1.23.0) (2027-01-02)
+
+
+### Features
+
+* **capture:** take screenshots after a delay ([#336](https://github.com/mikejhill/verdiclip/issues/336)) ([c0ce0e8](https://github.com/mikejhill/verdiclip/commit/c0ce0e810a40365b8a375db442e13c3139d5b4c9))
+* **editor:** draw highlights with a brush ([#332](https://github.com/mikejhill/verdiclip/issues/332)) ([81f30b5](https://github.com/mikejhill/verdiclip/commit/81f30b5c4635c53ac1e62f82e4341d7f2a3f504e))
+* **editor:** turn annotations freely and keep proportions with Shift ([#334](https://github.com/mikejhill/verdiclip/issues/334)) ([6abce05](https://github.com/mikejhill/verdiclip/commit/6abce0583aa8d4de44d0815631ca2c5bbd288c04))
+
 ## [1.22.2](https://github.com/mikejhill/verdiclip/compare/v1.22.1...v1.22.2) (2027-01-02)
 
 
